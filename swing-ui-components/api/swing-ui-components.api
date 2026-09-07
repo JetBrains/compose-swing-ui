@@ -670,7 +670,9 @@ public final class org/jetbrains/compose/swing/components/text/TextRange {
 	public fun equals (Ljava/lang/Object;)Z
 	public static fun equals-impl (JLjava/lang/Object;)Z
 	public static final fun equals-impl0 (JJ)Z
+	public static final fun getCollapsed-impl (J)Z
 	public static final fun getEnd-impl (J)I
+	public static final fun getReversed-impl (J)Z
 	public static final fun getStart-impl (J)I
 	public fun hashCode ()I
 	public static fun hashCode-impl (J)I

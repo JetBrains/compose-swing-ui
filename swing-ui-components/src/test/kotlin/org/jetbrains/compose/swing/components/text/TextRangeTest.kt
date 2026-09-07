@@ -4,6 +4,8 @@ package org.jetbrains.compose.swing.components.text
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class TextRangeTest {
     @Test
@@ -35,5 +37,15 @@ class TextRangeTest {
         val reversedToDocumentStart = TextRange(5, 0)
         assertEquals(5, reversedToDocumentStart.start)
         assertEquals(0, reversedToDocumentStart.end)
+    }
+
+    @Test
+    fun aRangeReportsWhetherItIsCollapsedOrReversed() {
+        assertTrue(TextRange(3, 3).collapsed)
+        assertFalse(TextRange(3, 3).reversed)
+        assertFalse(TextRange(5, 2).collapsed)
+        assertTrue(TextRange(5, 2).reversed)
+        assertFalse(TextRange(2, 5).collapsed)
+        assertFalse(TextRange(2, 5).reversed)
     }
 }

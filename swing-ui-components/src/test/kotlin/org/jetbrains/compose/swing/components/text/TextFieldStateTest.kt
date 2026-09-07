@@ -159,6 +159,31 @@ class TextFieldStateTest {
     }
 
     @Test
+    fun flippingOnlyTheDirectionOfASelectionReplacesTheReversedOne() = runComposeSwingTest {
+        lateinit var state: DocumentState
+        setContent {
+            state = rememberDocumentState("hello world")
+            TextField(state = state)
+        }
+
+        val field = onNodeOfType<JTextField>()
+        state.selection = TextRange(5, 2)
+        awaitIdle()
+        assertTrue(state.selection.reversed)
+        field.assertProperty(5) { caret.mark }
+        field.assertProperty(2) { caret.dot }
+
+        state.selection = TextRange(2, 5)
+        awaitIdle()
+
+        assertEquals(TextRange(2, 5), state.selection)
+        assertFalse(state.selection.reversed)
+        field.assertProperty(2) { caret.mark }
+        field.assertProperty(5) { caret.dot }
+        field.assertProperty("llo") { selectedText }
+    }
+
+    @Test
     fun writingTheTextAndThenTheSelectionPlacesTheCaret() = runComposeSwingTest {
         lateinit var state: DocumentState
         setContent {
