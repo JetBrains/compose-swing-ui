@@ -270,7 +270,9 @@ internal class MeasurePolicyLayout(
                 return slot.result
             }
             val retainReads = cacheable && slot.hitSnapshotId == snapshotId && slot.observedSnapshotId != snapshotId
-            val queryScope = PreferencesScope(offeredMinWidth, scope.maySizeStockChildren)
+            // No policyLayout: with it, the policy's intrinsic calls would route back into this cache.
+            val queryScope =
+                PreferencesScope(offeredMinWidth, scope.maySizeStockChildren, measurables = scope.measurables)
             var result = 0
             owner.observe(slot.reads) {
                 // A hit in this snapshot still needs its older reads when a different key replaces the observation.
@@ -330,10 +332,16 @@ internal class MeasurePolicyLayout(
             axis: IntrinsicWidthHeight,
             extent: Int,
             scope: PreferencesScope,
-        ): Int =
-            owner.measurables.readPolicyPreferences(scope.maySizeStockChildren) { children ->
+        ): Int {
+            // The list is the one the Swing size query this runs under built with the same permission, under the tree
+            // lock and with the settled result set aside. Its wrappers hold no per-query state: the offer travels in
+            // the scope.
+            val asked = scope.measurables
+            if (asked != null) return scope.policyIntrinsic(owner.policy, asked, intrinsicSize, axis, extent)
+            return owner.measurables.readPolicyPreferences(scope.maySizeStockChildren) { children ->
                 scope.policyIntrinsic(this, children, intrinsicSize, axis, extent)
             }
+        }
 
         /** One plain result per intrinsic operation; its observed reads survive an unchanged query. */
         private class IntrinsicSlot(
