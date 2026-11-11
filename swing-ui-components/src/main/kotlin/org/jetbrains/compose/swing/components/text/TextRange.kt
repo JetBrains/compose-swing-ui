@@ -9,6 +9,8 @@ package org.jetbrains.compose.swing.components.text
  * `start != end` is directional: `TextRange(2, 5)` anchors at 2 with the caret at 5, while
  * `TextRange(5, 2)` anchors at 5 with the caret at 2. A range where [start] equals [end] is a
  * collapsed caret at that offset with no selected text.
+ *
+ * Both offsets must be non-negative; a negative one throws [IllegalArgumentException].
  */
 @JvmInline
 public value class TextRange private constructor(
@@ -30,4 +32,7 @@ private const val LOW_MASK = 0xFFFF_FFFFL
 private fun packRange(
     start: Int,
     end: Int,
-): Long = (start.toLong() shl Int.SIZE_BITS) or (end.toLong() and LOW_MASK)
+): Long {
+    require(start >= 0 && end >= 0) { "start and end cannot be negative. [start: $start, end: $end]" }
+    return (start.toLong() shl Int.SIZE_BITS) or (end.toLong() and LOW_MASK)
+}
