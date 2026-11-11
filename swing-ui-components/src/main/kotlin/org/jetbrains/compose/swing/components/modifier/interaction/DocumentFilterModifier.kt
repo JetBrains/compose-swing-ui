@@ -6,6 +6,7 @@ package org.jetbrains.compose.swing.components.modifier.interaction
 
 import org.jetbrains.compose.swing.modifier.RestorePolicy
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.node.runReportingUncaught
 import java.beans.PropertyChangeListener
 import javax.swing.JFormattedTextField
 import javax.swing.text.AbstractDocument
@@ -20,7 +21,10 @@ import javax.swing.text.JTextComponent
 /**
  * Installs [filter] on the text component's document so it can inspect, reject, or rewrite every
  * insert, remove, and replace before it is applied. A `null` filter clears any filter the modifier
- * previously installed. Requires a [JTextComponent] target whose document is an [AbstractDocument].
+ * previously installed. Requires a [JTextComponent] target whose document is an [AbstractDocument]. A
+ * component whose document is not one at declaration is refused with an `IllegalArgumentException`; a
+ * document that is not one set later is left without a filter, and the same exception is reported to
+ * the thread's uncaught-exception handler.
  * A `JFormattedTextField` is rejected: its document filter belongs to its formatter, which returns
  * it from `JFormattedTextField.AbstractFormatter.getDocumentFilter` and reinstalls it whenever the
  * field reformats.
@@ -92,20 +96,35 @@ private class DocumentFilterElement(
                     "filter its formatter returns from AbstractFormatter.getDocumentFilter every time it " +
                     "reformats, so a declared filter would stop gating edits without saying so"
             }
-            val document = component.document as? AbstractDocument ?: return
-            // Each document keeps a record of the filter it carried, handed back as the document leaves.
-            restored = document.documentFilter
+            val document = component.document
+            require(document is AbstractDocument) { notAbstractDocument(document?.javaClass) }
             val swapListener =
                 PropertyChangeListener { event ->
                     (event.oldValue as? AbstractDocument)?.documentFilter = restored
-                    val arriving = event.newValue as? AbstractDocument
-                    restored = arriving?.documentFilter
-                    arriving?.documentFilter = filter
+                    // A refused document carries no filter of ours; the failure is reported because a throw
+                    // here would skip the property-change listeners after this one.
+                    restored = null
+                    val arriving = event.newValue
+                    if (arriving is AbstractDocument) {
+                        restored = arriving.documentFilter
+                        arriving.documentFilter = filter
+                    } else {
+                        runReportingUncaught {
+                            throw IllegalArgumentException(notAbstractDocument(arriving?.javaClass))
+                        }
+                    }
                 }
             component.addPropertyChangeListener("document", swapListener)
             this.swapListener = swapListener
             installed = true
+            // Each document keeps a record of the filter it carried, handed back as the document leaves.
+            restored = document.documentFilter
         }
+
+        private fun notAbstractDocument(type: Class<*>?): String =
+            "documentFilter needs a text component whose document is an AbstractDocument, but it is a " +
+                "${type?.name}; use an AbstractDocument such as PlainDocument or " +
+                "DefaultStyledDocument, or remove documentFilter"
 
         fun apply() {
             // Re-apply on every pass so a changed or cleared filter lands; the swap listener reads the

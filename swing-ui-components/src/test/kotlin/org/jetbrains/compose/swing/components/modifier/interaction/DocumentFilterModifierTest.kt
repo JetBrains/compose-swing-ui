@@ -19,7 +19,9 @@ import javax.swing.JEditorPane
 import javax.swing.JTextField
 import javax.swing.text.AbstractDocument
 import javax.swing.text.AttributeSet
+import javax.swing.text.Document
 import javax.swing.text.DocumentFilter
+import javax.swing.text.PlainDocument
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -32,6 +34,11 @@ import kotlin.test.assertTrue
  * document the way a typed edit would.
  */
 class DocumentFilterModifierTest {
+    /** A [Document] that is not an [AbstractDocument], so no [DocumentFilter] can be installed on it. */
+    private class OpaqueDocument(
+        delegate: Document,
+    ) : Document by delegate
+
     private object DigitsOnlyFilter : DocumentFilter() {
         override fun insertString(
             fb: FilterBypass,
@@ -301,5 +308,64 @@ class DocumentFilterModifierTest {
             "getDocumentFilter" in failure.message.orEmpty(),
             "the message should name the formatter method that owns the filter, but was: ${failure.message}",
         )
+    }
+
+    @Test
+    fun aDocumentThatIsNotAnAbstractDocumentIsRefusedAtAttach() {
+        val failure =
+            assertFailsWith<IllegalArgumentException> {
+                runComposeSwingTest {
+                    setContent {
+                        SwingNode(
+                            factory = { JTextField().apply { document = OpaqueDocument(PlainDocument()) } },
+                            modifier = SwingModifier.documentFilter(DigitsOnlyFilter),
+                        )
+                    }
+                }
+            }
+
+        val message = failure.message.orEmpty()
+        assertTrue(
+            "OpaqueDocument" in message && "AbstractDocument such as PlainDocument" in message &&
+                "remove documentFilter" in message,
+            "the message should name the document class and the remedy, but was: $message",
+        )
+    }
+
+    @Test
+    fun aSwapToADocumentThatIsNotAnAbstractDocumentIsReportedAndLaterListenersStillRun() = runComposeSwingTest {
+        val before = PlainDocument()
+        setContent {
+            SwingNode(
+                factory = { JTextField(before, null, 0) },
+                modifier = SwingModifier.documentFilter(DigitsOnlyFilter),
+            )
+        }
+        val field = onNodeOfType<JTextField>().fetch()
+        val seenByLaterListener = mutableListOf<Document>()
+        field.addPropertyChangeListener("document") { seenByLaterListener += field.document }
+        val reported = mutableListOf<Throwable>()
+        val thread = Thread.currentThread()
+        val previousHandler = thread.uncaughtExceptionHandler
+        thread.uncaughtExceptionHandler = Thread.UncaughtExceptionHandler { _, failure -> reported += failure }
+        val opaque = OpaqueDocument(PlainDocument())
+        try {
+            field.document = opaque
+        } finally {
+            thread.uncaughtExceptionHandler = previousHandler
+        }
+
+        assertSame(opaque, field.document, "the component should keep the document that was set")
+        assertEquals(listOf<Document>(opaque), seenByLaterListener, "listeners after the modifier's should run")
+        assertNull(before.documentFilter, "the document that was left should be released")
+        assertEquals(1, reported.size, "the refusal should reach the uncaught-exception handler once")
+        assertTrue(
+            reported.single() is IllegalArgumentException && "OpaqueDocument" in reported.single().message.orEmpty(),
+            "the reported failure should be the refusal naming the document, but was: ${reported.single()}",
+        )
+
+        val next = PlainDocument()
+        field.document = next
+        assertSame(DigitsOnlyFilter, next.documentFilter, "a later AbstractDocument should get the filter again")
     }
 }
