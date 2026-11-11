@@ -4,27 +4,47 @@ package org.jetbrains.compose.swing.animation
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.jetbrains.compose.swing.ExclusiveWindowSystem
 import org.jetbrains.compose.swing.animation.core.AnimationConstants.DefaultDurationMillis
 import org.jetbrains.compose.swing.animation.core.tween
 import org.jetbrains.compose.swing.animation.core.updateTransition
 import org.jetbrains.compose.swing.animation.fixtures.CrossfadeTransitionFixture
+import org.jetbrains.compose.swing.components.layout.Panel
+import org.jetbrains.compose.swing.components.layout.PanelLayout
+import org.jetbrains.compose.swing.components.text.TextField
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.appearance.testTag
+import org.jetbrains.compose.swing.modifier.interaction.focusTraversalIndex
+import org.jetbrains.compose.swing.modifier.interaction.orderedFocusTraversal
 import org.jetbrains.compose.swing.style.preferredSize
 import org.jetbrains.compose.swing.style.styleable
+import org.jetbrains.compose.swing.test.ComposeTimeoutException
+import org.jetbrains.compose.swing.test.SwingMatcher
+import org.jetbrains.compose.swing.test.interaction.assertProperty
+import org.jetbrains.compose.swing.test.onWindowWithTitle
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.jetbrains.compose.swing.test.screenshot.captureToImage
+import org.jetbrains.compose.swing.window.Window
+import org.junit.jupiter.api.Assumptions.assumeFalse
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.TestFactory
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.awt.Color
 import java.awt.Component
 import java.awt.Container
 import java.awt.Dimension
+import java.awt.GraphicsEnvironment
+import java.awt.KeyboardFocusManager
 import javax.swing.JLabel
+import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /** The faded box holding the content that reads [text]. */
 private fun Container.panelOf(text: String): Container =
@@ -33,6 +53,8 @@ private fun Container.panelOf(text: String): Container =
 
 /** How opaque this box paints its opaque content at a pixel inside it, from `0f` to `1f`. */
 private fun Component.paintedAlpha(): Float = Color(captureToImage().getRGB(2, 2), true).alpha / 255f
+
+private const val FOCUS_WINDOW = "crossfade-exit-focus"
 
 /** Pins what [Crossfade] does on a Swing container beyond the cases ported from androidx. */
 class CrossfadeSwingTest {
@@ -228,4 +250,98 @@ class CrossfadeSwingTest {
 
     @TestFactory
     fun crossfadeTransitionCounts() = CrossfadeTransitionFixture.countTests()
+
+    @Test
+    fun `content being faded out is no focus stop until it fades in again`() =
+        runComposeSwingTest {
+            assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
+            var state by mutableStateOf("a")
+            setContent {
+                Window(onCloseRequest = {}, title = FOCUS_WINDOW) {
+                    Panel(PanelLayout.Flow()) {
+                        TextField("", onValueChange = {}, modifier = SwingModifier.testTag("before"))
+                        Crossfade(targetState = state, animationSpec = tween(320)) {
+                            TextField("", onValueChange = {}, modifier = SwingModifier.testTag("field $it"))
+                        }
+                        TextField("", onValueChange = {}, modifier = SwingModifier.testTag("after"))
+                    }
+                }
+            }
+            awaitIdle()
+            val window = onWindowWithTitle(FOCUS_WINDOW)
+            val before = window.onNodeWithTag("before")
+            val assertNextStop = { tag: String, message: String ->
+                before.assertProperty(true, message) {
+                    val root = focusCycleRootAncestor
+                    root.focusTraversalPolicy
+                        .getComponentAfter(root, this)
+                        ?.let { SwingMatcher.hasTestTag(tag).matches(it) } == true
+                }
+            }
+            assertNextStop("field a", "precondition: settled content is a focus stop")
+
+            mainClock.autoAdvance = false
+            state = "b"
+            mainClock.advanceTimeByFrame()
+            assertNextStop("field b", "traversal stopped in the content being left")
+
+            state = "a"
+            mainClock.advanceTimeByFrame()
+            assertNextStop("field a", "content fading in again stayed out of traversal")
+        }
+
+    @ExclusiveWindowSystem
+    @ParameterizedTest(name = "nested focus traversal: {0}")
+    @ValueSource(booleans = [false, true])
+    fun `focus inside fading content lands after the container`(nested: Boolean) =
+        runComposeSwingTest {
+            assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
+            var state by mutableStateOf("a")
+            setContent {
+                Window(onCloseRequest = {}, title = FOCUS_WINDOW) {
+                    Panel(PanelLayout.Flow()) {
+                        TextField("", onValueChange = {}, modifier = SwingModifier.testTag("before"))
+                        Crossfade(targetState = state, animationSpec = tween(320)) {
+                            val field = SwingModifier.testTag("field $it")
+                            if (nested) {
+                                Panel(PanelLayout.Flow(), modifier = SwingModifier.orderedFocusTraversal()) {
+                                    TextField("", onValueChange = {}, modifier = field.focusTraversalIndex(0))
+                                    TextField(
+                                        "",
+                                        onValueChange = {},
+                                        modifier = SwingModifier.focusTraversalIndex(1),
+                                    )
+                                }
+                            } else {
+                                TextField("", onValueChange = {}, modifier = field)
+                            }
+                        }
+                        TextField("", onValueChange = {}, modifier = SwingModifier.testTag("after"))
+                    }
+                }
+            }
+            awaitIdle()
+            val window = onWindowWithTitle(FOCUS_WINDOW)
+            val outgoing = window.onNodeWithTag("field a").fetch()
+            val focusManager = KeyboardFocusManager.getCurrentKeyboardFocusManager()
+            val focused =
+                try {
+                    waitUntil(timeout = 5.seconds) { SwingUtilities.getWindowAncestor(outgoing).isFocused }
+                    true
+                } catch (_: ComposeTimeoutException) {
+                    // The deadline passed: the window system focuses none of this process's windows.
+                    false
+                }
+            assumeTrue(focused, "requires a window system that focuses this process's windows")
+            outgoing.requestFocusInWindow()
+            waitUntil(timeout = 5.seconds) { outgoing.isFocusOwner }
+
+            mainClock.autoAdvance = false
+            state = "b"
+            mainClock.advanceTimeByFrame()
+            waitUntil(timeout = 5.seconds) { focusManager.focusOwner.let { it != null && it !== outgoing } }
+
+            window.onNodeWithTag("after").assertIsFocusOwner()
+            assertTrue(outgoing.isDisplayable, "focus moved only once the outgoing content was gone")
+        }
 }

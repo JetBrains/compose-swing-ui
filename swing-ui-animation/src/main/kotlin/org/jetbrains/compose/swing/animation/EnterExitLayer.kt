@@ -189,7 +189,7 @@ internal class ExitFocusElement(
             container.isFocusTraversalPolicyProvider = true
             container.focusTraversalPolicy = ExitingContentFocusPolicy
             val owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner ?: return
-            if (SwingUtilities.isDescendingFrom(owner, container)) owner.transferFocus()
+            if (SwingUtilities.isDescendingFrom(owner, container)) container.transferFocus()
         }
     }
 }

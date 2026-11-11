@@ -12,32 +12,33 @@ import org.jetbrains.compose.swing.foundation.layout.Row
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.node.SwingNode
-import org.jetbrains.compose.swing.test.SwingMatcher
-import org.jetbrains.compose.swing.test.interaction.assertIsOfType
-import org.jetbrains.compose.swing.test.onNodeOfType
+import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onWindowWithTitle
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.jetbrains.compose.swing.window.Window
 import org.junit.jupiter.api.Assumptions.assumeFalse
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.awt.Component
 import java.awt.DefaultKeyboardFocusManager
 import java.awt.GraphicsEnvironment
 import java.awt.KeyboardFocusManager
+import java.awt.event.FocusEvent
 import javax.swing.JTextField
-import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertSame
 
-/**
- * A field that records where each request to pass focus on would land, rather than moving focus itself, so a
- * test takes no focus from the machine it runs on.
- */
 private class FocusRecordingField : JTextField() {
-    val transfers = ArrayList<Component?>()
+    val requests = ArrayList<FocusEvent.Cause>()
+    var transferCount = 0
+        private set
+
+    override fun requestFocusInWindow(cause: FocusEvent.Cause): Boolean {
+        requests += cause
+        return true
+    }
 
     override fun transferFocus() {
-        val root = focusCycleRootAncestor
-        transfers += root?.focusTraversalPolicy?.getComponentAfter(root, this)
+        transferCount++
     }
 }
 
@@ -62,41 +63,51 @@ private inline fun reportingFocusOwner(
 private const val FOCUS_WINDOW = "exit-focus-owner"
 
 class AnimatedVisibilityFocusTest {
-    @Test
-    fun `a focus owner inside exiting content passes focus past the content as the exit begins`() =
+    @ParameterizedTest(name = "focus starts inside exiting content: {0}")
+    @ValueSource(booleans = [true, false])
+    fun `the exit moves focus only if the exiting content owns it`(focusInside: Boolean) =
         runComposeSwingTest {
             assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
             var visible by mutableStateOf(true)
             setContent {
                 Window(onCloseRequest = {}, title = FOCUS_WINDOW) {
                     Panel(PanelLayout.Flow()) {
+                        SwingNode(
+                            factory = { FocusRecordingField() },
+                            modifier = SwingModifier.testTag("before"),
+                        )
                         AnimatedVisibility(
                             visible = visible,
                             enter = EnterTransition.None,
                             exit = fadeOut(animationSpec = tween(160)),
                         ) {
                             Row {
-                                SwingNode(factory = { FocusRecordingField() })
-                                TextField("", onValueChange = {}, modifier = SwingModifier.testTag("inside"))
+                                TextField("", onValueChange = {}, modifier = SwingModifier.testTag("first"))
+                                TextField("", onValueChange = {}, modifier = SwingModifier.testTag("second"))
                             }
                         }
-                        TextField("", onValueChange = {}, modifier = SwingModifier.testTag("after"))
+                        SwingNode(
+                            factory = { FocusRecordingField() },
+                            modifier = SwingModifier.testTag("after"),
+                        )
                     }
                 }
             }
             awaitIdle()
             val window = onWindowWithTitle(FOCUS_WINDOW)
-            val owner =
-                window
-                    .onNode(SwingMatcher.isOfType<FocusRecordingField>())
-                    .assertIsOfType<FocusRecordingField>()
-                    .fetch()
-            val root = owner.focusCycleRootAncestor
-            assertSame(
-                window.onNodeWithTag("inside").fetch(),
-                root.focusTraversalPolicy.getComponentAfter(root, owner),
-                "precondition: a tab from the focus owner lands inside the content",
-            )
+            val first = window.onNodeWithTag("first").fetch()
+            val before = window.onNodeWithTag("before").fetch<FocusRecordingField>()
+            val owner = if (focusInside) first else before
+            val after = window.onNodeWithTag("after").fetch<FocusRecordingField>()
+            val root = first.focusCycleRootAncestor
+            window.onNodeWithTag("second").assertProperty(
+                true,
+                "precondition: a tab from the first field lands inside the content",
+            ) {
+                root.focusTraversalPolicy.getComponentAfter(root, first) === this
+            }
+            after.requests.clear()
+            val transfersBeforeExit = before.transferCount
 
             mainClock.autoAdvance = false
             reportingFocusOwner(owner) {
@@ -105,39 +116,11 @@ class AnimatedVisibilityFocusTest {
             }
 
             assertEquals(
-                listOf<Component?>(window.onNodeWithTag("after").fetch()),
-                owner.transfers,
-                "the focus owner inside the exiting content did not pass focus past that content",
+                if (focusInside) listOf(FocusEvent.Cause.TRAVERSAL_FORWARD) else emptyList(),
+                after.requests,
             )
-        }
-
-    @Test
-    fun `a focus owner outside exiting content keeps the focus`() =
-        runComposeSwingTest {
-            var visible by mutableStateOf(true)
-            setContent {
-                AnimatedVisibility(
-                    visible = visible,
-                    enter = EnterTransition.None,
-                    exit = fadeOut(animationSpec = tween(160)),
-                ) {
-                    Block()
-                }
-                SwingNode(factory = { FocusRecordingField() })
+            if (!focusInside) {
+                assertEquals(transfersBeforeExit, before.transferCount, "the outside focus owner passed focus on")
             }
-            awaitIdle()
-            val owner = onNodeOfType<FocusRecordingField>().fetch()
-
-            mainClock.autoAdvance = false
-            reportingFocusOwner(owner) {
-                visible = false
-                mainClock.advanceTimeByFrame()
-            }
-
-            assertEquals(
-                emptyList<Component?>(),
-                owner.transfers,
-                "a focus owner outside the exiting content passed focus on",
-            )
         }
 }

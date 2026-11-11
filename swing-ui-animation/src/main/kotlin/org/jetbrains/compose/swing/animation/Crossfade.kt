@@ -61,6 +61,8 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
  * Each content fades as one image. Text loses LCD subpixel antialiasing while a fade runs, and a
  * heavyweight child stays at full opacity; see [AnimatedContent].
  *
+ * Focus leaves the content being faded out when the change begins, so Tab never moves focus into it.
+ *
  * @param targetState the state whose content the container settles on.
  * @param modifier the [SwingModifier] applied to the container.
  * @param animationSpec the spec both the fade in and the fade out run under.
@@ -133,7 +135,15 @@ public fun <T> Transition<T>.Crossfade(
             contentMap[stateForContent] = {
                 val alpha =
                     animateFloat(transitionSpec = { animationSpec }) { if (it == stateForContent) 1f else 0f }
-                Box(SwingModifier.then(remember(alpha) { AlphaLayerElement(alpha) })) { content(stateForContent) }
+                val isTarget = stateForContent == this@Crossfade.targetState
+                // Only an exiting page carries the focus element, so a settled one holds none.
+                Box(
+                    SwingModifier
+                        .then(AlphaLayerElement(alpha))
+                        .then(if (isTarget) SwingModifier else ExitFocusElement(true)),
+                ) {
+                    content(stateForContent)
+                }
             }
         }
     }
