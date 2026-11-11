@@ -16,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import java.awt.Color
 import javax.swing.JTextArea
+import javax.swing.SwingUtilities
 import javax.swing.text.DefaultHighlighter
 import javax.swing.text.Highlighter
 import kotlin.test.Test
@@ -164,6 +165,18 @@ class TextAndListStylePropertiesTest {
         text = "xhello world"
         awaitIdle()
         onNodeOfType<JTextArea>().assertProperty(listOf(TextRange(6, 11))) { marksOf(HighlightPainter) }
+    }
+
+    @Test
+    fun aDeclarationSurvivesAUiReplacement() = runComposeSwingTest {
+        setContent {
+            TextArea("hello world", {}, style = { highlights(listOf(TextRange(0, 5)), HighlightPainter) })
+        }
+        val area = onNodeOfType<JTextArea>()
+        area.assertProperty(listOf(TextRange(0, 5))) { marksOf(HighlightPainter) }
+        SwingUtilities.updateComponentTreeUI(root)
+        awaitIdle()
+        area.assertProperty(listOf(TextRange(0, 5))) { marksOf(HighlightPainter) }
     }
 }
 

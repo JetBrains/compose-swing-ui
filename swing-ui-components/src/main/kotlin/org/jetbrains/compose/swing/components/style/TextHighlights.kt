@@ -12,6 +12,8 @@ import org.jetbrains.compose.swing.modifier.RestorePolicy
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.style.stylePropertyOf
 import org.jetbrains.compose.swing.util.fastForEach
+import java.beans.PropertyChangeEvent
+import java.beans.PropertyChangeListener
 import javax.swing.event.DocumentEvent
 import javax.swing.text.Document
 import javax.swing.text.Highlighter
@@ -59,7 +61,8 @@ internal val HighlightsProperty = stylePropertyOf { element: HighlightsElement -
  * anchored to positions of the document it was added to, and the document alone decides where those go,
  * so the node listens to the document and paints the declaration again for every change: an edit moves
  * or collapses the positions a mark spans, and a swap - a `JEditorPane` switching content type, a
- * `TextArea` rebinding to a new `DocumentState` - leaves the old tags painting nothing.
+ * `TextArea` rebinding to a new `DocumentState` - leaves the old tags painting nothing. A look-and-feel
+ * change replaces the highlighter itself, and the declaration is painted again on the new one.
  *
  * The [painter] is the caller's own object, handed to the highlighter as the mark's painter, so it is
  * compared by identity: the highlighter tells one painter's marks from another's the same way.
@@ -90,7 +93,9 @@ internal class HighlightsElement(
         node.apply(ranges, painter)
     }
 
-    class Node : SwingModifier.ComponentNode<JTextComponent>() {
+    class Node :
+        SwingModifier.ComponentNode<JTextComponent>(),
+        PropertyChangeListener {
         private val tags = ArrayList<Any>()
 
         /** Paints the declaration again for every change the document makes to what the tags describe. */
@@ -111,7 +116,16 @@ internal class HighlightsElement(
 
         private var painter: Highlighter.HighlightPainter? = null
 
-        override fun onAttach(): Unit = component.attachSettlingDocumentListener(documentMirror)
+        override fun onAttach() {
+            component.attachSettlingDocumentListener(documentMirror)
+            component.addPropertyChangeListener("highlighter", this)
+        }
+
+        /** The tags belong to the highlighter that handed them out, so a replacement - a UI swap - starts empty. */
+        override fun propertyChange(event: PropertyChangeEvent) {
+            tags.clear()
+            paintDeclared()
+        }
 
         fun apply(
             ranges: List<TextRange>,
@@ -142,6 +156,7 @@ internal class HighlightsElement(
 
         override fun onDetach() {
             component.detachSwappableDocumentListener(documentMirror)
+            component.removePropertyChangeListener("highlighter", this)
             val highlighter = component.highlighter ?: return
             removePainted(highlighter)
         }
