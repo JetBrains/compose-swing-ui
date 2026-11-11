@@ -66,7 +66,7 @@ internal fun Component.findParentCompositionContext(): CompositionContext? {
  * or the context of a live content composition composing into it. A content composition answers only for
  * what hangs inside its container, so the component the walk started at contributes its published context alone.
  */
-private fun Component.compositionContextHere(walkStartedAt: Component): CompositionContext? =
+internal fun Component.compositionContextHere(walkStartedAt: Component): CompositionContext? =
     (this as? JComponent)?.get(COMPOSITION_KEY)
         ?: takeIf { it !== walkStartedAt }?.contentCompositionOrNull()?.publishedContext
 

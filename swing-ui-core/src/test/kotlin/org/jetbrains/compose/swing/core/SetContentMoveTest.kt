@@ -502,30 +502,34 @@ class SetContentMoveTest {
     @Test
     fun aContainerPutBackBeforeItsRejoinRunsKeepsTheRecomposerItWasOn() = runSwingTest {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
-        // The window the content starts in has no root pane, so it shares no recomposer and answering
-        // the rejoin by asking that window would answer nothing: the registration the move withdrew
-        // would stay withdrawn, and the recomposer would be reaped as unused under live content. The
-        // content composition's own record of what it composes under is what puts the registration back.
         val bare = Frame().apply { pack() }
         val other = realizedFrame()
         try {
             val composition = JPanel().also { bare.add(it) }
+            val recorder = CompositionRecorder()
             var caption by mutableStateOf("first")
-            val handle = composition.setContent { Label(text = caption) }
+            val handle =
+                composition.setContent {
+                    recorder.Read()
+                    Label(text = caption)
+                }
             awaitUntil("the content composition renders in the window it starts in") {
                 labelTexts(composition) == listOf("first")
             }
+            val composedOnce = assertNotNull(recorder.remembered)
+            val recomposer = assertNotNull(composition.findRecomposer())
 
             // Both within one EDT turn, so the container leaves the bare frame and is back in it before
             // the rejoin queued for the move can run.
             other.contentPane.add(composition)
             bare.add(composition)
-            repeat(4) { yield() }
 
             caption = "second"
             awaitUntil("the content put back where it was goes on recomposing") {
                 labelTexts(composition) == listOf("second")
             }
+            assertSame(composedOnce, recorder.remembered, "the round trip must keep remembered state")
+            assertSame(recomposer, composition.findRecomposer(), "the round trip must keep the original recomposer")
 
             handle.dispose()
         } finally {

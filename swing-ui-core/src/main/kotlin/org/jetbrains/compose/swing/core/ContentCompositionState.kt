@@ -287,7 +287,8 @@ internal class ContentCompositionState(
      * The context `setContent(parent = ...)` was explicitly asked to join, or `null` where it resolves
      * its parent from the component's place in the Swing tree.
      */
-    private var namedParentContext: CompositionContext? = null
+    var namedParentContext: CompositionContext? = null
+        private set
 
     /**
      * The window recomposer this content belongs to while it composes under [parentContext], whether or
@@ -422,12 +423,9 @@ internal class ContentCompositionState(
      * given is the one its caller chose, so it is published the window rather than composed again under
      * another: the page reads the window it is in and keeps everything it remembered.
      *
-     * Content already standing in a window it is now leaving has [rejoin] queued to run once this turn
-     * ends. The resolution is left to that later turn rather than read here: this fires from the
-     * container's own descendants before it fires for the container itself, so a container that also
-     * publishes a context of its own - a host, or a live content composition - must have finished
-     * withdrawing it on the spot before anything asks what it now answers, or a descendant's own walk
-     * would catch it mid-move and read what it is about to stop naming.
+     * Content leaving its window or moving within it where its recomposer may change queues [rejoin]
+     * for the next turn. Swing notifies descendants before their containers. The deferred rejoin reads
+     * the destination after the enclosing content has withdrawn any context it is leaving.
      */
     private fun followWindow() {
         val arrivedIn = component.ownerWindowOrNull() ?: return
@@ -449,7 +447,8 @@ internal class ContentCompositionState(
                 registerWith(parentRecomposer)
             }
 
-            mountedIn !== arrivedIn -> {
+            else -> {
+                if (mountedIn === arrivedIn && !shouldRejoinWithin(arrivedIn)) return
                 // Queued before the withdrawals below, which run on the spot, so that the turn it takes
                 // is queued ahead of the one they schedule: a window's recomposer ends once its last
                 // content composition is gone, deferred by a turn, and one this content is only passing
@@ -469,6 +468,26 @@ internal class ContentCompositionState(
                 // place resolves to. A named recomposer's [drivenRegistration] stays.
                 registerWith(null)
             }
+        }
+    }
+
+    private fun shouldRejoinWithin(window: Window): Boolean {
+        if (namedParentContext != null) return false
+        // Descendants may still see the enclosing context before it is withdrawn.
+        val enclosing =
+            generateSequence(component.parent) { it.parent }
+                .firstNotNullOfOrNull {
+                    it.contentCompositionOrNull()?.takeIf { state -> state.publishedContext != null }
+                }
+        val pinned = enclosing?.takeIf { it.publishedContext === parentContext }?.namedRecomposer
+        val enclosingRecomposer = enclosing?.drivingRecomposer
+        return when {
+            pinned != null && pinned === registeredRecomposer &&
+                component.findParentCompositionContext() === parentContext -> false
+
+            window.swingRecomposerOrNull() !== parentRecomposer && window.rootPaneOrNull != null -> true
+
+            else -> enclosingRecomposer != null && enclosingRecomposer !== parentRecomposer
         }
     }
 
@@ -493,9 +512,8 @@ internal class ContentCompositionState(
             // left blank in the new window; the first failure still propagates.
             runEveryStep({ disposeComposition() }, { composeUnder(parent) })
         } else if (phase == Phase.Mounted) {
-            // Nothing to compose again under: the container is back in the window it stood in, or out
-            // of every window. Its composition stays the one it had, whose window still ends it, so the
-            // registration withdrawn for the move is taken up again.
+            // The final placement leaves the composition on its original recomposer. Restore the
+            // registration withdrawn for the move.
             publishedContext = parentContext
             registerWith(parentRecomposer)
         }
@@ -506,18 +524,48 @@ internal class ContentCompositionState(
      * Where the container stands is read here rather than carried over from when the rejoin was queued:
      * it may since have been disposed, taken out of every window, or put back in the one it was already in.
      * A caller-named context remains the parent while its destination supplies the current window and
-     * recomposer registration.
+     * recomposer registration. So does the one named by the nearest enclosing content, which is withdrawn
+     * mid-move and would otherwise leave this content resolving to the destination window; a host publishing
+     * a context nearer than that content is the one the container resolves to, so it names nothing.
      */
     private fun parentToRejoin(): ParentComposition? {
-        val arrivedIn = component.ownerWindowOrNull()
-        val moved = phase == Phase.Mounted && arrivedIn != null && arrivedIn !== statedWindow.value
-        val resolved = if (moved) resolveParentOrNull(component) else null
-        val named = namedParentContext
+        val arrivedIn = if (phase == Phase.Mounted) component.ownerWindowOrNull() else null
+        val movedWindows = arrivedIn != null && arrivedIn !== statedWindow.value
+        val shouldRejoin =
+            if (arrivedIn == null || movedWindows || namedParentContext != null) {
+                movedWindows
+            } else {
+                val destination =
+                    component.enclosingContentRecomposerOrNull()
+                        ?: arrivedIn.swingRecomposerOrNull()
+                        ?: parentRecomposer.takeIf { arrivedIn.rootPaneOrNull == null }
+                destination !== parentRecomposer
+            }
+        if (!shouldRejoin) return null
+        val resolved = resolveParentOrNull(component)
+        val named = namedParentContext ?: namedContextAbove()
         return if (resolved != null && named != null) {
             ParentComposition(named, resolved.window, resolved.recomposer)
         } else {
             resolved
         }
+    }
+
+    /**
+     * The context named by the nearest enclosing content that names one, or `null` where the container itself
+     * or an ancestor publishing a context comes first, as [compositionContextHere] orders them. Enclosing
+     * content that names nothing is passed over unless it still publishes, since a move withdraws what it
+     * published.
+     */
+    private fun namedContextAbove(): CompositionContext? {
+        var node: Container? = component
+        var named: CompositionContext? = null
+        while (node != null && named == null) {
+            if (node.compositionContextHere(walkStartedAt = component) != null) return null
+            if (node !== component) named = node.contentCompositionOrNull()?.namedParentContext
+            node = node.parent
+        }
+        return named
     }
 
     /**
