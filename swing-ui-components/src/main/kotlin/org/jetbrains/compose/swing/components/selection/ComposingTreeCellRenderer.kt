@@ -124,7 +124,7 @@ internal class ComposingTreeCellRenderer<T>(
         // A node the tree renders carries the TreeNodeValue wrapper; the value it holds is the node's own
         // to be `null` or not. The wrapper's presence is what names a node, never the value's nullity.
         val carried = (value as? DefaultMutableTreeNode)?.userObject as? TreeNodeValue<*>
-        return cellComposition.render(hasCell = carried != null) {
+        return cellComposition.render(tree.ui, hasCell = carried != null) {
             currentValue = valueOf(carried)
             scope.row = row
             scope.isSelected = selected

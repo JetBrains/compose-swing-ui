@@ -4,10 +4,16 @@ package org.jetbrains.compose.swing.components.selection
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.mockk.clearMocks
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
+import javax.swing.DefaultListModel
 import javax.swing.JList
+import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -55,5 +61,26 @@ class ComposableCellFailureTest {
             list.renderCell(index = 0).firstLabelText(),
             "the row the render that threw could not render renders again",
         )
+    }
+
+    @Test
+    fun aCellComposedAfterUiUpdateNeverReadsTheRowRenderedBeforeIt() = runComposeSwingTest {
+        val model = DefaultListModel<String>().apply { addAll(listOf("alpha", "beta", "gamma")) }
+        val readRow = mockk<(Int) -> String>()
+        every { readRow(any()) } answers { model.getElementAt(firstArg()) }
+        setContent {
+            ListBox(model = model) { _ ->
+                Label(readRow(index))
+            }
+        }
+
+        val list = onNodeOfType<JList<String>>().fetch<JList<String>>()
+        list.renderCell(index = 2)
+        model.removeRange(1, 2)
+        clearMocks(readRow, answers = false)
+        SwingUtilities.updateComponentTreeUI(root)
+
+        assertEquals("alpha", list.renderCell(index = 0).firstLabelText(), "row 0 should render the one item left")
+        verify(exactly = 0) { readRow(2) }
     }
 }

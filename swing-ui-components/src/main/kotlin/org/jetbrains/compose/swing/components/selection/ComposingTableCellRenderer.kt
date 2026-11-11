@@ -101,7 +101,7 @@ internal class ComposingTableCellRenderer<R>(
         // `null` too, so presence is read from the index bound rather than from what `rowAt` answers.
         val hasRow = rowIndex in 0 until table.model.rowCount
         val resolvedRow = if (hasRow) rowAt(rowIndex) else null
-        return cellComposition.render(hasCell = hasRow) {
+        return cellComposition.render(table.ui, hasCell = hasRow) {
             currentRow = resolvedRow
             scope.rowIndex = rowIndex
             scope.columnIndex = columnIndex

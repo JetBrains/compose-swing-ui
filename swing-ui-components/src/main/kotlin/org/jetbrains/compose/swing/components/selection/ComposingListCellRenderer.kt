@@ -116,7 +116,7 @@ internal class ComposingListCellRenderer<T>(
                     "cell body's item type must be the one the component's model holds."
             }
         }
-        return cellComposition.render(hasCell) {
+        return cellComposition.render(list.ui, hasCell) {
             itemState.value = value
             scope.index = index
             scope.isSelected = isSelected

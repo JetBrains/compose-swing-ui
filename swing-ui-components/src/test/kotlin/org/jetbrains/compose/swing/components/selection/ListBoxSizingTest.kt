@@ -21,6 +21,8 @@ import javax.swing.DefaultListModel
 import javax.swing.JList
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -89,6 +91,25 @@ class ListBoxSizingTest {
         assertTrue(measured.width > 0, "the prototype's composable cell should measure to something")
         assertEquals(measured.width, list.fixedCellWidth, "every cell should be as wide as the prototype's cell")
         assertEquals(measured.height, list.fixedCellHeight, "and as tall as it")
+    }
+
+    @Test
+    fun aPrototypeMeasuresItsComposableCellWithoutAListUi() = runComposeSwingTest {
+        setContent { ListBox(items = items) { item -> Panel { Label(item) } } }
+
+        val list = onNodeOfType<JList<String>>().fetch()
+        val before = list.renderCell(0)
+        list.setUI(null)
+        list.prototypeCellValue = prototype
+
+        val withoutUi = list.renderCell(0)
+        assertNotSame(before, withoutUi, "removing the UI should remount the cell")
+        assertSame(withoutUi, list.renderCell(1), "renders without a UI should reuse the cell")
+        assertEquals(list.measurePrototypeCell().width, list.fixedCellWidth, "the prototype should set the cell width")
+        assertTrue(list.fixedCellWidth > 0, "the measured width should come from the composable cell")
+
+        list.updateUI()
+        assertNotSame(withoutUi, list.renderCell(0), "installing a UI should remount the cell")
     }
 
     @Test

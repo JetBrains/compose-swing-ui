@@ -10,6 +10,8 @@ import org.jetbrains.compose.swing.core.OnDemandComposition
 import java.awt.Component
 import java.awt.Container
 import java.awt.Dimension
+import java.lang.ref.WeakReference
+import javax.swing.plaf.ComponentUI
 
 /**
  * The renderer a widget's composable cells are painted through - ONE reused component and ONE reused
@@ -32,8 +34,8 @@ import java.awt.Dimension
  *   cell - decided once here rather than by each renderer inferring it from the value it rendered.
  */
 internal class CellRendererComposition(
-    parentContext: CompositionContext,
-    body: @Composable () -> Unit,
+    private val parentContext: CompositionContext,
+    private val body: @Composable () -> Unit,
 ) {
     // Whether the widget named a cell for the pending render; see render()'s `hasCell` parameter
     // for why this is never inferred from the value the cell body reads.
@@ -41,7 +43,15 @@ internal class CellRendererComposition(
 
     // The cell composition itself, mounted as this object is created and disposed by [dispose]. It joins
     // parentContext but is a separate controlled composition, driven synchronously by [render].
-    private val composition: OnDemandComposition =
+    private var composition: OnDemandComposition = mount()
+
+    // A delegate can hold its widget after removal. A separate marker records that a render happened, so
+    // an absent delegate (null) is told apart from one not yet seen.
+    private var seenUi: WeakReference<ComponentUI>? = null
+    private var rendered = false
+    private var disposed = false
+
+    private fun mount() =
         OnDemandComposition(parentContext, effectContext = NoCellMotion) { Render(hasCellState, body) }
 
     /**
@@ -51,6 +61,10 @@ internal class CellRendererComposition(
      * cell composition so the synchronous recompose sees the change; this takes no frame from the window
      * recomposer.
      *
+     * A widget that took a new UI delegate since the last render has the cell composed afresh, under the
+     * look and feel it now carries.
+     *
+     * @param ui the widget's UI delegate, if installed.
      * @param hasCell whether the widget named a cell for this render - a presence signal each
      *   renderer draws from its own widget's inputs (an index, a carried wrapper, and the like), never
      *   from whether the value [writeInputs] writes happens to be `null`.
@@ -58,20 +72,37 @@ internal class CellRendererComposition(
      * @return the component the cell composed, or the empty cell where [hasCell] was `false`.
      */
     fun render(
+        ui: ComponentUI?,
         hasCell: Boolean,
         writeInputs: () -> Unit,
-    ): Component =
-        composition.recompose {
+    ): Component {
+        val uiChanged = if (ui == null) seenUi != null || !rendered else seenUi?.get() !== ui
+        if (uiChanged && !disposed) {
+            if (rendered) {
+                composition.dispose()
+                // mount() composes at once; the body must not run on the previous render's inputs.
+                hasCellState.value = false
+                composition = mount()
+            }
+            seenUi = ui?.let { WeakReference(it) }
+            rendered = true
+        }
+        return composition.recompose {
             hasCellState.value = hasCell
             writeInputs()
         } ?: EMPTY_CELL
+    }
 
     /**
      * Disposes this cell composition and its observer. A renderer over it stays safe to invoke
      * afterwards - the widget that captured that renderer outlives the composition - and a render on a
      * successfully disposed one renders the empty cell a composition holding nothing composes.
      */
-    fun dispose(): Unit = composition.dispose()
+    fun dispose() {
+        disposed = true
+        seenUi = null
+        composition.dispose()
+    }
 }
 
 /**

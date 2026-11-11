@@ -16,10 +16,12 @@ import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onAllNodesOfType
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
+import org.jetbrains.compose.swing.withLookAndFeelDefault
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.DynamicTest.dynamicTest
 import org.junit.jupiter.api.TestFactory
 import java.awt.Component
+import java.awt.Font
 import javax.swing.DefaultListModel
 import javax.swing.JComboBox
 import javax.swing.JComponent
@@ -29,6 +31,7 @@ import javax.swing.JTable
 import javax.swing.JTree
 import javax.swing.SwingUtilities
 import javax.swing.UIManager
+import javax.swing.plaf.basic.ComboPopup
 import javax.swing.plaf.metal.MetalLookAndFeel
 import javax.swing.plaf.nimbus.NimbusLookAndFeel
 import kotlin.coroutines.CoroutineContext
@@ -186,6 +189,41 @@ class ComposableCellTest {
     }
 
     @TestFactory
+    fun aCellRenderedAfterItsWidgetUpdatesUiTakesTheNewLookAndFeel(): List<DynamicTest> =
+        renderedCellCases.distinctBy { it.widget }.map { case ->
+            dynamicTest(case.widget.name) {
+                runComposeSwingTest {
+                    setContent { case.content() }
+                    val widget = cellWidget(case.widget)
+                    val index = case.checks.first().index
+
+                    fun render(): Component = when (widget) {
+                        is JComboBox<*> -> {
+                            val popup = widget.ui.getAccessibleChild(widget, 0) as ComboPopup
+                            popup.list.renderCell(index)
+                        }
+
+                        else -> {
+                            widget.renderCellAt(index, case.column)
+                        }
+                    }
+
+                    val before = render()
+                    assertSame(before, render(), "ordinary renders should reuse the cell")
+                    val freshFont = Font(Font.DIALOG, Font.ITALIC, 23)
+                    withLookAndFeelDefault("Label.font", freshFont) {
+                        widget.updateUI()
+                        assertEquals(
+                            freshFont,
+                            render().firstLabel()?.font,
+                            "a cell rendered after updateUI should be composed under the new look and feel",
+                        )
+                    }
+                }
+            }
+        }
+
+    @TestFactory
     fun capturedRenderersAreSafeAfterRemoval(): List<DynamicTest> = listOf(
         DisposedCellCase(
             widget = CellWidget.List,
@@ -231,6 +269,8 @@ class ComposableCellTest {
                 val after = render(case.second, 1)
                 assertNotSame(before, after, "a disposed cell composition must give up the component it composed")
                 assertNull(after.firstLabelText(), case.staleMessage)
+                widget.updateUI()
+                assertNull(render(case.first, 0).firstLabelText(), case.staleMessage)
                 assertTrue(widget.renderCellAt(1) is JLabel, case.restoredMessage)
             }
         }
