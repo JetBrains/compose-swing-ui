@@ -62,6 +62,7 @@ import org.jetbrains.compose.swing.util.fastForEach
 import org.jetbrains.compose.swing.util.fastForEachIn
 import org.jetbrains.compose.swing.util.fastForEachIndexed
 import java.awt.Component
+import java.beans.PropertyChangeEvent
 
 /**
  * An ordered, immutable collection of [Element]s applied to a Swing component - the Swing analogue of
@@ -339,6 +340,18 @@ public interface SwingModifier {
         public override val shouldAutoInvalidate: Boolean get() = false
 
         /**
+         * Returns whether [event] warrants replaying this node's current declaration.
+         *
+         * Called for bean properties named by [NodeElement.rewriteOn] when declaration order permits a replay. The
+         * default accepts every such event. Returning false leaves the component as it stands.
+         *
+         * Inspect the event without changing the component. Returning true lets the modifier runtime update this
+         * node and reapply later overlapping declarations.
+         */
+        @SwingComponentLibraryApi
+        public open fun shouldRewrite(event: PropertyChangeEvent): Boolean = true
+
+        /**
          * The diagnostics a record of this node runs under, given those the composition has. A node that owns records,
          * layout records included, returns none: each property record is watched on its own, and the node attaches and
          * detaches its layout records itself, so its record runs without the diagnostics the chain passes.
@@ -486,7 +499,8 @@ public interface SwingModifier {
          * [ComponentNode.onDetach] of this element is part of that order. The node is retained, so it tells a
          * first [update] from a replay by its own state.
          *
-         * Read once, when the node attaches; a later element handed to the same slot does not change it.
+         * Read once, when the node attaches; a later element handed to the same slot does not change it. The node
+         * filters these changes by payload through [ComponentNode.shouldRewrite].
          */
         @SwingComponentLibraryApi
         public open val rewriteOn: List<String> get() = emptyList()
@@ -896,9 +910,10 @@ internal class ComponentNodeRecord<T : Component, N : SwingModifier.ComponentNod
         replacing: NodeRecord<*, *>?,
     ): Boolean {
         var invalidates = false
-        if (element.overwrites.isNotEmpty() || element.rewriteOn.isNotEmpty()) {
+        val rewriteOn = element.rewriteOn
+        if (element.overwrites.isNotEmpty() || rewriteOn.isNotEmpty()) {
             node.declared =
-                DeclaredOverwrites(node, state, element.overwrites, element.rewriteOn, element.heldProperties)
+                DeclaredOverwrites(node, state, element.overwrites, rewriteOn, element.heldProperties)
         }
         // A record's install is one write however the node splits it: some capture an original in onAttach and
         // write the declaration in update, others write in onAttach and have nothing to add.

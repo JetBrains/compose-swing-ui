@@ -96,7 +96,7 @@ internal class DeclaredOverwrites<T : Component>(
 
     override fun propertyChange(event: PropertyChangeEvent) {
         val ordering = ordering ?: return
-        if (!ordering.mayReapply(sequence)) return
+        if (shouldSkip(event, ordering)) return
         replaying = true
         try {
             // The names the element holds or overwrites: a replay writes only the later declarations holding one
@@ -105,6 +105,18 @@ internal class DeclaredOverwrites<T : Component>(
         } finally {
             replaying = false
         }
+    }
+
+    private fun shouldSkip(
+        event: PropertyChangeEvent,
+        ordering: PropertyRewrites,
+    ): Boolean = replaying || !ordering.mayReapply(sequence) || !rewrites(event)
+
+    /** Whether the node accepts [event]; a throw from its predicate is reported and declines the replay. */
+    private fun rewrites(event: PropertyChangeEvent): Boolean {
+        var accepted = false
+        runReportingUncaught { accepted = node.shouldRewrite(event) }
+        return accepted
     }
 
     private fun <R> inOrder(

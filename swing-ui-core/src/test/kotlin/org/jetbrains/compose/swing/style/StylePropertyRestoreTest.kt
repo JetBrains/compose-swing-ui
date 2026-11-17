@@ -31,6 +31,7 @@ import javax.swing.JLabel
 import javax.swing.ToolTipManager
 import javax.swing.border.Border
 import javax.swing.border.EmptyBorder
+import javax.swing.plaf.BorderUIResource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -254,6 +255,55 @@ class StylePropertyRestoreTest {
             awaitIdle()
 
             onNodeOfType<JLabel>().assertProperty(retained) { border }
+        }
+
+        @Test
+        fun replayingABorderPreservesLaterOverwritesAndRestoresTheOriginalOnRemoval() = runComposeSwingTest {
+            val original = EmptyBorder(1, 1, 1, 1)
+            val declared = EmptyBorder(2, 2, 2, 2)
+            val overwritten = EmptyBorder(3, 3, 3, 3)
+            val external = BorderUIResource.EmptyBorderUIResource(4, 4, 4, 4)
+            val borderDescriptor =
+                ComponentPropertyDescriptor<JLabel, Border?>(
+                    "border",
+                    { it.border },
+                    { label, value -> label.border = value },
+                )
+            val nameDescriptor =
+                ComponentPropertyDescriptor<JLabel, String?>(
+                    "name",
+                    { it.name },
+                    { label, value ->
+                        label.name = value
+                        if (value != null) label.border = overwritten
+                    },
+                )
+            val overwrite = SwingModifier.property(nameDescriptor, "styled", alsoOverwrites = listOf(borderDescriptor))
+            var hasBorder by mutableStateOf(true)
+            var hasOverwrite by mutableStateOf(true)
+            setContent {
+                SwingNode(
+                    factory = { JLabel().apply { border = original } },
+                    modifier =
+                        SwingModifier.styleable(TestNodeKind) { if (hasBorder) border(declared) } then
+                            if (hasOverwrite) overwrite else SwingModifier,
+                )
+            }
+            val label = onNodeOfType<JLabel>()
+            label.assertProperty(overwritten) { border }
+
+            label.fetch().border = external
+            label.assertProperty(overwritten) { border }
+
+            hasOverwrite = false
+            awaitIdle()
+            label.assertProperty(declared) { border }
+
+            hasBorder = false
+            awaitIdle()
+            label.assertProperty(original) { border }
+            label.fetch().border = external
+            label.assertProperty(external) { border }
         }
 
         @ParameterizedTest(name = "{0}")

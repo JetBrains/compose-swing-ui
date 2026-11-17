@@ -291,6 +291,7 @@ public class org/jetbrains/compose/swing/modifier/SwingModifier$ComponentNode : 
 	public final fun getComponent ()Ljava/awt/Component;
 	public fun getShouldAutoInvalidate ()Z
 	protected final fun report (Lkotlin/jvm/functions/Function0;)V
+	public fun shouldRewrite (Ljava/beans/PropertyChangeEvent;)Z
 }
 
 public abstract interface class org/jetbrains/compose/swing/modifier/SwingModifier$Element : org/jetbrains/compose/swing/modifier/SwingModifier {

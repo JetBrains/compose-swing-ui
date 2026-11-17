@@ -37,11 +37,13 @@ import java.awt.Insets
 import java.awt.Panel
 import java.beans.PropertyChangeListener
 import javax.swing.BorderFactory
+import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.border.Border
 import javax.swing.border.EmptyBorder
 import javax.swing.border.LineBorder
+import javax.swing.plaf.LabelUI
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -191,6 +193,30 @@ class AppearanceMetadataModifierTest {
         // two borders decides nothing: the border last declared is the one the component carries.
         assertEquals(first, second, "the two borders have to compare equal for the case to say anything")
         assertNotSame(first, second, "the border the latest declaration carries should reach the component")
+    }
+
+    @Test
+    fun borderSurvivesANewDelegateInstallingAnEqualBorder() = runComposeSwingTest {
+        val declared = ValueBorder(2)
+        val replacement = declared.copy()
+        setContent {
+            SwingNode(
+                factory = { JLabel().apply { setUI(object : LabelUI() {}) } },
+                modifier = SwingModifier.styleable(TestNodeKind) { border(declared) },
+            )
+        }
+        val label = onNodeOfType<JLabel>().fetch()
+        assertSame(declared, label.border)
+
+        label.setUI(
+            object : LabelUI() {
+                override fun installUI(component: JComponent) {
+                    component.border = replacement
+                }
+            },
+        )
+
+        assertSame(declared, label.border, "the UI change should reapply the declared border instance")
     }
 
     @Test

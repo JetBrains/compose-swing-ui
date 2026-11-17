@@ -9,9 +9,11 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.runReportingUncaught
 import java.awt.Color
 import java.awt.Insets
+import java.beans.PropertyChangeEvent
 import javax.swing.BorderFactory
 import javax.swing.JComponent
 import javax.swing.border.Border
+import javax.swing.plaf.UIResource
 
 /**
  * Sets the component's border.
@@ -20,6 +22,7 @@ import javax.swing.border.Border
  * Keep the border instance stable by creating it outside the style: borders compare by identity, so one
  * built inside the style is a new border on every run.
  * The last border declaration wins across [border], [lineBorder] and [emptyBorder].
+ * The style reapplies the border when the UI delegate changes or Swing installs or removes a look-and-feel border.
  * A style that stops setting a border restores the component's previous border.
  *
  * A standard component other than a panel or label may draw over or ignore this border.
@@ -133,6 +136,7 @@ internal data class BorderElement(
 
     override val declaredValues: Map<String, Any?> get() = mapOf("border" to spec)
     override val targetType: Class<JComponent> get() = JComponent::class.java
+    override val rewriteOn: List<String> get() = listOf("border", "UI")
 
     override fun create(): Node = Node()
 
@@ -158,6 +162,11 @@ internal data class BorderElement(
                     { component, value -> component.border = value },
                 )
         }
+
+        override fun shouldRewrite(event: PropertyChangeEvent): Boolean =
+            event.propertyName == "UI" ||
+                event.newValue is UIResource ||
+                (event.newValue == null && event.oldValue is UIResource)
 
         /** Writes [spec] unless the component still carries the border built from an equal spec. */
         fun apply(spec: BorderSpec) {
