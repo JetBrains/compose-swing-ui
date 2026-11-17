@@ -419,7 +419,8 @@ internal fun Component.setBoundsAround(
 internal class ChildMeasurables(
     internal val owner: MeasurePolicyLayout,
 ) {
-    private val measurables = IdentityHashMap<Component, ChildMeasurable>()
+    // Sized for the one or two children most containers hold.
+    private val measurables = IdentityHashMap<Component, ChildMeasurable>(2)
     private val intrinsicWalk = ArrayList<ChildMeasurable>()
 
     /** The receiver [alignmentLinesOf] replays the placement in. */
