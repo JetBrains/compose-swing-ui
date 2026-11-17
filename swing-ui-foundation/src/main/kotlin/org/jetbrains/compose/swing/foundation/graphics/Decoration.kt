@@ -402,11 +402,10 @@ private fun ChildMeasurables.addChildrenSpread(
         val boundsHeight = scratch.height
         Rectangle2D.intersect(asked, scratch, scratch)
         val children = decoration.childMeasurables
-        // The level below shares the scratch, so what it adds to goes in the rectangle its container holds.
+        // The level below shares the scratch, so what it adds to goes in a rectangle of this level.
         val spread =
             if (children != null && children.hasChildSpreadingRepaint) {
-                children.repaintSpread.also { region ->
-                    region.setBounds(scratch)
+                Rectangle(scratch).also { region ->
                     children.addChildrenSpread(asked, region, boundsX, boundsY, scratch)
                 }
             } else {
