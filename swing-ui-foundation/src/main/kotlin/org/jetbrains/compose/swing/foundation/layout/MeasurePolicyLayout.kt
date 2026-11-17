@@ -421,7 +421,7 @@ internal class ChildMeasurables(
 ) {
     // Sized for the one or two children most containers hold.
     private val measurables = IdentityHashMap<Component, ChildMeasurable>(2)
-    private val intrinsicWalk = ArrayList<ChildMeasurable>()
+    private val intrinsicWalk = ArrayList<ChildMeasurable>(0)
 
     /** The receiver [alignmentLinesOf] replays the placement in. */
     internal val lineScope = LineMergingPlacementScope()
@@ -430,7 +430,7 @@ internal class ChildMeasurables(
     lateinit var panel: ConstrainedPanel
 
     /** The children the last layout pass handed its policy, less any removed since. */
-    internal val layoutPass = ArrayList<ChildMeasurable>()
+    internal val layoutPass = ArrayList<ChildMeasurable>(0)
 
     /** What the last [measuredSize] or [settledOn] settled on, including the independent placeables it granted. */
     internal var measured: MeasureResult? = null

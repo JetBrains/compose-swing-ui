@@ -24,7 +24,7 @@ internal class StackingOrder(
     private val container: ConstrainedPanel,
     private val measurables: ChildMeasurables,
 ) {
-    private val _order = ArrayList<Component>()
+    private val _order = ArrayList<Component>(0)
 
     /** The children in the order their parent declared them. */
     val order: List<Component>
