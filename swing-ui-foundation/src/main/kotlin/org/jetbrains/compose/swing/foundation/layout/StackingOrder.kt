@@ -30,9 +30,6 @@ internal class StackingOrder(
     val order: List<Component>
         get() = _order
 
-    /** The component array [restack] arranges, held only while it runs. */
-    private val stacked = ArrayList<Component>()
-
     /**
      * Records [child] at [index] in declaration order, the `-1` a plain `add` passes being the last
      * place, and does nothing for a child the container did not take.
@@ -114,26 +111,23 @@ internal class StackingOrder(
     fun restack() {
         if (!isInStep) return
         val topmost = topmostIndex
-        try {
-            // An insertion sort of the reversed declaration order: stable, so tied children stay in reverse
-            // declaration order, and linear where the order already holds.
-            for (declared in order.size - 1 downTo 0) {
-                val child = order[declared]
-                val zIndex = measurables.find(child)?.zIndex ?: 0f
-                var at = stacked.size
-                while (at > 0 && (measurables.find(stacked[at - 1])?.zIndex ?: 0f).compareTo(zIndex) < 0) at--
-                stacked.add(at, child)
-            }
-            for (index in stacked.indices) {
-                val child = stacked[index]
-                if (container.getComponent(topmost + index) === child) continue
-                container.setComponentZOrder(child, topmost + index)
-                // Every pair of children whose order changed includes one moved here, so its bounds hold
-                // every pixel that now paints differently.
-                container.repaint(child.x, child.y, child.width, child.height)
-            }
-        } finally {
-            stacked.clear()
+        val stacked = ArrayList<Component>(order.size)
+        // An insertion sort of the reversed declaration order: stable, so tied children stay in reverse
+        // declaration order, and linear where the order already holds.
+        for (declared in order.size - 1 downTo 0) {
+            val child = order[declared]
+            val zIndex = measurables.find(child)?.zIndex ?: 0f
+            var at = stacked.size
+            while (at > 0 && (measurables.find(stacked[at - 1])?.zIndex ?: 0f).compareTo(zIndex) < 0) at--
+            stacked.add(at, child)
+        }
+        for (index in stacked.indices) {
+            val child = stacked[index]
+            if (container.getComponent(topmost + index) === child) continue
+            container.setComponentZOrder(child, topmost + index)
+            // Every pair of children whose order changed includes one moved here, so its bounds hold
+            // every pixel that now paints differently.
+            container.repaint(child.x, child.y, child.width, child.height)
         }
     }
 }
