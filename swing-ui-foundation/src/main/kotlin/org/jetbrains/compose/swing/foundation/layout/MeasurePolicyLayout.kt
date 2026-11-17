@@ -235,16 +235,17 @@ internal class MeasurePolicyLayout(
     internal class IntrinsicCache(
         private val owner: MeasurePolicyLayout,
     ) {
-        private val minWidth = IntrinsicSlot(SizeReadKind.MinWidth)
-        private val maxWidth = IntrinsicSlot(SizeReadKind.MaxWidth)
-        private val minHeight = IntrinsicSlot(SizeReadKind.MinHeight)
-        private val maxHeight = IntrinsicSlot(SizeReadKind.MaxHeight)
+        // Created by the first query of its kind, so a container holds only the kinds it was asked.
+        private var minWidth: IntrinsicSlot? = null
+        private var maxWidth: IntrinsicSlot? = null
+        private var minHeight: IntrinsicSlot? = null
+        private var maxHeight: IntrinsicSlot? = null
 
         fun invalidate() {
-            minWidth.clear()
-            maxWidth.clear()
-            minHeight.clear()
-            maxHeight.clear()
+            minWidth?.clear()
+            maxWidth?.clear()
+            minHeight?.clear()
+            maxHeight?.clear()
         }
 
         fun query(
@@ -292,10 +293,21 @@ internal class MeasurePolicyLayout(
             axis: IntrinsicWidthHeight,
         ): IntrinsicSlot =
             when {
-                axis == IntrinsicWidthHeight.Height && intrinsicSize == IntrinsicSize.Min -> minHeight
-                axis == IntrinsicWidthHeight.Height -> maxHeight
-                intrinsicSize == IntrinsicSize.Min -> minWidth
-                else -> maxWidth
+                axis == IntrinsicWidthHeight.Height && intrinsicSize == IntrinsicSize.Min -> {
+                    minHeight ?: IntrinsicSlot(SizeReadKind.MinHeight).also { minHeight = it }
+                }
+
+                axis == IntrinsicWidthHeight.Height -> {
+                    maxHeight ?: IntrinsicSlot(SizeReadKind.MaxHeight).also { maxHeight = it }
+                }
+
+                intrinsicSize == IntrinsicSize.Min -> {
+                    minWidth ?: IntrinsicSlot(SizeReadKind.MinWidth).also { minWidth = it }
+                }
+
+                else -> {
+                    maxWidth ?: IntrinsicSlot(SizeReadKind.MaxWidth).also { maxWidth = it }
+                }
             }
 
         private fun canCache(): Boolean {
