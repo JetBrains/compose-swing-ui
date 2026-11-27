@@ -1,7 +1,7 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.rules.core.node
 
-import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.psi.PsiElement
 import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
@@ -17,20 +17,23 @@ import org.jetbrains.kotlin.analysis.api.resolution.successfulCallOrNull
 import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
 import org.jetbrains.kotlin.analysis.api.resolution.successfulVariableAccessCall
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaClassSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaPropertySymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaReceiverParameterSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbol
 import org.jetbrains.kotlin.analysis.api.types.KaFunctionType
+import org.jetbrains.kotlin.idea.references.mainReference
 import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.name.StandardClassIds
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtCallableReferenceExpression
 import org.jetbrains.kotlin.psi.KtClassInitializer
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtDeclarationWithBody
+import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtElement
-import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFunction
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtLambdaExpression
@@ -39,6 +42,7 @@ import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPsiUtil
+import org.jetbrains.kotlin.psi.KtQualifiedExpression
 import org.jetbrains.kotlin.psi.KtSecondaryConstructor
 import org.jetbrains.kotlin.psi.KtThisExpression
 import org.jetbrains.kotlin.psi.KtTreeVisitorVoid
@@ -47,6 +51,7 @@ import org.jetbrains.kotlin.psi.KtValueArgumentList
 import org.jetbrains.kotlin.psi.KtVisitorVoid
 import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
 import org.jetbrains.kotlin.psi.psiUtil.getQualifiedExpressionForSelectorOrThis
+import org.jetbrains.kotlin.psi.psiUtil.parents
 
 /**
  * Reports a set or update block of `SwingNode` or `MenuNode` that stores a callback in a property of a component
@@ -63,7 +68,10 @@ import org.jetbrains.kotlin.psi.psiUtil.getQualifiedExpressionForSelectorOrThis
  * property that it overrides, on the component. The read is in a lambda body, in the member bodies of an object
  * literal or in a member that a function reference names, and an assignment to the property is not a read. A
  * function reference counts when it has no receiver or `this`, and names a member of the component or of such a
- * superclass. Each assignment is reported once, at the assignment.
+ * superclass. A read of a private `val` of such a class counts when its initializer reads the assigned property
+ * in a lambda body or in the member bodies of an object literal. The `val` must have no delegate or custom
+ * getter and must not be `lateinit`. Passing that `val` directly as an argument also counts. A read of it as
+ * the receiver of a member of `Any`, such as `hashCode`, is ignored. Each finding is reported at the assignment.
  *
  * Not reported are a component class from a library or the JDK, because the rule reads the class's source, a class
  * that installs no listener on itself while it is built, a listener that does not read the assigned property, a
@@ -71,8 +79,8 @@ import org.jetbrains.kotlin.psi.psiUtil.getQualifiedExpressionForSelectorOrThis
  * rather than as a receiver, and a function stored on a part of the component rather than on the component. Listeners
  * that a class registers on a part, or after it is built, are not looked at either, nor is a lambda that is stored
  * for later or a function that is declared in an `init` block. A listener that reaches the callback through a
- * member function it calls is not reported, and neither is `addXListener(this)` on a class that implements the
- * listener itself.
+ * member function it calls, or through a property that reaches it through another property, is not reported, and
+ * neither is `addXListener(this)` on a class that implements the listener itself.
  *
  * The `SwingNode` documentation says to install listeners through the modifier mechanism: a listener modifier
  * attaches when the node attaches and detaches when it is released.
@@ -152,8 +160,9 @@ internal object SwingNodeUpdateStoresCallback : ComposeSwingRule {
 
     /**
      * Whether a body in [call], or a member that a function reference in it names, reads [property], or a property
-     * that it overrides, on [owner]. A read in [call] counts only inside a lambda, function or accessor body, since
-     * any other read runs once, when the listener is registered.
+     * that it overrides, on [owner], or reads a private `val` whose initializer reads it in a lambda or object
+     * literal body, or is itself an argument of [call]. A read in [call] counts only inside a lambda, function or
+     * accessor body, since any other read runs once, when the listener is registered.
      */
     private fun KaSession.readsProperty(
         call: KtCallExpression,
@@ -161,53 +170,78 @@ internal object SwingNodeUpdateStoresCallback : ComposeSwingRule {
         owner: KaClassSymbol,
     ): Boolean {
         val chain = sourceClassChain(owner)
-        val names: Set<KaSymbol?> = setOf<KaSymbol?>(property) + property.allOverriddenSymbols
+        val callbacks: Set<KaSymbol?> = setOf<KaSymbol?>(property) + property.allOverriddenSymbols
+        val helpers by lazy(LazyThreadSafetyMode.NONE) { helperProperties(chain, callbacks) }
+        val names by lazy(LazyThreadSafetyMode.NONE) { callbacks + helpers }
+        val members = referencedMembers(call, chain, owner)
 
-        fun reads(
-            scope: KtElement,
-            on: KaClassSymbol,
-            deferred: Boolean,
-        ) = scope.collectDescendantsOfType<KtNameReferenceExpression>().any {
-            referencedSymbol(it) in names && isReadOn(it, on) &&
-                (
-                    !deferred || PsiTreeUtil
-                        .getParentOfType(it, KtDeclarationWithBody::class.java, true)
-                        ?.let { body -> PsiTreeUtil.isAncestor(scope, body, true) } == true
-                )
+        fun readsAny(symbols: Set<KaSymbol?>) =
+            readsInBody(call, owner, symbols) ||
+                members.any { (function, declaring) -> matchingReads(function, declaring, symbols).isNotEmpty() }
+        val passed by lazy(LazyThreadSafetyMode.NONE) {
+            call.valueArguments
+                .mapNotNull { argument -> argument.getArgumentExpression()?.let { KtPsiUtil.safeDeparenthesize(it) } }
+                .map { (it as? KtDotQualifiedExpression)?.selectorExpression ?: it }
+                .filterIsInstance<KtNameReferenceExpression>()
+                .any { it.mainReference.resolveToSymbol() in helpers && isReadOn(it, owner) }
         }
-        val members =
-            call.collectDescendantsOfType<KtCallableReferenceExpression>().mapNotNull { reference ->
-                val member = reference.resolveToCall()?.successfulCallOrNull<KaCallableMemberCall<*, *>>()?.symbol
-                val declaring = member?.containingDeclaration as? KaClassSymbol ?: return@mapNotNull null
-                val function = member.psi as? KtFunction ?: return@mapNotNull null
-                (function to declaring).takeIf { declaring in chain && isOwnerReceiver(reference, owner) }
-            }
-        return reads(call, owner, true) || members.any { (function, declaring) -> reads(function, declaring, false) }
+        return readsAny(callbacks) || readsAny(names) || passed
     }
 
-    /** Whether [reference] has no receiver or `this` as its receiver, with [owner] as the `this`. */
-    private fun KaSession.isOwnerReceiver(
-        reference: KtCallableReferenceExpression,
-        owner: KaClassSymbol,
-    ): Boolean {
-        val receiver = reference.receiverExpression?.let { KtPsiUtil.safeDeparenthesize(it) } ?: return true
-        val symbol = (receiver as? KtThisExpression)?.let { referencedSymbol(it.instanceReference) }
-        return symbol?.let { isOwnerSymbol(it, owner) } == true
-    }
+    /** The reads in [scope] of one of [symbols] on [on]: no assignment target, no receiver of a member of `Any`. */
+    private fun KaSession.matchingReads(
+        scope: KtElement,
+        on: KaClassSymbol,
+        symbols: Set<KaSymbol?>,
+    ): List<KtNameReferenceExpression> =
+        scope.collectDescendantsOfType<KtNameReferenceExpression> {
+            it.mainReference.resolveToSymbol() in symbols && isReadOn(it, on) && !isAnyMemberReceiver(it)
+        }
 
-    /** Whether [reference] reads a property of [owner]: it is no assignment target and its receiver is [owner]. */
-    private fun KaSession.isReadOn(
-        reference: KtNameReferenceExpression,
+    /** Whether [scope] reads one of [symbols] on [on] inside a lambda, function or accessor body in it. */
+    private fun KaSession.readsInBody(
+        scope: KtElement,
+        on: KaClassSymbol,
+        symbols: Set<KaSymbol?>,
+    ): Boolean =
+        matchingReads(scope, on, symbols).any { read ->
+            read.parents
+                .takeWhile { it != scope }
+                .filterIsInstance<KtDeclarationWithBody>()
+                .any { body ->
+                    val lambda = (body as? KtFunctionLiteral)?.parent as? KtLambdaExpression
+                    lambda == null || scopeCall(lambda) == null
+                }
+        }
+
+    /** The private `val`s of the classes in [chain] whose initializer reads one of [callbacks] in a body. */
+    private fun KaSession.helperProperties(
+        chain: List<KaClassSymbol>,
+        callbacks: Set<KaSymbol?>,
+    ): List<KaSymbol> =
+        chain.flatMap { declaring ->
+            (declaring.psi as? KtClassOrObject)
+                ?.declarations
+                .orEmpty()
+                .filterIsInstance<KtProperty>()
+                .filter { helper ->
+                    helper.isHelperShape() &&
+                        helper.initializer?.let { readsInBody(it, declaring, callbacks) } == true
+                }.map { it.symbol }
+        }
+
+    /** The member functions of [chain] that a callable reference in [call] names on [owner], with their classes. */
+    private fun KaSession.referencedMembers(
+        call: KtCallExpression,
+        chain: List<KaClassSymbol>,
         owner: KaClassSymbol,
-    ): Boolean {
-        val access =
-            generateSequence<KtExpression>(reference.getQualifiedExpressionForSelectorOrThis()) {
-                it.parent as? KtParenthesizedExpression
-            }.last()
-        val target = (access.parent as? KtBinaryExpression)?.takeIf { it.left == access }
-        if (target?.operationToken == KtTokens.EQ) return false
-        return isOnOwner(reference.resolveToCall()?.successfulCallOrNull<KaCallableMemberCall<*, *>>(), owner)
-    }
+    ): List<Pair<KtFunction, KaClassSymbol>> =
+        call.collectDescendantsOfType<KtCallableReferenceExpression>().mapNotNull { reference ->
+            val member = reference.resolveToCall()?.successfulCallOrNull<KaCallableMemberCall<*, *>>()?.symbol
+            val declaring = member?.containingDeclaration as? KaClassSymbol ?: return@mapNotNull null
+            val function = member.psi as? KtFunction ?: return@mapNotNull null
+            (function to declaring).takeIf { declaring in chain && isOwnerReceiver(reference, owner) }
+        }
 
     private fun KaSession.registrationsIn(owner: KaClassSymbol): List<SelfListenerRegistration> {
         val psi = owner.psi as? KtClassOrObject ?: return emptyList()
@@ -223,14 +257,17 @@ internal object SwingNodeUpdateStoresCallback : ComposeSwingRule {
         return building
             .flatMap { element -> BuildCalls { scopeCall(it) != null }.also { element.accept(it) }.calls }
             .mapNotNull { call ->
-                val resolved = call.resolveToCall()?.successfulFunctionCallOrNull() ?: return@mapNotNull null
+                val resolved: KaCallableMemberCall<*, *> =
+                    call.resolveToCall()?.successfulFunctionCallOrNull() ?: return@mapNotNull null
                 val name =
                     resolved.symbol.callableId
                         ?.callableName
                         ?.asString()
                 name
-                    ?.takeIf { Regex("add\\w*Listener").matches(it) && isOnOwner(resolved, owner) }
-                    ?.let { SelfListenerRegistration(it, call, owner) }
+                    ?.takeIf {
+                        Regex("add\\w*Listener").matches(it) &&
+                            isOwnerValue(resolved.partiallyAppliedSymbol.dispatchReceiver, owner)
+                    }?.let { SelfListenerRegistration(it, call, owner) }
             }
     }
 
@@ -265,6 +302,55 @@ internal object SwingNodeUpdateStoresCallback : ComposeSwingRule {
     }
 }
 
+/** Whether [reference] is the receiver of a member that `Any` declares and the receiver's class does not. */
+private fun KaSession.isAnyMemberReceiver(reference: KtNameReferenceExpression): Boolean {
+    val receiver =
+        generateSequence(reference.getQualifiedExpressionForSelectorOrThis()) {
+            it.parent as? KtParenthesizedExpression
+        }.last()
+    val member =
+        (receiver.parent as? KtQualifiedExpression)
+            ?.takeIf { it.receiverExpression == receiver }
+            ?.selectorExpression
+            ?.resolveToCall()
+            ?.successfulCallOrNull<KaCallableMemberCall<*, *>>()
+            ?.symbol ?: return false
+
+    fun KaCallableSymbol.isAny() = callableId?.classId == StandardClassIds.Any
+    return member.isAny() || (member.psi == null && member.allOverriddenSymbols.any { it.isAny() })
+}
+
+/** Whether this is a private, initialized `val` with no delegate, no custom getter and no `lateinit`. */
+private fun KtProperty.isHelperShape(): Boolean =
+    !isVar && hasModifier(KtTokens.PRIVATE_KEYWORD) && !hasModifier(KtTokens.LATEINIT_KEYWORD) && getter == null &&
+        hasInitializer() && !hasDelegate()
+
+/** Whether [reference] has no receiver or `this` as its receiver, with [owner] as the `this`. */
+private fun KaSession.isOwnerReceiver(
+    reference: KtCallableReferenceExpression,
+    owner: KaClassSymbol,
+): Boolean {
+    val receiver = reference.receiverExpression?.let { KtPsiUtil.safeDeparenthesize(it) } ?: return true
+    return (receiver as? KtThisExpression)?.let { isOwnerScope(LabeledScopes.thisScope(this, it), owner) } == true
+}
+
+/** Whether [reference] reads a property of [owner]: it is no assignment target and its receiver is [owner]. */
+private fun KaSession.isReadOn(
+    reference: KtNameReferenceExpression,
+    owner: KaClassSymbol,
+): Boolean {
+    val access =
+        generateSequence(reference.getQualifiedExpressionForSelectorOrThis()) {
+            it.parent as? KtParenthesizedExpression
+        }.last()
+    val target = (access.parent as? KtBinaryExpression)?.takeIf { it.left == access }
+    if (target?.operationToken == KtTokens.EQ) return false
+    val resolved = reference.resolveToCall()
+    val member: KaCallableMemberCall<*, *>? =
+        resolved?.successfulFunctionCallOrNull() ?: resolved?.successfulVariableAccessCall()
+    return isOwnerValue(member?.partiallyAppliedSymbol?.dispatchReceiver, owner)
+}
+
 /** The resolved call of the scope function that [lambda] is the argument of, or null. */
 private fun KaSession.scopeCall(lambda: KtLambdaExpression): KaCallableMemberCall<*, *>? {
     val argument = lambda.parent as? KtValueArgument
@@ -273,14 +359,9 @@ private fun KaSession.scopeCall(lambda: KtLambdaExpression): KaCallableMemberCal
 }
 
 /**
- * Whether [call] is on [owner]: as its implicit receiver or an explicit `this`, or as the receiver of a scope
+ * Whether [value] is [owner]: as an implicit receiver or an explicit `this`, or as the receiver of a scope
  * function that [owner] is the receiver of, such as `apply`, at any depth.
  */
-private fun KaSession.isOnOwner(
-    call: KaCallableMemberCall<*, *>?,
-    owner: KaClassSymbol,
-): Boolean = isOwnerValue(call?.partiallyAppliedSymbol?.dispatchReceiver, owner)
-
 private fun KaSession.isOwnerValue(
     value: KaReceiverValue?,
     owner: KaClassSymbol,
@@ -296,7 +377,7 @@ private fun KaSession.isOwnerValue(
 
         is KaExplicitReceiverValue -> {
             val receiver = KtPsiUtil.safeDeparenthesize(value.expression) as? KtThisExpression
-            receiver?.let { referencedSymbol(it.instanceReference) }?.let { isOwnerSymbol(it, owner) } == true
+            receiver?.let { isOwnerScope(LabeledScopes.thisScope(this, it), owner) } == true
         }
 
         else -> {
@@ -310,10 +391,20 @@ private fun KaSession.isOwnerSymbol(
     owner: KaClassSymbol,
 ): Boolean {
     if (symbol == owner) return true
-    val literal = (symbol as? KaReceiverParameterSymbol)?.owningCallableSymbol?.psi
-    val lambda = (literal as? KtFunctionLiteral)?.parent as? KtLambdaExpression
-    return isOwnerValue(lambda?.let { scopeCall(it) }?.partiallyAppliedSymbol?.extensionReceiver, owner)
+    val literal = (symbol as? KaReceiverParameterSymbol)?.owningCallableSymbol?.psi as? KtFunctionLiteral
+    return isOwnerScope(literal?.parent, owner)
 }
+
+/** Whether a `this` that names [scope] is [owner], or the receiver of a scope function run on [owner]. */
+private fun KaSession.isOwnerScope(
+    scope: PsiElement?,
+    owner: KaClassSymbol,
+): Boolean =
+    when (scope) {
+        is KtClassOrObject -> scope == owner.psi
+        is KtLambdaExpression -> isOwnerValue(scopeCall(scope)?.partiallyAppliedSymbol?.extensionReceiver, owner)
+        else -> false
+    }
 
 /**
  * The modifier that `addXListener` maps to, `xListener`, when `SwingModifier` declares it, from the files of its

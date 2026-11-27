@@ -26,7 +26,186 @@ class SwingNodeUpdateStoresCallbackPassedTest {
         @JvmStatic
         fun passed(): List<Arguments> =
             passedLibrary() + passedUnregistered() + passedLater() + passedUnreadProperty() + passedUnreadReads() +
-                passedOtherWrites() + passedOutsideUpdater() + passedUnreadForms()
+                passedOtherWrites() + passedOutsideUpdater() + passedUnreadForms() + passedIndirectHelperProperties() +
+                passedHelperInitializers() +
+                passedUnrelatedHelperCallbacks() +
+                passedHelperGetterAndListenerUse() +
+                passedDirectListeners()
+
+        private fun passedIndirectHelperProperties(): List<Arguments> =
+            listOf(
+                helperCase("a helper that is not private", "val keys = Keys { onClick() }", "keys.fire()"),
+                helperCase(
+                    "a helper that reaches the callback through properties",
+                    "private val first = Keys { onClick() }\n    private val second = Wrap(first)",
+                    "second.fire()",
+                ),
+            )
+
+        private fun passedHelperInitializers(): List<Arguments> =
+            listOf(
+                helperCase(
+                    "a helper whose initializer reads the callback only while it is built",
+                    "private val keys = Keys(onClick)",
+                    "keys.fire()",
+                ),
+                helperCase(
+                    "a helper initialized by a lazy delegate",
+                    "private val keys by lazy { Keys { onClick() } }",
+                    "keys.fire()",
+                ),
+                helperCase(
+                    "a helper initialized by a function call",
+                    "private val keys = makeKeys(onClick)",
+                    "keys.fire()",
+                ),
+            )
+
+        private fun passedUnrelatedHelperCallbacks(): List<Arguments> =
+            listOf(
+                helperCase(
+                    "a helper that reads another callback",
+                    "private val keys = Keys { other() }",
+                    "keys.fire()",
+                ),
+                helperCase(
+                    "a listener that reads a different property than the helper",
+                    "private val keys = Keys { onClick() }\n    private val unrelated = Keys { other() }",
+                    "unrelated.fire()",
+                ),
+                helperCase(
+                    "a helper that reads the callback of another component",
+                    "private val peer: Chip? = null\n    private val keys = Keys { peer?.onClick?.invoke() }",
+                    "keys.fire()",
+                ),
+            )
+
+        private fun passedHelperGetterAndListenerUse(): List<Arguments> =
+            listOf(
+                helperCase(
+                    "a helper with a custom getter",
+                    "private val keys: Keys get() = Keys { onClick() }",
+                    "keys.fire()",
+                ),
+                helperCase(
+                    "a listener that reads no helper",
+                    "private val keys = Keys { onClick() }",
+                    "other()",
+                ),
+                helperCase(
+                    "a listener that calls only an Any member of the helper",
+                    "private val keys = Keys { onClick() }",
+                    "keys.hashCode()",
+                ),
+                helperCase(
+                    "a listener that calls an Any member of a nullable helper through a safe call",
+                    "private val keys: Keys? = Keys { onClick() }",
+                    "keys?.hashCode()",
+                ),
+                helperCase(
+                    "a listener that calls an Any member of a parenthesized helper",
+                    "private val keys = Keys { onClick() }",
+                    "(keys).hashCode()",
+                ),
+                helperCase(
+                    "a listener that calls toString on the helper",
+                    "private val keys = Keys { onClick() }",
+                    "keys.toString()",
+                ),
+                helperCase(
+                    "a listener that calls an Any member of the helper through this",
+                    "private val keys = Keys { onClick() }",
+                    "this.keys.hashCode()",
+                ),
+                helperCase(
+                    "a listener that calls an Any member of the helper through a labeled this",
+                    "private val keys = Keys { onClick() }",
+                    "this@Chip.keys.hashCode()",
+                ),
+                helperCase(
+                    "a helper variable that is reassigned before the registration",
+                    "private var keys = Keys { onClick() }\n    init { keys = Keys { other() } }",
+                    "keys.fire()",
+                ),
+            )
+
+        private fun passedDirectListeners(): List<Arguments> =
+            listOf(
+                case(
+                    "a private listener whose callback is captured while it is built in run",
+                    """
+                    class Chip : JButton() {
+                        var onClick: () -> Unit = {}
+
+                        private val listener = run {
+                            val captured = onClick
+                            java.awt.event.ActionListener { captured() }
+                        }
+
+                        init { addActionListener(listener) }
+                    }
+                    """,
+                    show("Chip"),
+                ),
+                case(
+                    "a helper that reads another callback, passed directly",
+                    """
+                    class Chip : JButton() {
+                        var onClick: () -> Unit = {}
+                        var other: () -> Unit = {}
+
+                        private val listener = java.awt.event.ActionListener { other() }
+
+                        init { addActionListener(listener) }
+                    }
+                    """,
+                    show("Chip"),
+                ),
+                case(
+                    "a helper that is not private, passed directly",
+                    """
+                    class Chip : JButton() {
+                        var onClick: () -> Unit = {}
+                        var other: () -> Unit = {}
+
+                        val listener = java.awt.event.ActionListener { onClick() }
+
+                        init { addActionListener(listener) }
+                    }
+                    """,
+                    show("Chip"),
+                ),
+            )
+
+        private fun helperCase(
+            label: String,
+            helper: String,
+            read: String,
+        ): Arguments =
+            case(
+                label,
+                """
+                class Keys(private val onPress: () -> Unit) {
+                    fun fire() { onPress() }
+                }
+
+                class Wrap(private val keys: Keys) {
+                    fun fire() { keys.fire() }
+                }
+
+                fun makeKeys(onPress: () -> Unit) = Keys(onPress)
+
+                class Chip : JButton() {
+                    var onClick: () -> Unit = {}
+                    var other: () -> Unit = {}
+
+                    $helper
+
+                    init { addActionListener { $read } }
+                }
+                """,
+                show("Chip"),
+            )
 
         private fun passedLater(): List<Arguments> =
             listOf(
@@ -81,6 +260,17 @@ class SwingNodeUpdateStoresCallbackPassedTest {
                         private val part = JButton()
 
                         init { part.addActionListener { onClick() } }
+                    }
+                    """,
+                    show("Chip"),
+                ),
+                case(
+                    "a labeled this of the apply receiver on another component",
+                    """
+                    class Chip : JButton() {
+                        var onClick: () -> Unit = {}
+
+                        init { JButton().apply { this@apply.addActionListener { onClick() } } }
                     }
                     """,
                     show("Chip"),

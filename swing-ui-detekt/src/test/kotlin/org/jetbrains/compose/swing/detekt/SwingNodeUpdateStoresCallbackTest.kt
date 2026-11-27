@@ -58,6 +58,8 @@ package sample
 
 import androidx.compose.runtime.Composable
 import java.awt.event.ActionEvent
+import java.awt.event.KeyAdapter
+import java.awt.event.KeyEvent
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import javax.swing.JButton
@@ -123,7 +125,208 @@ typealias Callback = () -> Unit
         @JvmStatic
         fun reported(): List<Arguments> =
             reportedSites() + reportedHierarchies() + reportedShapes() + reportedReads() + reportedBlocks() +
-                reportedConstruction() + reportedScopes() + reportedReferences()
+                reportedConstruction() + reportedExplicitApplyReceiver() +
+                reportedLabeledReceivers() +
+                reportedNestedApply() + reportedReferences() + reportedHelpers()
+
+        private const val KEYS = """
+            class Keys(private val onPress: () -> Unit) {
+                fun pressed(event: KeyEvent) { onPress() }
+                fun fire() { onPress() }
+            }
+        """
+
+        private fun reportedHelpers(): List<Arguments> =
+            reportedListenerHelpers() + reportedInheritedHelpers() + reportedMemberReferenceToHelper() +
+                reportedDirectPrivateListeners()
+
+        private fun reportedListenerHelpers(): List<Arguments> =
+            listOf(
+                case(
+                    "a private property whose lambda reads the callback, read in an object literal listener",
+                    KEYS + """
+
+                    class Chip : JButton() {
+                        var onClick: () -> Unit = {}
+
+                        private val keys = Keys { onClick() }
+
+                        init {
+                            addKeyListener(object : KeyAdapter() {
+                                override fun keyPressed(e: KeyEvent) { keys.pressed(e) }
+                            })
+                        }
+                    }
+                    """,
+                    show("Chip"),
+                    "this.onClick = it",
+                ),
+                case(
+                    "a private property read in a lambda listener",
+                    KEYS + """
+
+                    class Chip : JButton() {
+                        var onClick: () -> Unit = {}
+
+                        private val keys = Keys { onClick() }
+
+                        init { addActionListener { keys.fire() } }
+                    }
+                    """,
+                    show("Chip"),
+                    "this.onClick = it",
+                ),
+                case(
+                    "a private property read in a listener registered inside apply",
+                    KEYS + """
+
+                    class Chip : JButton() {
+                        var onClick: () -> Unit = {}
+
+                        private val keys = Keys { onClick() }
+
+                        init { apply { addActionListener { keys.fire() } } }
+                    }
+                    """,
+                    show("Chip"),
+                    "this.onClick = it",
+                ),
+            )
+
+        private fun reportedInheritedHelpers(): List<Arguments> =
+            listOf(
+                case(
+                    "a private property of a source superclass whose registration is in that superclass",
+                    KEYS + """
+
+                    open class Base : JButton() {
+                        open var onClick: () -> Unit = {}
+
+                        private val keys = Keys { onClick() }
+
+                        init { addActionListener { keys.fire() } }
+                    }
+
+                    class Chip : Base() {
+                        override var onClick: () -> Unit = {}
+                    }
+                    """,
+                    show("Chip"),
+                    "this.onClick = it",
+                ),
+                case(
+                    "a private property whose initializer reads the callback on this",
+                    KEYS + """
+
+                    class Chip : JButton() {
+                        var onClick: () -> Unit = {}
+
+                        private val keys = Keys { this.onClick() }
+
+                        init { addActionListener { keys.fire() } }
+                    }
+                    """,
+                    show("Chip"),
+                    "this.onClick = it",
+                ),
+                case(
+                    "a private property whose initializer reads the callback in an object literal",
+                    """
+                    class Chip : JButton() {
+                        var onClick: () -> Unit = {}
+
+                        private val task = object : Runnable { override fun run() { onClick() } }
+
+                        init { addActionListener { task.run() } }
+                    }
+                    """,
+                    show("Chip"),
+                    "this.onClick = it",
+                ),
+            )
+
+        private fun reportedMemberReferenceToHelper(): List<Arguments> =
+            listOf(
+                case(
+                    "a function reference to a member that reads a private property",
+                    KEYS + """
+
+                    class Chip : JButton() {
+                        var onClick: () -> Unit = {}
+
+                        private val keys = Keys { onClick() }
+
+                        init { addActionListener(::fire) }
+
+                        private fun fire(event: ActionEvent) { keys.fire() }
+                    }
+                    """,
+                    show("Chip"),
+                    "this.onClick = it",
+                ),
+            )
+
+        private fun reportedDirectPrivateListeners(): List<Arguments> =
+            listOf(
+                case(
+                    "a private listener passed directly to the registration",
+                    """
+                    class Chip : JButton() {
+                        var onClick: () -> Unit = {}
+
+                        private val listener = java.awt.event.ActionListener { onClick() }
+
+                        init { addActionListener(listener) }
+                    }
+                    """,
+                    show("Chip"),
+                    "this.onClick = it",
+                ),
+                case(
+                    "a private object literal listener passed directly",
+                    """
+                    class Chip : JButton() {
+                        var onClick: () -> Unit = {}
+
+                        private val listener = object : java.awt.event.ActionListener {
+                            override fun actionPerformed(e: ActionEvent) { onClick() }
+                        }
+
+                        init { addActionListener(listener) }
+                    }
+                    """,
+                    show("Chip"),
+                    "this.onClick = it",
+                ),
+                case(
+                    "a private listener passed qualified by this",
+                    """
+                    class Chip : JButton() {
+                        var onClick: () -> Unit = {}
+
+                        private val listener = java.awt.event.ActionListener { onClick() }
+
+                        init { addActionListener(this.listener) }
+                    }
+                    """,
+                    show("Chip"),
+                    "this.onClick = it",
+                ),
+                case(
+                    "a private listener passed in parentheses",
+                    """
+                    class Chip : JButton() {
+                        var onClick: () -> Unit = {}
+
+                        private val listener = java.awt.event.ActionListener { onClick() }
+
+                        init { addActionListener((listener)) }
+                    }
+                    """,
+                    show("Chip"),
+                    "this.onClick = it",
+                ),
+            )
 
         private fun reportedConstruction(): List<Arguments> =
             listOf(
@@ -169,7 +372,7 @@ typealias Callback = () -> Unit
                 ),
             )
 
-        private fun reportedScopes(): List<Arguments> =
+        private fun reportedExplicitApplyReceiver(): List<Arguments> =
             listOf(
                 case(
                     "a listener registered on an explicit this inside apply",
@@ -195,6 +398,38 @@ typealias Callback = () -> Unit
                     show("Chip"),
                     "this.onClick = it",
                 ),
+            )
+
+        private fun reportedLabeledReceivers(): List<Arguments> =
+            listOf(
+                case(
+                    "a listener registered on a labeled this of the class",
+                    """
+                    class Chip : JButton() {
+                        var onClick: () -> Unit = {}
+
+                        init { this@Chip.addActionListener { this@Chip.onClick() } }
+                    }
+                    """,
+                    show("Chip"),
+                    "this.onClick = it",
+                ),
+                case(
+                    "a listener registered on a labeled this of the apply receiver",
+                    """
+                    class Chip : JButton() {
+                        var onClick: () -> Unit = {}
+
+                        init { apply { this@apply.addActionListener { onClick() } } }
+                    }
+                    """,
+                    show("Chip"),
+                    "this.onClick = it",
+                ),
+            )
+
+        private fun reportedNestedApply(): List<Arguments> =
+            listOf(
                 case(
                     "a listener registered inside nested apply blocks",
                     """
