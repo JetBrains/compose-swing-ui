@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Adapted to the library's host-neutral rule API.
 
-@file:OptIn(KaExperimentalApi::class)
-
 package org.jetbrains.compose.swing.rules.runtime
 
 import io.nlopez.compose.core.util.definedInInterface
@@ -11,9 +9,10 @@ import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
 import org.jetbrains.compose.swing.rules.core.preview.hasSwingPreviewAnnotation
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.components.builtinTypes
+import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
+import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaClassLikeSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaEnumEntrySymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaNamedClassSymbol
@@ -155,8 +154,8 @@ internal class MissingNonRestartableComposableCheck(
     private fun KtCallExpression.hasIneligibleContract(): Boolean =
         runCatching {
             analyze(this) {
-                val call = resolveCall() ?: return@analyze true
-                val symbol = call.signature.symbol
+                val call = resolveToCall()?.successfulFunctionCallOrNull() ?: return@analyze true
+                val symbol = call.symbol
                 if (symbol is KaNamedFunctionSymbol && symbol.isBuiltinFunctionInvoke) {
                     return@analyze true
                 }

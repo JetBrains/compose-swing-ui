@@ -1,13 +1,14 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.rules.core.node
 
+import com.intellij.psi.PsiElement
 import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
 import org.jetbrains.compose.swing.rules.core.RuleFinding
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.resolution.KaCallableMemberCall
 import org.jetbrains.kotlin.analysis.api.resolution.KaFunctionCall
 import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
 import org.jetbrains.kotlin.analysis.api.resolution.successfulVariableAccessCall
@@ -17,6 +18,7 @@ import org.jetbrains.kotlin.analysis.api.symbols.KaClassSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaConstructorSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaNamedFunctionSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaPropertySymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaReceiverParameterSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbolOrigin
 import org.jetbrains.kotlin.analysis.api.types.KaClassType
@@ -24,16 +26,25 @@ import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtFunctionLiteral
+import org.jetbrains.kotlin.psi.KtLabeledExpression
 import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
+import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPsiUtil
 import org.jetbrains.kotlin.psi.KtQualifiedExpression
+import org.jetbrains.kotlin.psi.KtThisExpression
+import org.jetbrains.kotlin.psi.KtValueArgument
 import org.jetbrains.kotlin.psi.KtVisitorVoid
 import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
 import org.jetbrains.kotlin.psi.psiUtil.getPossiblyQualifiedCallExpression
+import org.jetbrains.kotlin.psi.psiUtil.getStrictParentOfType
+import org.jetbrains.kotlin.psi.psiUtil.isAncestor
+import org.jetbrains.kotlin.psi.psiUtil.parents
 import org.jetbrains.kotlin.psi.psiUtil.startOffset
 
 /**
@@ -134,20 +145,19 @@ internal object SwingNodeUpdateWritesComponentPart : ComposeSwingRule {
      * The property that [target] names, when it is a part reached through [receiver] and built by an initializer of
      * the source classes of the receiver's type, which is the type after a smart cast; otherwise null.
      */
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.builtPart(
         target: KtExpression,
         receiver: KaSymbol,
     ): KaPropertySymbol? {
         val access = KtPsiUtil.safeDeparenthesize(target).resolveToCall()?.successfulVariableAccessCall()
         val property = access?.symbol as? KaPropertySymbol
-        val reached = access != null && isOnReceiver(access, receiver)
-        val component = (access?.dispatchReceiver?.type as? KaClassType)?.symbol
+        val member: KaCallableMemberCall<*, *>? = access
+        val reached = member != null && isReceiver(member.partiallyAppliedSymbol.dispatchReceiver, receiver)
+        val component = (member?.partiallyAppliedSymbol?.dispatchReceiver?.type as? KaClassType)?.symbol
         val sourceClasses = (component as? KaClassSymbol)?.let { sourceClassChain(it) }.orEmpty()
         return property?.takeIf { reached && isBuiltPartOf(it, sourceClasses) }
     }
 
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.isBuiltPartOf(
         property: KaPropertySymbol,
         sourceClasses: List<KaClassSymbol>,
@@ -163,7 +173,6 @@ internal object SwingNodeUpdateWritesComponentPart : ComposeSwingRule {
      * that [owner] or a superclass of it declares in source, or that the same file declares at top level, and that
      * returns a component, optionally followed by one scope function call.
      */
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.buildsFromOwnCode(
         initializer: KtExpression,
         owner: KaClassSymbol,
@@ -184,19 +193,77 @@ internal object SwingNodeUpdateWritesComponentPart : ComposeSwingRule {
         return callee is KaConstructorSymbol || ownHelper
     }
 
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.isOwnHelper(
-        call: KaFunctionCall<*>,
+        call: KaCallableMemberCall<*, *>,
         callee: KaNamedFunctionSymbol,
         owner: KaClassSymbol,
         initializer: KtExpression,
     ): Boolean =
         callee.origin == KaSymbolOrigin.SOURCE &&
-            call.extensionReceiver == null &&
+            call.partiallyAppliedSymbol.extensionReceiver == null &&
             when (callee.containingSymbol) {
-                is KaClassSymbol -> isOnReceiver(call, owner)
+                is KaClassSymbol -> isReceiver(call.partiallyAppliedSymbol.dispatchReceiver, owner)
                 else -> callee.psi?.containingFile == initializer.containingFile
             }
+}
+
+/** Finds the receiver scope named by `this` or `this@label`. */
+internal object LabeledScopes {
+    /** The scope [expression] names with its `this`, or null when none does. */
+    fun thisScope(
+        session: KaSession,
+        expression: KtThisExpression,
+    ): PsiElement? {
+        val label = expression.getLabelName()
+        return expression.parents.firstOrNull { scope ->
+            val inSuperTypes = scope is KtClassOrObject && scope.getSuperTypeList()?.isAncestor(expression) == true
+            !inSuperTypes && if (label == null) hasReceiver(session, scope) else labelOf(scope) == label
+        }
+    }
+
+    /** Whether [expression] is a `this` that [receiver], the receiver parameter of a lambda, answers. */
+    fun bindsThis(
+        session: KaSession,
+        expression: KtThisExpression,
+        receiver: KaSymbol,
+    ): Boolean {
+        val literal = (receiver as? KaReceiverParameterSymbol)?.owningCallableSymbol?.psi as? KtFunctionLiteral
+        return literal != null && thisScope(session, expression) === literal.parent
+    }
+
+    fun hasReceiver(
+        session: KaSession,
+        scope: PsiElement,
+    ): Boolean =
+        when (scope) {
+            is KtLambdaExpression -> with(session) { scope.functionLiteral.symbol.receiverParameter != null }
+            is KtNamedFunction -> scope.receiverTypeReference != null
+            is KtProperty -> scope.receiverTypeReference != null
+            is KtClassOrObject -> true
+            else -> false
+        }
+
+    fun labelOf(scope: PsiElement): String? =
+        when (scope) {
+            is KtLambdaExpression -> {
+                (scope.parent as? KtLabeledExpression)?.getLabelName()
+                    ?: (scope.parent as? KtValueArgument)
+                        ?.getStrictParentOfType<KtCallExpression>()
+                        ?.let { (it.calleeExpression as? KtNameReferenceExpression)?.getReferencedName() }
+            }
+
+            is KtNamedFunction -> {
+                (scope.parent as? KtLabeledExpression)?.getLabelName() ?: scope.name
+            }
+
+            is KtClassOrObject -> {
+                scope.name
+            }
+
+            else -> {
+                null
+            }
+        }
 }
 
 private val COMPONENT: ClassId = ClassId.fromString("java/awt/Component")

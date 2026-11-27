@@ -443,6 +443,68 @@ class RestrictedApiTest {
         assertEquals(wanted, actual, label)
     }
 
+    @Test
+    fun `reports a library-restricted top-level function used from another library`() {
+        val source =
+            """
+            import org.jetbrains.compose.swing.detekt.fixture.restrictedTopLevelFunction
+            fun use() {
+                restrictedTopLevelFunction()
+            }
+            """.trimIndent()
+
+        val findings = restrictedApiRule("org.a:app", "org.b:lib").lintWithContext(env, source)
+
+        assertEquals(
+            listOf("restrictedTopLevelFunction can only be called ${library("org.b:lib")}"),
+            findings.map { it.message },
+        )
+    }
+
+    @Test
+    fun `reports a library-restricted top-level property used from another library`() {
+        val source =
+            """
+            import org.jetbrains.compose.swing.detekt.fixture.restrictedTopLevelProperty
+            fun use() = restrictedTopLevelProperty
+            """.trimIndent()
+
+        val findings = restrictedApiRule("org.a:app", "org.b:lib").lintWithContext(env, source)
+
+        assertEquals(
+            listOf("restrictedTopLevelProperty can only be accessed ${library("org.b:lib")}"),
+            findings.map { it.message },
+        )
+    }
+
+    @Test
+    fun `does not report top-level library declarations used from their own library`() {
+        val source =
+            """
+            import org.jetbrains.compose.swing.detekt.fixture.restrictedTopLevelFunction
+            import org.jetbrains.compose.swing.detekt.fixture.restrictedTopLevelProperty
+            fun use() {
+                restrictedTopLevelFunction()
+                restrictedTopLevelProperty
+            }
+            """.trimIndent()
+
+        assertEquals(0, restrictedApiRule("org.b:lib", "org.b:lib").lintWithContext(env, source).size)
+    }
+
+    @Test
+    fun `does not report an unrestricted top-level library function`() {
+        val source =
+            """
+            import org.jetbrains.compose.swing.detekt.fixture.unrestrictedTopLevelFunction
+            fun use() {
+                unrestrictedTopLevelFunction()
+            }
+            """.trimIndent()
+
+        assertEquals(0, restrictedApiRule("org.a:app", "org.b:lib").lintWithContext(env, source).size)
+    }
+
     companion object {
         private fun library(artifact: String) = "from within the same library ($artifact)"
 

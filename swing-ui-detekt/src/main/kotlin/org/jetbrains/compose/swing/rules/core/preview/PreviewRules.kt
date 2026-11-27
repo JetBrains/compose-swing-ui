@@ -9,7 +9,6 @@ import org.jetbrains.compose.swing.rules.core.hasComposableAnnotation
 import org.jetbrains.compose.swing.rules.core.modifier.isComposable
 import org.jetbrains.compose.swing.rules.psi.declaresLibraryType
 import org.jetbrains.compose.swing.rules.psi.importedName
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.types.KaClassType
@@ -146,7 +145,6 @@ internal object PreviewSignature : ComposeSwingRule {
 internal fun KtAnnotated.hasSwingPreviewAnnotation(): Boolean =
     annotationEntries.any { entry -> entry.resolvesToSwingPreview() ?: entry.namesSwingPreview(mutableSetOf()) }
 
-@OptIn(KaExperimentalApi::class)
 private fun KtAnnotationEntry.resolvesToSwingPreview(): Boolean? =
     runCatching {
         analyze(this) {
@@ -156,7 +154,6 @@ private fun KtAnnotationEntry.resolvesToSwingPreview(): Boolean? =
         }
     }.getOrNull()
 
-@OptIn(KaExperimentalApi::class)
 private fun KaSession.isSwingPreview(
     classId: ClassId,
     visited: MutableSet<ClassId>,

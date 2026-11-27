@@ -192,6 +192,106 @@ class ConditionHoistCheckSwingTest {
         assertEquals(1, findings.size)
     }
 
+    @ParameterizedTest(name = "condition: {0}")
+    @ValueSource(strings = ["this.isNotEmpty()", "this@StringScoped.isNotEmpty()"])
+    fun `does not report conditional that reads this of the receiver scope`(condition: String) {
+        val findings =
+            lint(
+                """
+                @Composable
+                fun Content() {
+                    StringScoped {
+                        if ($condition) {
+                            Text("Hello")
+                        }
+                    }
+                }
+                """.trimIndent(),
+            )
+
+        assertTrue(findings.isEmpty())
+    }
+
+    @Test
+    fun `reports conditional whose this belongs to an inner receiver scope`() {
+        val findings =
+            lint(
+                """
+                @Composable
+                fun Content(showText: Boolean) {
+                    StringScoped {
+                        if (showText.run { this }) {
+                            Text("Hello")
+                        }
+                    }
+                }
+                """.trimIndent(),
+            )
+
+        assertEquals(1, findings.size)
+    }
+
+    @Test
+    fun `does not report conditional that returns from the layout lambda`() {
+        val findings =
+            lint(
+                """
+                @Composable
+                fun Content(showText: Boolean) {
+                    Column {
+                        if (showText || run { return@Column }) {
+                            Text("Hello")
+                        }
+                    }
+                }
+                """.trimIndent(),
+            )
+
+        assertTrue(findings.isEmpty())
+    }
+
+    @Test
+    fun `reports conditional that returns only from an inner lambda`() {
+        val findings =
+            lint(
+                """
+                @Composable
+                fun Content(showText: Boolean) {
+                    Column {
+                        if (showText.run { return@run true }) {
+                            Text("Hello")
+                        }
+                    }
+                }
+                """.trimIndent(),
+            )
+
+        assertEquals(1, findings.size)
+    }
+
+    @Test
+    fun `does not report conditional whose anonymous object takes the outer receiver as a constructor argument`() {
+        val findings =
+            lint(
+                """
+                open class HoldsScope(val scope: String) {
+                    val visible = true
+                }
+
+                @Composable
+                fun Content() {
+                    StringScoped {
+                        if (object : HoldsScope(this) {}.visible) {
+                            Text("Hello")
+                        }
+                    }
+                }
+                """.trimIndent(),
+            )
+
+        assertTrue(findings.isEmpty())
+    }
+
     private fun contentFunction(content: String): String =
         """
         @Composable

@@ -6,13 +6,9 @@ import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
 import org.jetbrains.compose.swing.rules.core.RuleFinding
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
-import org.jetbrains.kotlin.analysis.api.resolution.KaExplicitReceiverValue
-import org.jetbrains.kotlin.analysis.api.resolution.KaImplicitReceiverValue
-import org.jetbrains.kotlin.analysis.api.resolution.KaReceiverValue
-import org.jetbrains.kotlin.analysis.api.resolution.KaSmartCastedReceiverValue
+import org.jetbrains.kotlin.analysis.api.resolution.KaCallableMemberCall
 import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbol
@@ -26,7 +22,6 @@ import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtPsiUtil
 import org.jetbrains.kotlin.psi.KtQualifiedExpression
 import org.jetbrains.kotlin.psi.KtReturnExpression
-import org.jetbrains.kotlin.psi.KtThisExpression
 import org.jetbrains.kotlin.psi.KtVisitorVoid
 import org.jetbrains.kotlin.psi.psiUtil.anyDescendantOfType
 import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
@@ -60,7 +55,6 @@ internal object SwingNodeUpdateConditionalCall : ComposeSwingRule {
             }
         }
 
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.findingsIn(node: KtCallExpression): List<RuleFinding> {
         val update = nodeUpdate(node)?.call?.argumentExpression(UPDATE) as? KtLambdaExpression
         val receiver = update?.functionLiteral?.symbol?.receiverParameter
@@ -80,7 +74,6 @@ internal object SwingNodeUpdateConditionalCall : ComposeSwingRule {
             }
     }
 
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.isConditionalCall(
         call: KtCallExpression,
         update: KtLambdaExpression,
@@ -99,7 +92,7 @@ internal object SwingNodeUpdateConditionalCall : ComposeSwingRule {
             (
                 !isDirectStatement(call, update) ||
                     update.anyDescendantOfType<KtReturnExpression> {
-                        it.startOffset < call.endOffset && it.resolveSymbol() == update.functionLiteral.symbol
+                        it.startOffset < call.endOffset && returnsFrom(it, update.functionLiteral.symbol)
                     }
             )
     }
@@ -113,48 +106,29 @@ internal object SwingNodeUpdateConditionalCall : ComposeSwingRule {
             bare === call || (bare is KtQualifiedExpression && bare.selectorExpression === call)
         } == true
 
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.isPositionalCall(
         call: KtCallExpression,
         receiver: KaSymbol,
     ): Boolean {
         val resolved = call.resolveToCall()?.successfulFunctionCallOrNull() ?: return false
+        val member: KaCallableMemberCall<*, *> = resolved
         val id = resolved.symbol.callableId
         val declare = Name.identifier("declare")
         val mirrorState = ClassId(NODE_PACKAGE_NAME, Name.identifier("MirrorState"))
         return if (resolved.symbol.isUpdaterWrite()) {
-            isOnReceiver(resolved, receiver)
+            isReceiver(member.partiallyAppliedSymbol.dispatchReceiver, receiver)
         } else {
             id?.packageName == NODE_PACKAGE_NAME && id.classId == null && id.callableName == declare &&
                 resolved.symbol.valueParameters.any { parameter ->
                     (parameter.returnType as? KaClassType)?.classId == mirrorState
                 } &&
-                isExtensionReceiver(resolved.extensionReceiver, receiver)
+                isOnUpdater(
+                    member.partiallyAppliedSymbol.dispatchReceiver,
+                    member.partiallyAppliedSymbol.extensionReceiver,
+                    receiver,
+                )
         }
     }
-
-    @OptIn(KaExperimentalApi::class)
-    private fun KaSession.isExtensionReceiver(
-        value: KaReceiverValue?,
-        receiver: KaSymbol,
-    ): Boolean =
-        when (value) {
-            is KaSmartCastedReceiverValue -> {
-                isExtensionReceiver(value.original, receiver)
-            }
-
-            is KaImplicitReceiverValue -> {
-                value.symbol == receiver
-            }
-
-            is KaExplicitReceiverValue -> {
-                (KtPsiUtil.safeDeparenthesize(value.expression) as? KtThisExpression)?.resolveSymbol() == receiver
-            }
-
-            else -> {
-                false
-            }
-        }
 }
 
 private fun KtExpression.withoutParenthesesAndLabels(): KtExpression {

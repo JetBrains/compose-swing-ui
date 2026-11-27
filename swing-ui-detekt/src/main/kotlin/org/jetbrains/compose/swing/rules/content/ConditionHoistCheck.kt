@@ -8,16 +8,20 @@ import org.jetbrains.compose.swing.rules.ComposeRulesConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
+import org.jetbrains.compose.swing.rules.core.node.LabeledScopes
+import org.jetbrains.compose.swing.rules.core.node.returnsFrom
 import org.jetbrains.compose.swing.rules.psi.hasExplicitArgumentMappedToAny
 import org.jetbrains.compose.swing.rules.runtime.hasComposableAnnotation
 import org.jetbrains.compose.swing.rules.runtime.isComposable
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
+import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.resolution.KaCallableMemberCall
 import org.jetbrains.kotlin.analysis.api.resolution.KaImplicitReceiverValue
 import org.jetbrains.kotlin.analysis.api.resolution.KaReceiverValue
 import org.jetbrains.kotlin.analysis.api.resolution.KaSmartCastedReceiverValue
-import org.jetbrains.kotlin.analysis.api.resolution.successfulCallOrNull
+import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
+import org.jetbrains.kotlin.analysis.api.resolution.successfulVariableAccessCall
+import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.sourcePsiSafe
 import org.jetbrains.kotlin.analysis.api.types.KaFunctionType
@@ -26,7 +30,9 @@ import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtElement
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtIfExpression
+import org.jetbrains.kotlin.psi.KtLabelReferenceExpression
 import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtProperty
@@ -37,6 +43,8 @@ import org.jetbrains.kotlin.psi.KtThisExpression
 import org.jetbrains.kotlin.psi.KtTreeVisitorVoid
 import org.jetbrains.kotlin.psi.KtVisitorVoid
 import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
+import org.jetbrains.kotlin.psi.psiUtil.isAncestor
+import org.jetbrains.kotlin.psi.psiUtil.parents
 
 /** Runs [ConditionHoistCheck] as a [ComposeSwingRule]. */
 internal object ConditionHoist : ComposeSwingRule {
@@ -121,13 +129,14 @@ internal class ConditionHoistCheck(
     private fun KtCallExpression.hasExplicitNonLambdaArguments(): Boolean =
         valueArguments.any { argument -> argument.getArgumentExpression() !is KtLambdaExpression }
 
-    @OptIn(KaExperimentalApi::class)
     private fun KtCallExpression.isHoistableLayout(): Boolean {
         if (parent is KtSafeQualifiedExpression) return false
         return runCatching {
             analyze(this) {
-                val call = this@isHoistableLayout.resolveCall() ?: return@analyze false
-                val symbol = call.signature.symbol
+                val call =
+                    this@isHoistableLayout.resolveToCall()?.successfulFunctionCallOrNull()
+                        ?: return@analyze false
+                val symbol = call.symbol
                 if (!symbol.hasComposableAnnotation()) return@analyze false
 
                 val callableId = symbol.callableId
@@ -170,7 +179,6 @@ internal class ConditionHoistCheck(
                 statement !is KtProperty || statement.initializer !is KtLambdaExpression
             }
 
-    @OptIn(KaExperimentalApi::class)
     private fun KtExpression.dependsOn(lambda: KtLambdaExpression): Boolean =
         runCatching {
             analyze(this) {
@@ -180,25 +188,26 @@ internal class ConditionHoistCheck(
                 expressions.any { expression ->
                     when (expression) {
                         is KtReturnExpression -> {
-                            expression.resolveSymbol() == lambdaSymbol
+                            returnsFrom(expression, lambdaSymbol)
                         }
 
                         is KtThisExpression -> {
-                            receiver != null && expression.resolveSymbol() == receiver
+                            receiver != null && LambdaScopes.bindsThis(this, expression, lambda)
+                        }
+
+                        // A label names a scope and a lambda is a value: neither is a call to resolve.
+                        is KtLabelReferenceExpression, is KtLambdaExpression, is KtFunctionLiteral -> {
+                            false
                         }
 
                         else -> {
-                            val call =
-                                receiver?.let {
-                                    expression
-                                        .resolveToCall()
-                                        ?.successfulCallOrNull<KaCallableMemberCall<*, *>>()
-                                        ?.partiallyAppliedSymbol
-                                }
-                            call != null &&
+                            val resolved = expression.resolveToCall()
+                            val member: KaCallableMemberCall<*, *>? =
+                                resolved?.successfulFunctionCallOrNull() ?: resolved?.successfulVariableAccessCall()
+                            receiver != null &&
                                 (
-                                    call.dispatchReceiver.isReceiver(receiver) ||
-                                        call.extensionReceiver.isReceiver(receiver)
+                                    member?.partiallyAppliedSymbol?.dispatchReceiver.isReceiver(receiver) ||
+                                        member?.partiallyAppliedSymbol?.extensionReceiver.isReceiver(receiver)
                                 )
                         }
                     }
@@ -206,7 +215,6 @@ internal class ConditionHoistCheck(
             }
         }.getOrDefault(true)
 
-    @OptIn(KaExperimentalApi::class)
     private fun KaReceiverValue?.isReceiver(receiver: KaSymbol?): Boolean =
         when (this) {
             is KaImplicitReceiverValue -> symbol == receiver
@@ -214,7 +222,6 @@ internal class ConditionHoistCheck(
             else -> false
         }
 
-    @OptIn(KaExperimentalApi::class)
     private fun KtElement.hasEmittedComposableCall(): Boolean {
         var hasEmittedComposableCall = false
         accept(
@@ -224,7 +231,9 @@ internal class ConditionHoistCheck(
                     hasEmittedComposableCall =
                         runCatching {
                             analyze(expression) {
-                                val symbol = expression.resolveCall()?.signature?.symbol ?: return@analyze false
+                                val symbol =
+                                    expression.resolveToCall()?.successfulFunctionCallOrNull()?.symbol
+                                        ?: return@analyze false
                                 val fqName = symbol.callableId?.asSingleFqName()?.asString()
                                 val declaration =
                                     symbol.sourcePsiSafe<KtNamedFunction>()?.takeIf {
@@ -290,6 +299,26 @@ internal class ConditionHoistCheck(
             },
         )
         return calls
+    }
+}
+
+/** Whether a `this` expression names the receiver of the lambda being checked. */
+private object LambdaScopes {
+    fun bindsThis(
+        session: KaSession,
+        expression: KtThisExpression,
+        lambda: KtLambdaExpression,
+    ): Boolean {
+        val label = expression.getLabelName()
+        val inner = expression.parents.takeWhile { it !== lambda }
+        return if (label == null) {
+            inner.none { scope ->
+                val inSuperTypes = scope is KtClassOrObject && scope.getSuperTypeList()?.isAncestor(expression) == true
+                !inSuperTypes && LabeledScopes.hasReceiver(session, scope)
+            }
+        } else {
+            inner.none { LabeledScopes.labelOf(it) == label } && LabeledScopes.labelOf(lambda) == label
+        }
     }
 }
 

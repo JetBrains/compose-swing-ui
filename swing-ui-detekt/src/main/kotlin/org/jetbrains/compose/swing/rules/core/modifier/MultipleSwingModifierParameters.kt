@@ -8,7 +8,6 @@ import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
 import org.jetbrains.compose.swing.rules.core.hasComposableAnnotation
 import org.jetbrains.compose.swing.rules.core.isInOverrideOrActualSignature
 import org.jetbrains.compose.swing.rules.core.isOverrideOrActual
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.symbols.KaPropertySymbol
@@ -84,7 +83,6 @@ internal object MultipleSwingModifierParameters : ComposeSwingRule {
                 }.forEach { (element, message) -> reporter.report(element, message) }
             }
 
-            @OptIn(KaExperimentalApi::class)
             override fun visitTypeReference(typeReference: KtTypeReference) {
                 if (typeReference.parents.any { it is KtTypeAlias }) return
                 val element = typeReference.typeElement?.unwrapNullability()
@@ -123,7 +121,6 @@ internal object MultipleSwingModifierParameters : ComposeSwingRule {
                 }.forEach { (element, message) -> reporter.report(element, message) }
             }
 
-            @OptIn(KaExperimentalApi::class)
             private fun KaSession.isAliasUse(typeReference: KtTypeReference): Boolean =
                 (typeReference.typeElement?.unwrapNullability() as? KtUserType)
                     ?.referenceExpression
@@ -154,21 +151,19 @@ internal object MultipleSwingModifierParameters : ComposeSwingRule {
                     }
             }
 
-            @OptIn(KaExperimentalApi::class)
             private fun KaSession.extraChains(
                 typeReference: KtTypeReference,
                 type: KaFunctionType,
             ): List<Pair<PsiElement, String>> {
-                val chains = (type.contextReceivers.map { it.type } + type.parameterTypes).count { isChain(it) }
+                val chains = (type.contextParameterTypes() + type.parameterTypes).count { isChain(it) }
                 if (chains <= 1) return emptyList()
                 return listOf(furtherChain(typeReference, FUNCTION_TYPE_PARAMETER))
             }
 
-            @OptIn(KaExperimentalApi::class)
             private fun KaSession.containsExtraChains(type: KaType): Boolean =
                 when (val expanded = type.fullyExpandedType) {
                     is KaFunctionType -> {
-                        val parameters = expanded.contextReceivers.map { it.type } + expanded.parameterTypes
+                        val parameters = expanded.contextParameterTypes() + expanded.parameterTypes
                         (expanded.hasComposableAnnotation() && parameters.count { isChain(it) } > 1) ||
                             parameters.any { containsExtraChains(it) } ||
                             expanded.receiverType?.let { containsExtraChains(it) } == true ||

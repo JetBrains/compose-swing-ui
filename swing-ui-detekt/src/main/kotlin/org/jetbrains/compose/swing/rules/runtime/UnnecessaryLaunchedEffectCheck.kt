@@ -2,26 +2,25 @@
 // SPDX-License-Identifier: Apache-2.0
 // Adapted to the library's host-neutral rule API.
 
-@file:OptIn(KaExperimentalApi::class)
-
 package org.jetbrains.compose.swing.rules.runtime
 
 import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
+import org.jetbrains.compose.swing.rules.experimental.contextArguments
+import org.jetbrains.compose.swing.rules.experimental.contextParameterTypes
 import org.jetbrains.compose.swing.rules.psi.KotlinFqNames
 import org.jetbrains.compose.swing.rules.psi.isResolvedCallToAnyOf
 import org.jetbrains.compose.swing.rules.psi.isResolvedInlineArgument
 import org.jetbrains.compose.swing.rules.psi.lambdaArgumentMappedTo
 import org.jetbrains.compose.swing.rules.psi.unwrapArgumentExpression
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
+import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.components.type
 import org.jetbrains.kotlin.analysis.api.resolution.KaCall
-import org.jetbrains.kotlin.analysis.api.resolution.KaDelegatedPropertyCall
-import org.jetbrains.kotlin.analysis.api.resolution.KaForLoopCall
+import org.jetbrains.kotlin.analysis.api.resolution.KaCallableMemberCall
+import org.jetbrains.kotlin.analysis.api.resolution.KaCompoundVariableAccessCall
 import org.jetbrains.kotlin.analysis.api.resolution.KaFunctionCall
-import org.jetbrains.kotlin.analysis.api.resolution.KaSingleCall
 import org.jetbrains.kotlin.analysis.api.resolution.KaVariableAccessCall
 import org.jetbrains.kotlin.analysis.api.resolution.successfulCallOrNull
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
@@ -29,7 +28,9 @@ import org.jetbrains.kotlin.analysis.api.symbols.KaNamedFunctionSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaPropertySymbol
 import org.jetbrains.kotlin.analysis.api.symbols.sourcePsiSafe
 import org.jetbrains.kotlin.analysis.api.types.KaFunctionType
+import org.jetbrains.kotlin.analysis.api.types.KaType
 import org.jetbrains.kotlin.analysis.api.types.symbol
+import org.jetbrains.kotlin.idea.references.KtReference
 import org.jetbrains.kotlin.idea.references.mainReference
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.name.Name
@@ -172,30 +173,24 @@ internal class UnnecessaryLaunchedEffectCheck(
     private fun KtElement.isSuspendOrUnresolvedCall(effectBody: KtExpression): Boolean =
         runCatching {
             analyze(this) {
+                val operators = operatorSymbols(this@isSuspendOrUnresolvedCall)
+                if (operators != null) {
+                    return@analyze operators.isEmpty() ||
+                        operators.any { function -> function.needsLaunchedEffect() } ||
+                        hasConfiguredOperatorReceiver(this@isSuspendOrUnresolvedCall)
+                }
                 val call =
                     this@isSuspendOrUnresolvedCall
                         .resolveToCall()
                         ?.successfulCallOrNull<KaCall>()
                         ?: return@analyze true
-                when (call) {
-                    is KaDelegatedPropertyCall -> {
-                        call.needsLaunchedEffect(hasExplicitReceiver = hasExplicitReceiver())
-                    }
-
-                    is KaForLoopCall -> {
-                        call.needsLaunchedEffect(hasExplicitReceiver = hasExplicitReceiver())
-                    }
-
-                    is KaFunctionCall<*> -> {
-                        call.needsLaunchedEffect(
-                            hasExplicitReceiver = hasExplicitReceiver(),
-                            hasNestedExternalReceiver = isInsideNestedExternalReceiverLambda(effectBody),
-                        )
-                    }
-
-                    else -> {
-                        true
-                    }
+                if (call is KaFunctionCall<*>) {
+                    call.needsLaunchedEffect(
+                        hasExplicitReceiver = hasExplicitReceiver(),
+                        hasNestedExternalReceiver = isInsideNestedExternalReceiverLambda(effectBody),
+                    )
+                } else {
+                    true
                 }
             }
         }.getOrDefault(true)
@@ -211,27 +206,22 @@ internal class UnnecessaryLaunchedEffectCheck(
                     !hasExplicitReceiver() && !isInsideNestedExternalReceiver
                 val includeContextArguments =
                     includeNestedReceiverContextArguments || !isInsideNestedExternalReceiver
-                when (val call = this@hasCoroutineScopeReceiver.resolveToCall()?.successfulCallOrNull<KaCall>()) {
-                    is KaForLoopCall -> {
-                        listOf(call.iteratorCall, call.hasNextCall, call.nextCall)
-                            .any { functionCall ->
-                                functionCall.hasCoroutineScopeReceiver(
-                                    includeFunctionReceivers = includeFunctionReceivers,
-                                    includeContextArguments = includeContextArguments,
-                                )
-                            }
-                    }
-
-                    is KaFunctionCall<*> -> {
-                        call.hasCoroutineScopeReceiver(
-                            includeFunctionReceivers = includeFunctionReceivers,
-                            includeContextArguments = includeContextArguments,
-                        )
-                    }
-
-                    else -> {
-                        false
-                    }
+                if (this@hasCoroutineScopeReceiver is KtForExpression) {
+                    return@analyze includeContextArguments &&
+                        operatorSymbols(this@hasCoroutineScopeReceiver)
+                            .orEmpty()
+                            .any { function -> function.hasCoroutineScopeContextParameter() }
+                }
+                val call =
+                    this@hasCoroutineScopeReceiver.resolveToCall()?.successfulCallOrNull<KaCall>()
+                        ?: return@analyze false
+                if (call is KaFunctionCall<*>) {
+                    call.hasCoroutineScopeReceiver(
+                        includeFunctionReceivers = includeFunctionReceivers,
+                        includeContextArguments = includeContextArguments,
+                    )
+                } else {
+                    false
                 }
             }
         }.getOrDefault(false)
@@ -956,7 +946,7 @@ internal class UnnecessaryLaunchedEffectCheck(
         runCatching {
             analyze(this) {
                 val variableAccess = this@resolvedLocalProperty.resolveToCall() as? KaVariableAccessCall
-                val variableAccessProperty = variableAccess?.signature?.symbol as? KaPropertySymbol
+                val variableAccessProperty = variableAccess?.symbol as? KaPropertySymbol
                 variableAccessProperty?.sourcePsiSafe<KtProperty>()
                     ?: mainReference.resolveToSymbol()?.sourcePsiSafe<KtProperty>()
             }
@@ -989,13 +979,68 @@ internal class UnnecessaryLaunchedEffectCheck(
             }
         }.getOrNull()
 
-    private fun KaDelegatedPropertyCall.needsLaunchedEffect(hasExplicitReceiver: Boolean): Boolean =
-        listOfNotNull(provideDelegateCall, valueGetterCall, valueSetterCall)
-            .any { call -> call.needsLaunchedEffect(hasExplicitReceiver = hasExplicitReceiver) }
+    /**
+     * The `iterator`/`hasNext`/`next` operators of a `for` loop or the `provideDelegate`/`getValue`/`setValue`
+     * operators of a property delegate. Also returns the operator applied by a compound assignment such as `a += x`.
+     * Returns null for any other element.
+     * Their receivers are always written explicitly, so only the declared context parameters can bring a scope.
+     */
+    private fun KaSession.operatorSymbols(element: KtElement): List<KaNamedFunctionSymbol>? =
+        when (element) {
+            is KtForExpression, is KtPropertyDelegate -> {
+                element.references
+                    .filterIsInstance<KtReference>()
+                    .flatMap { reference -> reference.resolveToSymbols() }
+                    .filterIsInstance<KaNamedFunctionSymbol>()
+            }
 
-    private fun KaForLoopCall.needsLaunchedEffect(hasExplicitReceiver: Boolean = false): Boolean =
-        iteratorCall.needsLaunchedEffect(hasExplicitReceiver = hasExplicitReceiver) ||
-            listOf(hasNextCall, nextCall).any { call -> call.needsLaunchedEffect(hasExplicitReceiver = true) }
+            is KtBinaryExpression -> {
+                compoundOperationCall(element)
+                    ?.symbol
+                    ?.let { symbol -> listOfNotNull(symbol as? KaNamedFunctionSymbol) }
+            }
+
+            else -> {
+                null
+            }
+        }
+
+    /** The concrete type of the iterated or delegated expression; a generic operator declares a type parameter. */
+    private fun KaSession.hasConfiguredOperatorReceiver(element: KtElement): Boolean {
+        val receiver =
+            when (element) {
+                is KtForExpression -> element.loopRange
+                is KtPropertyDelegate -> element.expression
+                else -> null
+            }
+        val classId = receiver?.expressionType?.symbol?.classId
+        if (classId?.asSingleFqName()?.asString() in allowedCallReceiverTypesSet) return true
+        val operation = (element as? KtBinaryExpression)?.let { compoundOperationCall(it) }
+        return operation?.hasConfiguredReceiverType() == true
+    }
+
+    /** The operator call of a compound assignment; its receivers are the actual ones, not the declared ones. */
+    private fun KaSession.compoundOperationCall(element: KtBinaryExpression): KaFunctionCall<*>? =
+        (element.resolveToCall()?.successfulCallOrNull<KaCall>() as? KaCompoundVariableAccessCall)
+            ?.compoundOperation
+            ?.operationCall
+
+    private fun KaNamedFunctionSymbol.needsLaunchedEffect(): Boolean =
+        isSuspend || isConfiguredCall() || hasCoroutineScopeContextParameter() || hasConfiguredReceiverType()
+
+    /** Context parameters that cannot be read are unknown and count as a scope, so the effect is not reported. */
+    private fun KaNamedFunctionSymbol.hasCoroutineScopeContextParameter(): Boolean =
+        contextParameterTypes(this)?.any { type ->
+            type.symbol?.classId?.asSingleFqName() == KotlinFqNames.CoroutineScope
+        } ?: true
+
+    private fun KaNamedFunctionSymbol.hasConfiguredReceiverType(): Boolean =
+        contextParameterTypes(this)?.let { contextTypes ->
+            (listOfNotNull(receiverParameter?.returnType) + contextTypes)
+                .mapNotNull { type -> type.symbol?.classId }
+                .plus(listOfNotNull(callableId?.classId))
+                .any { classId -> classId.asSingleFqName().asString() in allowedCallReceiverTypesSet }
+        } ?: true
 
     private fun KaFunctionCall<*>.needsLaunchedEffect(
         hasExplicitReceiver: Boolean = false,
@@ -1003,7 +1048,7 @@ internal class UnnecessaryLaunchedEffectCheck(
     ): Boolean {
         val function = symbol as? KaNamedFunctionSymbol
         if (function?.isSuspend == true) return true
-        if (isConfiguredCall()) return true
+        if (function?.isConfiguredCall() == true) return true
         val hasEffectCoroutineScopeReceiver =
             !hasNestedExternalReceiver &&
                 hasCoroutineScopeReceiver(
@@ -1012,24 +1057,30 @@ internal class UnnecessaryLaunchedEffectCheck(
         return hasEffectCoroutineScopeReceiver || hasConfiguredReceiverType()
     }
 
-    private fun KaSingleCall<*, *>.hasCoroutineScopeReceiver(
+    private fun KaCallableMemberCall<*, *>.hasCoroutineScopeReceiver(
         includeFunctionReceivers: Boolean = true,
         includeContextArguments: Boolean = true,
     ): Boolean =
         receiverTypes(
             includeFunctionReceivers = includeFunctionReceivers,
             includeContextArguments = includeContextArguments,
-        ).any { type -> type.symbol?.classId?.asSingleFqName() == KotlinFqNames.CoroutineScope }
+        )?.any { type -> type.symbol?.classId?.asSingleFqName() == KotlinFqNames.CoroutineScope } ?: true
 
     private fun KtElement.hasConfiguredCall(): Boolean =
         runCatching {
             analyze(this) {
+                val operators = operatorSymbols(this@hasConfiguredCall)
+                if (operators != null) {
+                    return@analyze operators.any { function ->
+                        function.isConfiguredCall() || function.hasConfiguredReceiverType()
+                    } || hasConfiguredOperatorReceiver(this@hasConfiguredCall)
+                }
                 val call =
                     this@hasConfiguredCall
                         .resolveToCall()
                         ?.successfulCallOrNull<KaFunctionCall<*>>()
                         ?: return@analyze false
-                call.isConfiguredCall() || call.hasConfiguredReceiverType()
+                (call.symbol as? KaNamedFunctionSymbol)?.isConfiguredCall() == true || call.hasConfiguredReceiverType()
             }
         }.getOrDefault(false)
 
@@ -1065,31 +1116,36 @@ internal class UnnecessaryLaunchedEffectCheck(
             }
         }.getOrDefault(false)
 
-    private fun KaFunctionCall<*>.isConfiguredCall(): Boolean =
-        (symbol as? KaNamedFunctionSymbol)?.callableId?.asSingleFqName()?.asString() in allowedCallNamesSet
+    private fun KaNamedFunctionSymbol.isConfiguredCall(): Boolean =
+        callableId?.asSingleFqName()?.asString() in allowedCallNamesSet
 
-    private fun KaSingleCall<*, *>.hasConfiguredReceiverType(): Boolean =
+    private fun KaCallableMemberCall<*, *>.hasConfiguredReceiverType(): Boolean =
         receiverTypes()
-            .mapNotNull { type ->
+            ?.mapNotNull { type ->
                 type.symbol
                     ?.classId
                     ?.asSingleFqName()
                     ?.asString()
-            }.any { type -> type in allowedCallReceiverTypesSet }
+            }?.any { type -> type in allowedCallReceiverTypesSet } ?: true
 
-    private fun KaSingleCall<*, *>.receiverTypes(
+    /** The receiver types of this call; null when its context arguments are requested but cannot be read. */
+    private fun KaCallableMemberCall<*, *>.receiverTypes(
         includeFunctionReceivers: Boolean = true,
         includeContextArguments: Boolean = true,
-    ) = if (includeFunctionReceivers) {
-        listOfNotNull(dispatchReceiver?.type, extensionReceiver?.type)
-    } else {
-        emptyList()
-    } +
-        if (includeContextArguments) {
-            contextArguments.map { receiver -> receiver.type }
-        } else {
-            emptyList()
-        }
+    ): List<KaType>? {
+        val functionReceivers =
+            if (includeFunctionReceivers) {
+                listOfNotNull(
+                    partiallyAppliedSymbol.dispatchReceiver?.type,
+                    partiallyAppliedSymbol.extensionReceiver?.type,
+                )
+            } else {
+                emptyList()
+            }
+        if (!includeContextArguments) return functionReceivers
+        val contextReceivers = contextArguments(partiallyAppliedSymbol)?.map { receiver -> receiver.type }
+        return contextReceivers?.let { functionReceivers + it }
+    }
 
     private fun KaPropertySymbol.hasCoroutineScopeReceiver(): Boolean =
         receiverParameter

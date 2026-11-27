@@ -15,16 +15,19 @@
  */
 package org.jetbrains.compose.swing.rules.runtime
 
-import com.intellij.psi.PsiAnnotation
-import com.intellij.psi.PsiClassType
-import com.intellij.psi.PsiType
-import com.intellij.psi.PsiWildcardType
-import com.intellij.psi.util.InheritanceUtil
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
+import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.annotations.KaAnnotation
 import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
+import org.jetbrains.kotlin.analysis.api.types.KaClassType
+import org.jetbrains.kotlin.analysis.api.types.KaErrorType
+import org.jetbrains.kotlin.analysis.api.types.KaFlexibleType
+import org.jetbrains.kotlin.analysis.api.types.KaType
+import org.jetbrains.kotlin.analysis.api.types.KaTypeParameterType
+import org.jetbrains.kotlin.name.ClassId
+import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.psi.KtCallExpression
 
 private val containerTypes =
@@ -59,25 +62,64 @@ private val containerTypes =
         "kotlinx.coroutines.flow.Flow",
     )
 
-private fun PsiType.containerParameters(): List<PsiType> =
-    if (this is PsiClassType && containerTypes.any { InheritanceUtil.isInheritor(this, it) }) {
-        parameters.mapNotNull { if (it is PsiWildcardType) it.bound else it }
-    } else {
-        emptyList()
+private val doNotRetainId = ClassId.topLevel(FqName("androidx.compose.runtime.annotation.DoNotRetain"))
+
+private fun KaType.unwrapped(): KaType = if (this is KaFlexibleType) lowerBound else this
+
+private fun KaSession.hasError(type: KaType): Boolean =
+    type is KaErrorType ||
+        (type is KaClassType && type.typeArguments.any { argument -> argument.type?.let { hasError(it) } == true })
+
+private fun KaSession.containerParameters(type: KaType): List<KaType> {
+    val classType = type.unwrapped() as? KaClassType ?: return emptyList()
+    val isContainer =
+        (sequenceOf<KaType>(classType) + classType.allSupertypes).any {
+            (it as? KaClassType)?.classId?.asFqNameString() in containerTypes
+        }
+    return if (isContainer) classType.typeArguments.mapNotNull { it.type } else emptyList()
+}
+
+internal fun KaSession.doNotRetainAnnotation(type: KaType): KaAnnotation? {
+    val unwrapped = type.unwrapped()
+    return unwrapped.expandedSymbol
+        ?.annotations
+        ?.get(doNotRetainId)
+        ?.firstOrNull()
+        ?: unwrapped.directSupertypes.firstNotNullOfOrNull {
+            it.expandedSymbol
+                ?.annotations
+                ?.get(doNotRetainId)
+                ?.firstOrNull()
+        }
+        ?: containerParameters(unwrapped).firstNotNullOfOrNull { doNotRetainAnnotation(it) }
+}
+
+internal fun KaSession.typeText(type: KaType): String =
+    when (val unwrapped = type.unwrapped()) {
+        is KaClassType -> {
+            unwrapped.classId.asFqNameString() +
+                if (unwrapped.typeArguments.isEmpty()) {
+                    ""
+                } else {
+                    unwrapped.typeArguments.joinToString(", ", "<", ">") { argument ->
+                        argument.type?.let { typeText(it) } ?: "*"
+                    }
+                }
+        }
+
+        is KaTypeParameterType -> {
+            unwrapped.name.asString()
+        }
+
+        else -> {
+            ""
+        }
     }
 
-internal fun PsiType.doNotRetainAnnotation(): PsiAnnotation? =
-    (this as? PsiClassType)?.resolve()?.getAnnotation("androidx.compose.runtime.annotation.DoNotRetain")
-        ?: superTypes.firstNotNullOfOrNull {
-            (it as? PsiClassType)?.resolve()?.getAnnotation("androidx.compose.runtime.annotation.DoNotRetain")
-        }
-        ?: containerParameters().firstNotNullOfOrNull { it.doNotRetainAnnotation() }
-
-@OptIn(KaExperimentalApi::class)
 internal fun checkRetainTypes(
     expression: KtCallExpression,
     reporter: ComposeSwingRuleReporter,
-    message: (PsiType, Boolean) -> String?,
+    message: KaSession.(KaType, Boolean) -> String?,
 ) {
     analyze(expression) {
         val call = expression.resolveToCall()?.successfulFunctionCallOrNull() ?: return@analyze
@@ -86,13 +128,13 @@ internal fun checkRetainTypes(
             return@analyze
         }
         val location = expression.calleeExpression ?: expression
-        expression.expressionType?.asPsiType(expression, allowErrorTypes = false)?.let { type ->
-            message(type, false)?.let { reporter.report(location, it) }
+        expression.expressionType?.takeUnless { hasError(it) }?.let { type ->
+            this.message(type, false)?.let { reporter.report(location, it) }
         }
         expression.valueArguments.forEach { argument ->
             val value = argument.getArgumentExpression() ?: return@forEach
-            val type = value.expressionType?.asPsiType(value, allowErrorTypes = false) ?: return@forEach
-            message(type, true)?.let { reporter.report(location, it) }
+            val type = value.expressionType?.takeUnless { hasError(it) } ?: return@forEach
+            this.message(type, true)?.let { reporter.report(location, it) }
         }
     }
 }

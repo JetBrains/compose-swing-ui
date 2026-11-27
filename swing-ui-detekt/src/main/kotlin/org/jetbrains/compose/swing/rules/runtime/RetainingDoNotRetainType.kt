@@ -18,6 +18,8 @@ package org.jetbrains.compose.swing.rules.runtime
 import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
+import org.jetbrains.compose.swing.rules.androidx.constantArgument
+import org.jetbrains.kotlin.analysis.api.base.KaConstantValue
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtVisitorVoid
 
@@ -39,16 +41,13 @@ internal object RetainingDoNotRetainType : ComposeSwingRule {
         object : KtVisitorVoid() {
             override fun visitCallExpression(expression: KtCallExpression) {
                 checkRetainTypes(expression, reporter) { type, key ->
-                    val annotation = type.doNotRetainAnnotation()
+                    val annotation = doNotRetainAnnotation(type)
                     if (annotation == null) {
                         null
                     } else {
-                        val reason =
-                            annotation.parameterList.attributes
-                                .firstOrNull { it.name == "explanation" }
-                                ?.literalValue
-                                .orEmpty()
-                        val subject = if (key) "Key type ${type.canonicalText}" else type.canonicalText
+                        val explanation = annotation.constantArgument("explanation")
+                        val reason = (explanation as? KaConstantValue.StringValue)?.value.orEmpty()
+                        val subject = if (key) "Key type ${typeText(type)}" else typeText(type)
                         val detail = if (reason.isEmpty()) "" else ": $reason"
                         "$subject is annotated as `@DoNotRetain`$detail"
                     }

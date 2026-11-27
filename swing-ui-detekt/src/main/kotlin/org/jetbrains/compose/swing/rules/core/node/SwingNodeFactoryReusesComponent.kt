@@ -7,7 +7,6 @@ import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
 import org.jetbrains.compose.swing.rules.core.RuleFinding
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.symbols.KaPackageSymbol
@@ -79,17 +78,15 @@ internal object SwingNodeFactoryReusesComponent : ComposeSwingRule {
     }
 
     /** The expressions [factory] answers with: where it ends and each `return` to it by label. */
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.handedBack(factory: KtLambdaExpression): List<KtExpression> {
         val returned =
             factory
-                .collectDescendantsOfType<KtReturnExpression> { it.resolveSymbol() == factory.functionLiteral.symbol }
+                .collectDescendantsOfType<KtReturnExpression> { returnsFrom(it, factory.functionLiteral.symbol) }
                 .mapNotNull { it.returnedExpression }
         return (listOfNotNull(factory.bodyExpression?.statements?.lastOrNull()) + returned).flatMap { it.results() }
     }
 
     /** Whether [receiver], once parentheses are removed, is a package name such as `sample` or `org.sample`. */
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.namesPackage(receiver: KtExpression): Boolean {
         val deparenthesized = KtPsiUtil.deparenthesize(receiver)
         val name = (deparenthesized as? KtQualifiedExpression)?.selectorExpression ?: deparenthesized
@@ -98,7 +95,6 @@ internal object SwingNodeFactoryReusesComponent : ComposeSwingRule {
     }
 
     /** Whether [expression] names something declared outside [factory], seen through parentheses, `!!` and casts. */
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.isDeclaredOutside(
         expression: KtExpression,
         factory: KtLambdaExpression,
@@ -114,11 +110,11 @@ internal object SwingNodeFactoryReusesComponent : ComposeSwingRule {
             }
 
             is KtThisExpression -> {
-                deparenthesized.resolveSymbol()?.declaredOutside(factory) == true
+                referencedSymbol(deparenthesized.instanceReference)?.declaredOutside(factory) == true
             }
 
             is KtNameReferenceExpression -> {
-                deparenthesized.resolveSymbol()?.declaredOutside(factory) == true
+                referencedSymbol(deparenthesized)?.declaredOutside(factory) == true
             }
 
             is KtQualifiedExpression -> {
@@ -126,7 +122,7 @@ internal object SwingNodeFactoryReusesComponent : ComposeSwingRule {
                 val receiver = deparenthesized.receiverExpression
                 when {
                     selector == null -> false
-                    namesPackage(receiver) -> selector.resolveSymbol()?.declaredOutside(factory) == true
+                    namesPackage(receiver) -> selector.mainReference.resolveToSymbol()?.declaredOutside(factory) == true
                     else -> isDeclaredOutside(receiver, factory)
                 }
             }

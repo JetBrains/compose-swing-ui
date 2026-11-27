@@ -27,7 +27,7 @@ internal fun KtExpression.isSameResolvedValueAs(other: KtExpression): Boolean = 
                         ?.mainReference
                         ?.resolveToSymbol()
 
-                    else -> (resolveToCall() as? KaVariableAccessCall)?.signature?.symbol
+                    else -> (resolveToCall() as? KaVariableAccessCall)?.symbol
                 } ?: return null
                 val symbolKey = symbol.sourcePsiSafe<KtElement>() ?: symbol
 

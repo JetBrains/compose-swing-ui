@@ -5,9 +5,9 @@ import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
 import org.jetbrains.compose.swing.rules.core.RuleFinding
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.resolution.KaCallableMemberCall
 import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
 import org.jetbrains.kotlin.analysis.api.resolution.successfulVariableAccessCall
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
@@ -108,21 +108,26 @@ internal object SwingNodeUpdateRepeatsInvalidation : ComposeSwingRule {
     }
 
     /** Whether the initializer of [property] calls the component or names it as `this`. */
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.usesReceiver(
         property: KtProperty,
         receiver: KaSymbol,
     ): Boolean {
         val initializer = property.initializer ?: return false
-        return initializer.collectDescendantsOfType<KtThisExpression> { it.resolveSymbol() == receiver }.isNotEmpty() ||
+        return initializer
+            .collectDescendantsOfType<KtThisExpression> { LabeledScopes.bindsThis(this, it, receiver) }
+            .isNotEmpty() ||
             initializer.collectDescendantsOfType<KtCallExpression>().any {
-                val call = it.resolveToCall()?.successfulFunctionCallOrNull()
-                isOnUpdater(call, receiver)
+                val member: KaCallableMemberCall<*, *> =
+                    it.resolveToCall()?.successfulFunctionCallOrNull() ?: return@any false
+                isOnUpdater(
+                    member.partiallyAppliedSymbol.dispatchReceiver,
+                    member.partiallyAppliedSymbol.extensionReceiver,
+                    receiver,
+                )
             }
     }
 
     /** The request [statement] makes when it calls `revalidate`, `invalidate` or `repaint` on [receiver]. */
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.invalidationOf(
         statement: KtExpression,
         receiver: KaSymbol,
@@ -131,8 +136,10 @@ internal object SwingNodeUpdateRepeatsInvalidation : ComposeSwingRule {
             .getPossiblyQualifiedCallExpression()
             ?.resolveToCall()
             ?.successfulFunctionCallOrNull()
-            ?.takeIf { call -> isOnReceiver(call, receiver) }
-            ?.symbol
+            ?.takeIf { call ->
+                val member: KaCallableMemberCall<*, *> = call
+                isReceiver(member.partiallyAppliedSymbol.dispatchReceiver, receiver)
+            }?.symbol
             ?.callableId
             ?.takeIf { id -> id.classId?.packageFqName in setOf(FqName("java.awt"), FqName("javax.swing")) }
             ?.let { id ->
@@ -152,7 +159,6 @@ internal object SwingNodeUpdateRepeatsInvalidation : ComposeSwingRule {
         receiver: KaSymbol,
     ): SetterWrite? = assignmentOf(statement, receiver) ?: setterCallOf(statement, receiver)
 
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.setterCallOf(
         statement: KtExpression,
         receiver: KaSymbol,
@@ -162,7 +168,10 @@ internal object SwingNodeUpdateRepeatsInvalidation : ComposeSwingRule {
                 .getPossiblyQualifiedCallExpression()
                 ?.resolveToCall()
                 ?.successfulFunctionCallOrNull()
-                ?.takeIf { isOnReceiver(it, receiver) }
+                ?.takeIf { call ->
+                    val member: KaCallableMemberCall<*, *> = call
+                    isReceiver(member.partiallyAppliedSymbol.dispatchReceiver, receiver)
+                }
         val setter = call?.symbol?.callableId
         val requests = setter?.let { SETTERS[it] }
         return if (setter != null && requests != null) {
@@ -172,7 +181,6 @@ internal object SwingNodeUpdateRepeatsInvalidation : ComposeSwingRule {
         }
     }
 
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.assignmentOf(
         statement: KtExpression,
         receiver: KaSymbol,
@@ -186,7 +194,10 @@ internal object SwingNodeUpdateRepeatsInvalidation : ComposeSwingRule {
         val setter = (access?.symbol as? KaSyntheticJavaPropertySymbol)?.javaSetterSymbol?.callableId
         val requests = setter?.let { SETTERS[it] }
         return if (setter != null && requests != null) {
-            SetterWrite(setter, requests).takeIf { isOnReceiver(access, receiver) }
+            val member: KaCallableMemberCall<*, *> = access
+            SetterWrite(setter, requests).takeIf {
+                isReceiver(member.partiallyAppliedSymbol.dispatchReceiver, receiver)
+            }
         } else {
             null
         }

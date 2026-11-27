@@ -5,16 +5,17 @@ import com.intellij.psi.PsiElement
 import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
+import org.jetbrains.compose.swing.rules.core.modifier.contextParameterTypes
+import org.jetbrains.compose.swing.rules.experimental.contextParameterTypes
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaConstructorSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaFunctionSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaNamedFunctionSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaPropertySymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaTypeParameterSymbol
-import org.jetbrains.kotlin.analysis.api.symbols.contextParameters
 import org.jetbrains.kotlin.analysis.api.symbols.receiverType
-import org.jetbrains.kotlin.analysis.api.symbols.typeParameters
 import org.jetbrains.kotlin.analysis.api.types.KaClassType
 import org.jetbrains.kotlin.analysis.api.types.KaDefinitelyNotNullType
 import org.jetbrains.kotlin.analysis.api.types.KaFlexibleType
@@ -311,17 +312,22 @@ private class Position(
 
 private val NO_TYPES: (KaCallableSymbol) -> List<KaType> = { emptyList() }
 
-@OptIn(KaExperimentalApi::class)
 private fun contextTypeAt(index: Int): (KaCallableSymbol) -> List<KaType> =
-    { listOfNotNull(it.contextParameters.getOrNull(index)?.returnType) }
+    { listOfNotNull(contextParameterTypes(it)?.getOrNull(index)) }
 
 private fun valueTypeAt(index: Int): (KaCallableSymbol) -> List<KaType> =
     { listOfNotNull((it as? KaFunctionSymbol)?.valueParameters?.getOrNull(index)?.returnType) }
 
-@OptIn(KaExperimentalApi::class)
 private fun boundsAt(index: Int): (KaCallableSymbol) -> List<KaType> =
     { symbol ->
-        val parameter = symbol.typeParameters.getOrNull(index)
+        val typeParameters =
+            when (symbol) {
+                is KaNamedFunctionSymbol -> symbol.typeParameters
+                is KaConstructorSymbol -> symbol.typeParameters
+                is KaPropertySymbol -> symbol.typeParameters
+                else -> emptyList()
+            }
+        val parameter = typeParameters.getOrNull(index)
         parameter?.upperBounds.orEmpty()
     }
 
@@ -352,7 +358,6 @@ private fun KaSession.parameterPosition(
     )
 
 /** The positions of a composable type alias use, read off the function type it expands to. */
-@OptIn(KaExperimentalApi::class)
 private fun aliasPositions(
     typeReference: KtTypeReference,
     type: KaFunctionType,
@@ -369,7 +374,7 @@ private fun aliasPositions(
         )
     return buildList {
         type.receiverType?.let { add(at("The receiver", it)) }
-        type.contextReceivers.forEach { add(at("A context parameter", it.type)) }
+        type.contextParameterTypes().forEach { add(at("A context parameter", it)) }
         type.parameterTypes.forEach { add(at("A parameter", it)) }
         add(at("The return type", type.returnType))
     }

@@ -388,4 +388,20 @@ class MissingNonRestartableComposableCheckSwingTest {
                 ),
             )
     }
+
+    @Test
+    fun `does not report a wrapper around an unresolved composable call`() {
+        @Language("kotlin")
+        val code =
+            codeWithFakeCompose(
+                """
+                @Composable
+                fun Wrapper(value: String) = Missing(value)
+                """,
+            )
+
+        val findings = rule.lintWithAnalysisApi(code)
+
+        assertTrue(findings.isEmpty())
+    }
 }

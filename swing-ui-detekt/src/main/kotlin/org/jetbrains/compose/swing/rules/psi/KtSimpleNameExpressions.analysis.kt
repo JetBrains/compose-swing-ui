@@ -5,6 +5,7 @@ package org.jetbrains.compose.swing.rules.psi
 
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.resolution.KaVariableAccessCall
+import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaPropertySymbol
 import org.jetbrains.kotlin.analysis.api.symbols.sourcePsiSafe
 import org.jetbrains.kotlin.idea.references.mainReference
@@ -21,7 +22,7 @@ internal fun KtSimpleNameExpression.isResolvedReadOf(property: KtProperty): Bool
         }
 
         val read = this@isResolvedReadOf.resolveToCall() as? KaVariableAccessCall ?: return@analyze false
-        read.signature.symbol == propertySymbol || read.signature.symbol.sourcePsiSafe<KtProperty>() == property
+        read.symbol == propertySymbol || read.symbol.sourcePsiSafe<KtProperty>() == property
     }
 }.getOrDefault(false)
 
@@ -46,7 +47,7 @@ internal fun KtSimpleNameExpression.resolvedPropertyRead(
     sourcePredicate: (KtProperty) -> Boolean,
 ): Boolean = runCatching {
     analyze(this) {
-        val property = ((resolveToCall() as? KaVariableAccessCall)?.signature?.symbol as? KaPropertySymbol)
+        val property = ((resolveToCall() as? KaVariableAccessCall)?.symbol as? KaPropertySymbol)
             ?: mainReference.resolveToSymbol() as? KaPropertySymbol
             ?: return@analyze false
         symbolPredicate(property) || property.sourcePsiSafe<KtProperty>()?.let(sourcePredicate) == true

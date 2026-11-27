@@ -22,12 +22,12 @@ import com.intellij.psi.PsiElement
 import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.annotations.KaAnnotation
 import org.jetbrains.kotlin.analysis.api.annotations.KaAnnotationList
 import org.jetbrains.kotlin.analysis.api.annotations.KaAnnotationValue
 import org.jetbrains.kotlin.analysis.api.base.KaConstantValue
+import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
 import org.jetbrains.kotlin.analysis.api.symbols.KaNamedFunctionSymbol
 import org.jetbrains.kotlin.analysis.api.types.KaClassType
 import org.jetbrains.kotlin.name.ClassId
@@ -56,20 +56,17 @@ internal object ArgumentOutsideDeclaredRange : ComposeSwingRule {
         config: ComposeSwingRuleConfig,
     ): KtVisitorVoid =
         object : KtVisitorVoid() {
-            @OptIn(KaExperimentalApi::class)
             override fun visitAnnotationEntry(entry: KtAnnotationEntry) {
                 if (entry.isInTestSource()) return
                 val message =
                     analyze(entry) {
                         val classId = (entry.typeReference?.type?.fullyExpandedType as? KaClassType)?.classId
                         if (classId != INT_RANGE_CLASS_ID && classId != FLOAT_RANGE_CLASS_ID) return@analyze null
-                        val call = entry.resolveCall() ?: return@analyze null
+                        val call = entry.resolveToCall()?.successfulFunctionCallOrNull() ?: return@analyze null
                         val arguments =
                             call.valueArgumentMapping
                                 .mapNotNull { (expression, parameter) ->
-                                    val value =
-                                        expression.evaluateAsAnnotationValue() as? KaAnnotationValue.ConstantValue
-                                    val constant = value?.value
+                                    val constant = expression.evaluate()
                                     val name = parameter.symbol.name.asString()
                                     constant
                                         ?.takeUnless { it is KaConstantValue.ErrorValue }

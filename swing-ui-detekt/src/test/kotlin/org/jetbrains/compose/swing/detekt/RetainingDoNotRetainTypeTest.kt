@@ -43,4 +43,44 @@ class RetainingDoNotRetainTypeTest {
             assertTrue("@DoNotRetain" in finding.message)
         }
     }
+
+    @Test
+    fun `reports marked types reached through an alias or a bounded type parameter`() {
+        val source =
+            """
+            import androidx.compose.runtime.annotation.DoNotRetain
+            import androidx.compose.runtime.retain.retain
+            @DoNotRetain("Unretainable for testing")
+            open class WithCause
+            typealias Alias = WithCause
+            fun <T : WithCause> bounded(value: T) {
+                retain { value }
+            }
+            fun test() {
+                retain { Alias() }
+            }
+            """.trimIndent()
+        val findings = RuntimeRuleLint.lint("RetainingDoNotRetainType", source)
+        assertEquals(2, findings.size)
+        assertEquals(listOf(7, 10), findings.map { it.entity.location.source.line })
+        assertTrue(findings.all { "Unretainable for testing" in it.message })
+    }
+
+    @Test
+    fun `does not report unmarked, unresolved and star-projected types`() {
+        val source =
+            """
+            import androidx.compose.runtime.annotation.DoNotRetain
+            import androidx.compose.runtime.retain.retain
+            @DoNotRetain class Marked
+            class Safe
+            fun test(unknown: Missing, stars: List<*>) {
+                retain { Safe() }
+                retain { listOf(Safe()) }
+                retain { unknown }
+                retain { stars }
+            }
+            """.trimIndent()
+        assertEquals(0, RuntimeRuleLint.lint("RetainingDoNotRetainType", source).size)
+    }
 }

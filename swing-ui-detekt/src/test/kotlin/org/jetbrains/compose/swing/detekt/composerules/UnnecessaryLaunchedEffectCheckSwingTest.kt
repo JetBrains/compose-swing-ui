@@ -302,4 +302,234 @@ class UnnecessaryLaunchedEffectCheckSwingTest {
                 .entity.location.source.line,
         )
     }
+
+    @Test
+    fun `allows a callee with a named CoroutineScope context parameter`() {
+        val findings =
+            rule.lintWithAnalysisApi(
+                codeWithFakeCompose(
+                    """
+                import kotlinx.coroutines.CoroutineScope
+
+                context(scope: CoroutineScope)
+                fun track() = Unit
+
+                @Composable
+                fun Example() {
+                    LaunchedEffect(Unit) {
+                        track()
+                    }
+                }
+                """,
+                ),
+            )
+
+        assertTrue(findings.isEmpty())
+    }
+
+    @Test
+    fun `reports a for loop over a range`() {
+        val findings =
+            rule.lintWithAnalysisApi(
+                codeWithFakeCompose(
+                    """
+                fun consume(value: Int) = Unit
+
+                @Composable
+                fun Example() {
+                    LaunchedEffect(Unit) {
+                        for (index in 0..2) {
+                            consume(index)
+                        }
+                    }
+                }
+                """,
+                ),
+            )
+
+        assertEquals(1, findings.size)
+    }
+
+    @Test
+    fun `reports a lazy delegated property`() {
+        val findings =
+            rule.lintWithAnalysisApi(
+                codeWithFakeCompose(
+                    """
+                fun consume(value: Int) = Unit
+
+                @Composable
+                fun Example() {
+                    LaunchedEffect(Unit) {
+                        val result by lazy { 1 }
+                        consume(result)
+                    }
+                }
+                """,
+                ),
+            )
+
+        assertEquals(1, findings.size)
+    }
+
+    @Test
+    fun `allows generic operators on configured receiver types`() {
+        val configuredRule =
+            UnnecessaryLaunchedEffect.toDetektRule(
+                TestConfig(
+                    "allowedCallReceiverTypes" to listOf("com.example.compose.fake.Tracked"),
+                ),
+            )
+        val findings =
+            configuredRule.lintWithAnalysisApi(
+                codeWithFakeCompose(
+                    """
+                class Tracked
+
+                operator fun <T : Tracked> T.iterator(): Iterator<Int> = listOf(1).iterator()
+
+                operator fun <T : Tracked> T.getValue(thisRef: Any?, property: Any?): Int = 1
+
+                @Composable
+                fun Example(tracked: Tracked) {
+                    LaunchedEffect("loop") {
+                        for (item in tracked) {
+                            println(item)
+                        }
+                    }
+                    LaunchedEffect("delegate") {
+                        val value by tracked
+                        println(value)
+                    }
+                }
+                """,
+                ),
+            )
+
+        assertTrue(findings.isEmpty())
+    }
+
+    @Test
+    fun `allows compound assignment operators on configured receiver types`() {
+        val configuredRule =
+            UnnecessaryLaunchedEffect.toDetektRule(
+                TestConfig(
+                    "allowedCallReceiverTypes" to listOf("com.example.compose.fake.Tracked"),
+                ),
+            )
+        val findings =
+            configuredRule.lintWithAnalysisApi(
+                codeWithFakeCompose(
+                    """
+                class Tracked
+
+                operator fun Tracked.plus(delta: Int): Tracked = this
+
+                @Composable
+                fun Example(tracked: Tracked) {
+                    LaunchedEffect("direct") {
+                        var item = tracked
+                        item += 1
+                    }
+                    LaunchedEffect("local") {
+                        fun read() {
+                            var item = tracked
+                            item += 1
+                        }
+                        read()
+                    }
+                }
+                """,
+                ),
+            )
+
+        assertTrue(findings.isEmpty())
+    }
+
+    @Test
+    fun `allows compound assignment operators declared on a supertype of a configured receiver type`() {
+        val configuredRule =
+            UnnecessaryLaunchedEffect.toDetektRule(
+                TestConfig(
+                    "allowedCallReceiverTypes" to listOf("kotlin.collections.List"),
+                ),
+            )
+        val findings =
+            configuredRule.lintWithAnalysisApi(
+                codeWithFakeCompose(
+                    """
+                @Composable
+                fun Example(item: String) {
+                    var items: List<String> = emptyList()
+                    LaunchedEffect(Unit) { items += item }
+                }
+                """,
+                ),
+            )
+
+        assertTrue(findings.isEmpty())
+    }
+
+    @Test
+    fun `reports compound assignment operators on unconfigured receiver types`() {
+        val findings =
+            rule.lintWithAnalysisApi(
+                codeWithFakeCompose(
+                    """
+                @Composable
+                fun Example() {
+                    LaunchedEffect("direct") {
+                        var count = 0
+                        count += 1
+                    }
+                }
+                """,
+                ),
+            )
+
+        assertEquals(1, findings.size)
+    }
+
+    @Test
+    fun `allows operators on configured receiver types inside a called local function`() {
+        val configuredRule =
+            UnnecessaryLaunchedEffect.toDetektRule(
+                TestConfig(
+                    "allowedCallReceiverTypes" to listOf("com.example.compose.fake.Tracked"),
+                ),
+            )
+        val findings =
+            configuredRule.lintWithAnalysisApi(
+                codeWithFakeCompose(
+                    """
+                class Tracked
+
+                operator fun <T : Tracked> T.iterator(): Iterator<Int> = listOf(1).iterator()
+
+                operator fun <T : Tracked> T.getValue(thisRef: Any?, property: Any?): Int = 1
+
+                @Composable
+                fun Example(tracked: Tracked) {
+                    LaunchedEffect("loop") {
+                        fun read() {
+                            for (item in tracked) {
+                                println(item)
+                            }
+                        }
+                        read()
+                    }
+                    LaunchedEffect("delegate") {
+                        fun read() {
+                            val value by tracked
+                            println(value)
+                        }
+                        read()
+                    }
+                }
+                """,
+                ),
+            )
+
+        assertTrue(findings.isEmpty())
+    }
 }

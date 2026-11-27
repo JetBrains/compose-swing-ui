@@ -253,7 +253,9 @@ import sample.base.BaseLabel
                 reportedInferredOverrides() +
                 reportedFunctionTypeOverrides() +
                 reportedFakeAndConstructorOverrides() +
-                reportedOverridesNamedByBase()
+                reportedBaseReceiversAndContexts() +
+                reportedBaseTypeBounds() +
+                reportedSpecializedOverrides()
 
         private fun reportedParameterTypes(): List<Arguments> =
             listOf(
@@ -667,7 +669,7 @@ import sample.base.BaseLabel
                 ),
             )
 
-        private fun reportedOverridesNamedByBase(): List<Arguments> =
+        private fun reportedBaseReceiversAndContexts(): List<Arguments> =
             listOf(
                 case(
                     "a receiver named by the base, once, at the base",
@@ -698,6 +700,25 @@ import sample.base.BaseLabel
                     "panel: JPanel #1",
                 ),
                 case(
+                    "a second context parameter named by the base, once, at the base",
+                    """
+                    interface Slot {
+                        context(name: String, panel: JPanel)
+                        @Composable fun Show()
+                    }
+
+                    class Impl : Slot {
+                        context(name: String, panel: JPanel)
+                        @Composable override fun Show() {}
+                    }
+                    """,
+                    "panel: JPanel #1",
+                ),
+            )
+
+        private fun reportedBaseTypeBounds(): List<Arguments> =
+            listOf(
+                case(
                     "a type-parameter bound named by the base, once, at the base",
                     """
                     interface Slot {
@@ -711,12 +732,46 @@ import sample.base.BaseLabel
                     "Component #2",
                 ),
             )
+
+        private fun reportedSpecializedOverrides(): List<Arguments> =
+            listOf(
+                case(
+                    "a context parameter the base types with a type parameter, at the override",
+                    """
+                    interface Slot<T> {
+                        context(panel: T)
+                        @Composable fun Show()
+                    }
+
+                    class Impl : Slot<JPanel> {
+                        context(panel: JPanel)
+                        @Composable override fun Show() {}
+                    }
+                    """,
+                    "panel: JPanel",
+                ),
+                case(
+                    "a type-parameter bound the base gives as a type parameter, at the override",
+                    """
+                    interface Slot<T> {
+                        @Composable fun <V : T> Show(v: V)
+                    }
+
+                    class Impl : Slot<JLabel> {
+                        @Composable override fun <V : JLabel> Show(v: V) {}
+                    }
+                    """,
+                    "JLabel #2",
+                ),
+            )
     }
 
     object AliasCases {
         @JvmStatic
         fun reported(): List<Arguments> =
-            reportedNestedAliases() +
+            reportedNonGenericNestedAliases() +
+                reportedGenericNestedAliases() +
+                reportedAliasContextAndArguments() +
                 reportedWrappedAliases() +
                 reportedWrappedAliasOwnership()
 
@@ -726,7 +781,7 @@ import sample.base.BaseLabel
             vararg positions: String,
         ): Arguments = ReportedCases.case(label, code, *positions)
 
-        private fun reportedNestedAliases(): List<Arguments> =
+        private fun reportedNonGenericNestedAliases(): List<Arguments> =
             listOf(
                 case(
                     "a non-generic alias nested in a composable function type, once, at the outer position",
@@ -747,6 +802,10 @@ import sample.base.BaseLabel
                     """,
                     "Outer #2",
                 ),
+            )
+
+        private fun reportedGenericNestedAliases(): List<Arguments> =
+            listOf(
                 case(
                     "a generic alias naming a component in its declaration, once, at its use",
                     """
@@ -773,6 +832,19 @@ import sample.base.BaseLabel
                     fun host(content: Slot<@Composable (JLabel) -> Unit>) {}
                     """,
                     "Slot<@Composable (JLabel) -> Unit>",
+                ),
+            )
+
+        private fun reportedAliasContextAndArguments(): List<Arguments> =
+            listOf(
+                case(
+                    "an alias naming a component only as a context parameter, once, at its use",
+                    """
+                    typealias Slot = @Composable context(JLabel) Int.(Long) -> Unit
+
+                    fun host(content: Slot) {}
+                    """,
+                    "Slot #2",
                 ),
                 case(
                     "an alias with two naming arguments, once, at its use",
@@ -893,15 +965,45 @@ import sample.base.BaseLabel
                     fun host(slots: Slots) {}
                     """,
                 ),
-            ) + passedPlainOrNonComponentSignatures() + passedConstructorPropertyOverrides()
+            ) + passedPlainFunctionsAndNonComponentContexts() +
+                passedNonComponentTypesAndValues() +
+                passedUnboundedTypeParameters() +
+                passedComponentFreeAliasesAndReturns() +
+                passedNonComposableTypesAndSuppression() + passedConstructorPropertyOverrides()
 
-        private fun passedPlainOrNonComponentSignatures(): List<Arguments> =
+        private fun passedPlainFunctionsAndNonComponentContexts(): List<Arguments> =
             listOf(
                 clean("a plain function with a component", "fun show(label: JLabel) {}"),
+                clean(
+                    "context parameters of a base and its override that are not components",
+                    """
+                    interface Slot {
+                        context(name: String, count: Int)
+                        @Composable fun Show()
+                    }
+
+                    class Impl : Slot {
+                        context(name: String, count: Int)
+                        @Composable override fun Show() {}
+                    }
+                    """,
+                ),
+                clean(
+                    "an alias of a composable function type with a non-component context, receiver and parameter",
+                    """
+                    typealias Slot = @Composable context(String) Int.(Long) -> Unit
+
+                    fun host(content: Slot) {}
+                    """,
+                ),
                 clean(
                     "a plain function with a component and a composable content lambda",
                     "fun setStockContent(parent: JPanel, content: @Composable () -> Unit) {}",
                 ),
+            )
+
+        private fun passedNonComponentTypesAndValues(): List<Arguments> =
+            listOf(
                 clean(
                     "Swing types that are not components",
                     """
@@ -917,12 +1019,20 @@ import sample.base.BaseLabel
                     """,
                 ),
                 clean("state and plain values", "@Composable fun Show(text: String, state: State<String>) {}"),
+            )
+
+        private fun passedUnboundedTypeParameters(): List<Arguments> =
+            listOf(
                 clean("an unbounded class type parameter", "class Host<T> { @Composable fun Show(x: T) {} }"),
                 clean("an unbounded function type parameter", "@Composable fun <T> Show(x: T) {}"),
                 clean(
                     "a class type parameter bounded by itself",
                     "class Host<T : Comparable<T>> { @Composable fun Show(value: T) {} }",
                 ),
+            )
+
+        private fun passedComponentFreeAliasesAndReturns(): List<Arguments> =
+            listOf(
                 clean(
                     "a generic composable type alias with a component-free argument",
                     """
@@ -933,6 +1043,10 @@ import sample.base.BaseLabel
                 ),
                 clean("a composable returning Nothing", "@Composable fun fail(): Nothing = error(\"never\")"),
                 clean("an unresolved type", "@Composable fun Show(x: NoSuchType) {}"),
+            )
+
+        private fun passedNonComposableTypesAndSuppression(): List<Arguments> =
+            listOf(
                 clean("a non-composable function type", "fun host(make: () -> JLabel) {}"),
                 clean(
                     "a generic type alias of a non-composable function type",

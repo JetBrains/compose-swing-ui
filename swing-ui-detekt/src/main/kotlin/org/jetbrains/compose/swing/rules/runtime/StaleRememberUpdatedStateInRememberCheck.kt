@@ -15,6 +15,7 @@ import org.jetbrains.compose.swing.rules.psi.resolvedLocalImmutableProperty
 import org.jetbrains.compose.swing.rules.psi.resolvedPropertyInitializer
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.resolution.KaVariableAccessCall
+import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.analysis.api.symbols.sourcePsiSafe
 import org.jetbrains.kotlin.idea.references.mainReference
 import org.jetbrains.kotlin.lexer.KtTokens
@@ -120,7 +121,7 @@ internal class StaleRememberUpdatedStateInRememberCheck(
         runCatching {
             analyze(this) {
                 mainReference.resolveToSymbol()?.sourcePsiSafe<KtProperty>()
-                    ?: (resolveToCall() as? KaVariableAccessCall)?.signature?.symbol?.sourcePsiSafe<KtProperty>()
+                    ?: (resolveToCall() as? KaVariableAccessCall)?.symbol?.sourcePsiSafe<KtProperty>()
             }
         }.getOrNull()
 

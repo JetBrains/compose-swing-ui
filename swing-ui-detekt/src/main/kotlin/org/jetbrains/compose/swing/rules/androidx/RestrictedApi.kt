@@ -55,7 +55,7 @@ package org.jetbrains.compose.swing.rules.androidx
 import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
+import org.jetbrains.compose.swing.rules.experimental.containingJvmClassName
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.annotations.KaAnnotationList
@@ -233,7 +233,6 @@ private fun libraryRestriction(
     }
 
 /** Upstream's `findMavenCoordinate(member)`: the library holding a compiled declaration, else the analyzed module. */
-@OptIn(KaExperimentalApi::class)
 private fun KaSession.declaringCoordinates(
     symbol: KaDeclarationSymbol,
     libraries: LibraryCoordinates,
@@ -242,7 +241,7 @@ private fun KaSession.declaringCoordinates(
     val compiled = declaration.origin == KaSymbolOrigin.LIBRARY || declaration.origin == KaSymbolOrigin.JAVA_LIBRARY
     val enclosing = generateSequence(declaration) { it.containingDeclaration }
     val classId = enclosing.filterIsInstance<KaClassSymbol>().firstOrNull()?.classId
-    val facade = enclosing.filterIsInstance<KaCallableSymbol>().firstOrNull()?.containingJvmClassName
+    val facade = enclosing.filterIsInstance<KaCallableSymbol>().firstOrNull()?.let { containingJvmClassName(this, it) }
     val jvmClass = classId?.let(JvmClassName::byClassId)?.internalName ?: facade?.replace('.', '/')
     val roots = (declaration.containingModule as? KaLibraryModule)?.binaryRoots.orEmpty()
     val declaringRoots = jvmClass?.let { ModuleBoundary.declaringRoots(roots, "$it.class") }.orEmpty()

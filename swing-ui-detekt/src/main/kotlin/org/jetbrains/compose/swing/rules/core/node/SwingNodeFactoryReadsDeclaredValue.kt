@@ -9,15 +9,16 @@ import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
 import org.jetbrains.compose.swing.rules.core.COMPOSABLE_CLASS_ID
 import org.jetbrains.compose.swing.rules.core.RuleFinding
 import org.jetbrains.compose.swing.rules.core.hasComposableAnnotation
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.resolution.KaCallableMemberCall
 import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaFunctionSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaValueParameterSymbol
 import org.jetbrains.kotlin.analysis.api.types.KaFunctionType
+import org.jetbrains.kotlin.idea.references.mainReference
 import org.jetbrains.kotlin.name.CallableId
 import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -86,7 +87,6 @@ internal object SwingNodeFactoryReadsDeclaredValue : ComposeSwingRule {
             }
         }
 
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.findingsIn(
         call: KtCallExpression,
         function: KtNamedFunction,
@@ -97,8 +97,9 @@ internal object SwingNodeFactoryReadsDeclaredValue : ComposeSwingRule {
         return factory
             .collectDescendantsOfType<KtNameReferenceExpression>()
             .sortedBy { it.startOffset }
-            .mapNotNull { reference -> (reference.resolveSymbol() as? KaValueParameterSymbol)?.let { reference to it } }
-            .filter { (_, parameter) -> parameter in declared && parameter !in exempt }
+            .mapNotNull { reference ->
+                (reference.mainReference.resolveToSymbol() as? KaValueParameterSymbol)?.let { reference to it }
+            }.filter { (_, parameter) -> parameter in declared && parameter !in exempt }
             .filterNot { (reference, parameter) ->
                 isInvokedBy(factory, reference) && parameter in function.symbol.valueParameters &&
                     parameter.returnType.fullyExpandedType is KaFunctionType
@@ -128,9 +129,9 @@ internal object SwingNodeFactoryReadsDeclaredValue : ComposeSwingRule {
         val call =
             invocationOf(outer, reference)
                 ?.takeIf { it.getStrictParentOfType<KtDeclarationWithBody>() === factory.functionLiteral }
-        val invoke = call?.resolveToCall()?.successfulFunctionCallOrNull()
+        val invoke: KaCallableMemberCall<*, *>? = call?.resolveToCall()?.successfulFunctionCallOrNull()
         return invoke?.symbol?.callableId?.callableName == Name.identifier("invoke") &&
-            invoke.dispatchReceiver?.type is KaFunctionType
+            invoke.partiallyAppliedSymbol.dispatchReceiver?.type is KaFunctionType
     }
 
     private fun invocationOf(
@@ -169,7 +170,6 @@ internal object SwingNodeFactoryReadsDeclaredValue : ComposeSwingRule {
      * `reconcileWithChildren`.
      * Only statements of [update] before the first statement that contains a return from it count.
      */
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.appliedSymbols(update: KtExpression?): Set<KaSymbol> {
         val lambda = update as? KtLambdaExpression
         val updateSymbol = lambda?.functionLiteral?.symbol
@@ -179,11 +179,17 @@ internal object SwingNodeFactoryReadsDeclaredValue : ComposeSwingRule {
             .orEmpty()
             .map { KtPsiUtil.safeDeparenthesize(it) }
             .takeWhile { statement ->
-                !statement.anyDescendantOfType<KtReturnExpression> { it.resolveSymbol() == updateSymbol }
+                !statement.anyDescendantOfType<KtReturnExpression> { returnsFrom(it, updateSymbol) }
             }.mapNotNull { it.getPossiblyQualifiedCallExpression() }
             .mapNotNull { call -> call.resolveToCall()?.successfulFunctionCallOrNull() }
-            .filter { isOnUpdater(it, updater) }
-            .mapNotNull { call ->
+            .filter { call ->
+                val member: KaCallableMemberCall<*, *> = call
+                isOnUpdater(
+                    member.partiallyAppliedSymbol.dispatchReceiver,
+                    member.partiallyAppliedSymbol.extensionReceiver,
+                    updater,
+                )
+            }.mapNotNull { call ->
                 when {
                     call.symbol.isUpdaterWrite() -> call.argumentExpression(Name.identifier("value"))
                     call.symbol.isUpdaterReconcile() -> call.argumentExpression(BLOCK)
@@ -214,11 +220,10 @@ internal object SwingNodeFactoryReadsDeclaredValue : ComposeSwingRule {
             }
 
     /** The symbols of the name references in [expression], [expression] included. */
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.valueSymbols(expression: KtExpression): Set<KaSymbol> {
         val references = expression.collectDescendantsOfType<KtNameReferenceExpression>()
         val self = listOfNotNull(expression as? KtNameReferenceExpression)
-        return (self + references).mapNotNullTo(mutableSetOf()) { it.resolveSymbol() }
+        return (self + references).mapNotNullTo(mutableSetOf()) { it.mainReference.resolveToSymbol() }
     }
 }
 

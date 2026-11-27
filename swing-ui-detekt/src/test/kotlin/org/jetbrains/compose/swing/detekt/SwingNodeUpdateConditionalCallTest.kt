@@ -152,6 +152,11 @@ class SwingNodeUpdateConditionalCallTest {
                 reportedCase("elvis", "nullable ?: kotlin.run { this@SwingNode.set(1) {}; \"x\" }", "set(1) {}"),
                 reportedCase("scope", "nullable?.let { set(it) {} }", "set(it) {}"),
                 reportedCase("return", "if (flag) return@SwingNode; set(1) {}", "set(1) {}"),
+                reportedCase(
+                    "return from a nested lambda",
+                    "run { if (flag) return@SwingNode }; set(1) {}",
+                    "set(1) {}",
+                ),
                 reportedCase("forEach", "listOf(1, 2).forEach { set(it) {} }", "set(it) {}"),
                 reportedCase("run", "kotlin.run { set(1) {} }", "set(1) {}"),
                 reportedCase("and", "flag && (set(1) {} == Unit)", "set(1) {}"),
@@ -170,6 +175,11 @@ class SwingNodeUpdateConditionalCallTest {
                 reportedCase("block expression", "set(1, block = if (flag) { set(2) {}; {} } else ({}))", "set(2) {}"),
                 reportedCase("parenthesized", "if (flag) (set(1) {})", "set(1) {}"),
                 reportedCase("labeled", "if (flag) label@ set(2) {}", "set(2) {}"),
+                Arguments.of(
+                    "parenthesized update lambda",
+                    "SwingNode(factory = { JLabel() }, update = ({ if (flag) return@SwingNode; set(1) {} }))",
+                    "set(1) {}",
+                ),
                 node("menu", "MenuNode", "set(1) {}"),
                 node("alias", "Alias", "set(1) {}"),
             )
@@ -193,6 +203,14 @@ class SwingNodeUpdateConditionalCallTest {
                 case("qualified direct call", "this@SwingNode.set(1) {}"),
                 case("return from another lambda", "listOf(1).forEach { return@forEach }; set(1) {}"),
                 case("return after call", "set(1) {}; if (flag) return@SwingNode"),
+                case(
+                    "return to a parenthesized shadowing label",
+                    "listOf(1).forEach(SwingNode@({ if (flag) return@SwingNode })); set(1) {}",
+                ),
+                case(
+                    "return to a shadowing label",
+                    "listOf(1).forEach SwingNode@{ if (flag) return@SwingNode }; set(1) {}",
+                ),
             )
 
         private fun node(

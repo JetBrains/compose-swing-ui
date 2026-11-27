@@ -101,4 +101,62 @@ class RangeDeclarationTest {
 
         assertEquals(0, findings.size)
     }
+
+    @Test
+    fun `reports positional arguments of an impossible IntRange or FloatRange`() {
+        val intRange =
+            lint(
+                """
+                package sample
+                import androidx.annotation.IntRange
+                fun setLevel(@IntRange(10, 0) level: Int) = Unit
+                """.trimIndent(),
+            )
+        val floatRange =
+            lint(
+                """
+                package sample
+                import androidx.annotation.FloatRange
+                fun setAlpha(@FloatRange(0.0, 1.0, false, false) alpha: Double) = Unit
+                fun setBeta(@FloatRange(1.0, 0.0) beta: Double) = Unit
+                fun setGamma(@FloatRange(0.0, 0.0, false, true) gamma: Double) = Unit
+                """.trimIndent(),
+            )
+
+        assertEquals(listOf(3), intRange.map { it.entity.location.source.line })
+        assertEquals(listOf(4, 5), floatRange.map { it.entity.location.source.line })
+    }
+
+    @Test
+    fun `does not report positional arguments of a satisfiable range`() {
+        val findings =
+            lint(
+                """
+                package sample
+                import androidx.annotation.FloatRange
+                import androidx.annotation.IntRange
+                fun setLevel(@IntRange(0, 10) level: Int) = Unit
+                fun setAlpha(@FloatRange(0.0, 1.0, false, true) alpha: Double) = Unit
+                fun setBeta(@FloatRange(0.0, 0.0, true, true) beta: Double) = Unit
+                """.trimIndent(),
+            )
+
+        assertEquals(0, findings.size)
+    }
+
+    @Test
+    fun `reports a range declared through constants`() {
+        val findings =
+            lint(
+                """
+                package sample
+                import androidx.annotation.IntRange
+                const val LOW = 10L
+                fun setLevel(@IntRange(from = LOW, to = 0) level: Int) = Unit
+                fun setLimit(@IntRange(from = LOW, to = 5) limit: Int) = Unit
+                """.trimIndent(),
+            )
+
+        assertEquals(listOf(4, 5), findings.map { it.entity.location.source.line })
+    }
 }

@@ -104,6 +104,8 @@ class SwingNodeUpdateRepeatsInvalidationTest {
                 var level: Int = 0
             }
 
+            open class SizeProbe(val target: JComponent)
+
             fun applyColumns(target: JComponent, n: Int): Int = n
 
             fun JLabel.applyGap(n: Int): Int {
@@ -236,6 +238,12 @@ class SwingNodeUpdateRepeatsInvalidationTest {
                     "revalidate()",
                 ),
                 case(
+                    "a revalidate after a local that names the outer this",
+                    "JLabel",
+                    "set(n) { val outer = this@SwingNode.toString(); font = f; revalidate() }",
+                    "revalidate()",
+                ),
+                case(
                     "a call in each of two blocks",
                     "JLabel",
                     "set(f) { font = it; revalidate() }; set(c) { foreground = it; repaint() }",
@@ -333,6 +341,16 @@ class SwingNodeUpdateRepeatsInvalidationTest {
                     "a local whose initializer passes the component",
                     "JLabel",
                     "set(n) { val applied = applyColumns(this, n); font = f; revalidate() }",
+                ),
+                clean(
+                    "a local whose initializer passes the labeled component",
+                    "JLabel",
+                    "set(n) { val applied = applyColumns(this@set, n); font = f; revalidate() }",
+                ),
+                clean(
+                    "a local object whose superclass call takes the component",
+                    "JLabel",
+                    "set(n) { font = f; val probe = object : SizeProbe(this) {}; revalidate() }",
                 ),
                 clean(
                     "a local whose initializer calls the component",

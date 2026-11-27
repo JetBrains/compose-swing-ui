@@ -22,8 +22,9 @@ import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.resolution.KaCallableMemberCall
+import org.jetbrains.kotlin.analysis.api.resolution.successfulCallOrNull
 import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
-import org.jetbrains.kotlin.analysis.api.resolution.successfulVariableAccessCall
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.analysis.api.symbols.receiverType
 import org.jetbrains.kotlin.analysis.api.types.KaClassType
@@ -102,7 +103,8 @@ internal object ProduceStateDoesNotAssignValue : ComposeSwingRule {
         return expression.rightmostName() == "value" &&
             reference
                 ?.resolveToCall()
-                ?.successfulVariableAccessCall()
+                ?.successfulCallOrNull<KaCallableMemberCall<*, *>>()
+                ?.partiallyAppliedSymbol
                 ?.dispatchReceiver
                 ?.type
                 ?.isSubtypeOf(mutableState) == true

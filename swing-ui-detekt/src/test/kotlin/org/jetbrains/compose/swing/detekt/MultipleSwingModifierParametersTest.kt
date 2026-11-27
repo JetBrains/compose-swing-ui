@@ -323,6 +323,15 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
         private fun reportedAliasUses(): List<Arguments> =
             listOf(
                 case(
+                    "an alias with context chains",
+                    """
+                    typealias Ctx = @Composable context(SwingModifier, SwingModifier) () -> Unit
+
+                    fun host(a: Ctx) = Unit
+                    """,
+                    "Ctx #2",
+                ),
+                case(
                     "two uses of a non-generic alias",
                     """
                     typealias Pair2 = @Composable (SwingModifier, SwingModifier) -> Unit
@@ -547,6 +556,14 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
                 clean(
                     "a single context chain in a function type",
                     "fun host(content: @Composable context(SwingModifier) () -> Unit) = Unit",
+                ),
+                clean(
+                    "an alias with one context chain and a non-modifier context parameter",
+                    """
+                    typealias Ctx = @Composable context(Int, SwingModifier) (Int) -> Unit
+
+                    fun host(a: Ctx) = Unit
+                    """,
                 ),
                 clean(
                     "a generic alias with one chain",

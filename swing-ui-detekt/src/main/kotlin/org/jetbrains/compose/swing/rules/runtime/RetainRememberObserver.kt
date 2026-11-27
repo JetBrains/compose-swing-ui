@@ -19,10 +19,12 @@ package org.jetbrains.compose.swing.rules.runtime
 import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
+import org.jetbrains.kotlin.analysis.api.types.KaClassType
+import org.jetbrains.kotlin.analysis.api.types.KaType
+import org.jetbrains.kotlin.analysis.api.types.KaTypeParameterType
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtVisitorVoid
@@ -45,7 +47,6 @@ internal object RetainRememberObserver : ComposeSwingRule {
         config: ComposeSwingRuleConfig,
     ): KtVisitorVoid =
         object : KtVisitorVoid() {
-            @OptIn(KaExperimentalApi::class)
             override fun visitCallExpression(expression: KtCallExpression) {
                 val typeName =
                     analyze(expression) {
@@ -60,7 +61,7 @@ internal object RetainRememberObserver : ComposeSwingRule {
                         val remember = ClassId.fromString("androidx/compose/runtime/RememberObserver")
                         val retain = ClassId.fromString("androidx/compose/runtime/retain/RetainObserver")
                         if (!type.isSubtypeOf(remember) || type.isSubtypeOf(retain)) return@analyze null
-                        type.asPsiType(expression, allowErrorTypes = false)?.canonicalText
+                        type.qualifiedName()
                     }
                 if (typeName != null) {
                     reporter.report(
@@ -71,3 +72,21 @@ internal object RetainRememberObserver : ComposeSwingRule {
             }
         }
 }
+
+/** The qualified name of [this] with its type arguments; a type that cannot be named, such as an error type, is `_`. */
+private fun KaType.qualifiedName(): String =
+    when (this) {
+        is KaClassType -> {
+            val arguments = typeArguments.map { projection -> projection.type?.qualifiedName() ?: "*" }
+            val name = classId.asFqNameString()
+            if (arguments.isEmpty()) name else "$name<${arguments.joinToString()}>"
+        }
+
+        is KaTypeParameterType -> {
+            name.asString()
+        }
+
+        else -> {
+            "_"
+        }
+    }

@@ -1,29 +1,26 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.rules.core.node
 
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.resolution.KaCallableMemberCall
-import org.jetbrains.kotlin.analysis.api.resolution.KaExplicitReceiverValue
 import org.jetbrains.kotlin.analysis.api.resolution.KaFunctionCall
-import org.jetbrains.kotlin.analysis.api.resolution.KaImplicitReceiverValue
-import org.jetbrains.kotlin.analysis.api.resolution.KaReceiverValue
-import org.jetbrains.kotlin.analysis.api.resolution.KaSmartCastedReceiverValue
 import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaClassSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaFunctionSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbol
 import org.jetbrains.kotlin.analysis.api.types.KaClassType
+import org.jetbrains.kotlin.idea.references.KtReference
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtElement
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtPsiUtil
-import org.jetbrains.kotlin.psi.KtThisExpression
+import org.jetbrains.kotlin.psi.KtReturnExpression
 import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
 
 internal val NODE_PACKAGE_NAME: FqName = FqName("org.jetbrains.compose.swing.node")
@@ -94,7 +91,6 @@ internal fun KaSession.nodeUpdate(call: KtCallExpression): NodeUpdate? {
  * The blocks of the `set` and `update` calls that the `update` lambda literal [update] makes on its own receiver. A
  * call on any other updater, such as one the lambda captures, is left out.
  */
-@OptIn(KaExperimentalApi::class)
 private fun KaSession.updaterBlocks(update: KtLambdaExpression): List<UpdaterBlock> {
     val updater = update.functionLiteral.symbol.receiverParameter ?: return emptyList()
     return update
@@ -103,7 +99,10 @@ private fun KaSession.updaterBlocks(update: KtLambdaExpression): List<UpdaterBlo
             call
                 .resolveToCall()
                 ?.successfulFunctionCallOrNull()
-                ?.takeIf { it.symbol.isUpdaterWrite() && isOnReceiver(it, updater) }
+                ?.takeIf { write ->
+                    val member: KaCallableMemberCall<*, *> = write
+                    write.symbol.isUpdaterWrite() && isReceiver(member.partiallyAppliedSymbol.dispatchReceiver, updater)
+                }
         }.mapNotNull { write -> write.argumentExpression(BLOCK) as? KtLambdaExpression }
         .mapNotNull { block ->
             block.functionLiteral.symbol.receiverParameter?.let {
@@ -112,45 +111,15 @@ private fun KaSession.updaterBlocks(update: KtLambdaExpression): List<UpdaterBlo
         }
 }
 
-/**
- * Whether the dispatch receiver of [call] is [receiver], as an implicit receiver or an explicit `this`, with or
- * without a smart cast.
- */
-@OptIn(KaExperimentalApi::class)
-internal fun KaSession.isOnReceiver(
-    call: KaCallableMemberCall<*, *>?,
-    receiver: KaSymbol,
-): Boolean = isReceiver(call?.partiallyAppliedSymbol?.dispatchReceiver, receiver)
+/** The symbol named by the first Kotlin reference on [element], or null if that reference is absent or unresolved. */
+internal fun KaSession.referencedSymbol(element: KtElement): KaSymbol? =
+    element.references
+        .filterIsInstance<KtReference>()
+        .firstOrNull()
+        ?.resolveToSymbol()
 
-/**
- * Whether [call] is made on the updater [receiver], as a member such as `reconcile` or an extension such as
- * `reconcileWithChildren`.
- */
-@OptIn(KaExperimentalApi::class)
-internal fun KaSession.isOnUpdater(
-    call: KaCallableMemberCall<*, *>?,
-    receiver: KaSymbol,
-): Boolean = isOnReceiver(call, receiver) || isReceiver(call?.partiallyAppliedSymbol?.extensionReceiver, receiver)
-
-@OptIn(KaExperimentalApi::class)
-private fun KaSession.isReceiver(
-    value: KaReceiverValue?,
-    receiver: KaSymbol,
-): Boolean =
-    when (val dispatch = value) {
-        is KaSmartCastedReceiverValue -> {
-            isReceiver(dispatch.original, receiver)
-        }
-
-        is KaImplicitReceiverValue -> {
-            dispatch.symbol == receiver
-        }
-
-        is KaExplicitReceiverValue -> {
-            (KtPsiUtil.safeDeparenthesize(dispatch.expression) as? KtThisExpression)?.resolveSymbol() == receiver
-        }
-
-        else -> {
-            false
-        }
-    }
+/** Whether [returned] returns by label from the lambda or function whose symbol is [target]; no other return does. */
+internal fun KaSession.returnsFrom(
+    returned: KtReturnExpression,
+    target: KaSymbol,
+): Boolean = returned.getTargetLabel()?.let { referencedSymbol(it) } == target

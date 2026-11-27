@@ -1,16 +1,16 @@
 // Copyright 2026 Nacho Lopez, JetBrains s.r.o., and contributors.
 // SPDX-License-Identifier: Apache-2.0
-@file:OptIn(KaExperimentalApi::class)
-
 package org.jetbrains.compose.swing.rules.core.modifier
 
 import io.nlopez.compose.core.ComposeKtConfig
 import org.jetbrains.compose.swing.rules.psi.unwrapArgumentExpression
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.resolution.KaCallableMemberCall
 import org.jetbrains.kotlin.analysis.api.resolution.KaFunctionCall
 import org.jetbrains.kotlin.analysis.api.resolution.successfulCallOrNull
+import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
+import org.jetbrains.kotlin.analysis.api.signatures.KaFunctionSignature
 import org.jetbrains.kotlin.analysis.api.symbols.KaClassLikeSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaFunctionSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaValueParameterSymbol
@@ -75,9 +75,12 @@ internal object ResolvedBranchForwarding {
         call: KtCallExpression,
         modifier: KaValueParameterSymbol,
     ): Boolean? {
-        val resolved = call.resolveCall()?.takeIf { isEmittingUnitComposable(it.signature.symbol) } ?: return null
+        val resolved = call.resolveToCall()?.successfulFunctionCallOrNull()
+        val member: KaCallableMemberCall<*, out KaFunctionSignature<*>>? = resolved
+        val signature = member?.partiallyAppliedSymbol?.signature
+        if (resolved == null || signature == null || !isEmittingUnitComposable(signature.symbol)) return null
         val modifierType = modifierClassId(modifier.returnType)
-        val candidates = resolved.signature.valueParameters.filter { modifierClassId(it.returnType) == modifierType }
+        val candidates = signature.valueParameters.filter { modifierClassId(it.returnType) == modifierType }
         val parameter = candidates.firstOrNull { it.symbol.name.asString() == "modifier" } ?: candidates.singleOrNull()
         return parameter?.let { target ->
             val argument =
@@ -108,7 +111,11 @@ internal object ResolvedBranchForwarding {
             is KtDotQualifiedExpression -> {
                 val selector = argument.selectorExpression
                 if (selector is KtCallExpression) {
-                    chainForwarding(selector.resolveCall(), argument.receiverExpression, modifier)
+                    chainForwarding(
+                        selector.resolveToCall()?.successfulFunctionCallOrNull(),
+                        argument.receiverExpression,
+                        modifier,
+                    )
                 } else {
                     selector?.let { forwarding(it, modifier) }
                 }
@@ -135,29 +142,42 @@ internal object ResolvedBranchForwarding {
         modifier: KaValueParameterSymbol,
     ): Boolean? {
         val type = modifierClassId(modifier.returnType)
-        val signature = call?.signature
-        val chain = signature?.symbol
-        val callable = chain?.callableId
-        val receiverType = chain?.receiverParameter?.returnType?.let { modifierClassId(it) }
-        val isModifierChain = receiverType == type || callable?.classId == type
-        if (signature == null || modifierClassId(signature.returnType) != type || !isModifierChain) return null
+        val member: KaCallableMemberCall<*, out KaFunctionSignature<*>>? = call
+        val signature = member?.partiallyAppliedSymbol?.signature
+        if (call == null || signature == null || !isModifierChain(signature, type)) return null
 
         val forwarded = forwarding(receiver, modifier)
-        val chainName = callable?.callableName
-        val appended =
-            if (chainName?.asString() == "then") {
-                call.valueArgumentMapping.keys
-                    .singleOrNull()
-                    ?.let { forwarding(it, modifier) }
-            } else {
-                false
-            }
+        val appended = appendedForwarding(call, signature.symbol, modifier)
         return when {
             forwarded == true || appended == true -> true
             forwarded == false && appended == false -> false
             else -> null
         }
     }
+
+    private fun KaSession.isModifierChain(
+        signature: KaFunctionSignature<*>,
+        type: ClassId?,
+    ): Boolean {
+        val chain = signature.symbol
+        val receiverType = chain.receiverParameter?.returnType?.let { modifierClassId(it) }
+        val chainsModifier = receiverType == type || chain.callableId?.classId == type
+        return chainsModifier && modifierClassId(signature.returnType) == type
+    }
+
+    /** What `then` appends: its single argument; any other chain member appends nothing that forwards. */
+    private fun KaSession.appendedForwarding(
+        call: KaFunctionCall<*>,
+        chain: KaFunctionSymbol,
+        modifier: KaValueParameterSymbol,
+    ): Boolean? =
+        if (chain.callableId?.callableName?.asString() == "then") {
+            call.valueArgumentMapping.keys
+                .singleOrNull()
+                ?.let { forwarding(it, modifier) }
+        } else {
+            false
+        }
 
     private fun KaSession.modifierClassId(type: KaType): ClassId? = (type.fullyExpandedType as? KaClassType)?.classId
 

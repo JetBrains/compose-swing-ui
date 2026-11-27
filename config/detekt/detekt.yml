@@ -95,6 +95,47 @@ style:
         reason: 'A rule in this package stays independent of detekt; the adapters in the detekt package carry it there.'
       - value: 'io.nlopez.compose.rules.detekt.*'
         reason: 'compose-rules'' detekt classes extend detekt''s Rule, so a rule in this package must not depend on them either.'
+  ForbiddenImport/analysisApi:
+    active: true
+    # The ban on experimental Analysis API opt-ins applies to every source set.
+    includes: ['**/swing-ui-detekt/**']
+    forbiddenImports:
+      - value: 'org.jetbrains.kotlin.analysis.api.KaExperimentalApi'
+        reason: 'Opting in to experimental Analysis API is forbidden. Using it can break the rules when the Analysis API version changes. Use the stable Analysis API or Kotlin PSI instead.'
+  ForbiddenImport/reflection:
+    active: true
+    # The adapter folder is the one place the module reflects into the Analysis API.
+    includes: ['**/swing-ui-detekt/src/main/**']
+    excludes: ['**/rules/experimental/**']
+    forbiddenImports:
+      - value: 'java.lang.reflect.*'
+        reason: 'Reflection is forbidden here. A missing member can cause a runtime failure without a compiler error. Move the reflective access to the experimental adapter.'
+      - value: 'kotlin.reflect.full.*'
+        reason: 'Reflection is forbidden here. A missing member can cause a runtime failure without a compiler error. Move the reflective access to the experimental adapter.'
+      - value: 'kotlin.reflect.jvm.*'
+        reason: 'Reflection is forbidden here. A missing member can cause a runtime failure without a compiler error. Move the reflective access to the experimental adapter.'
+  ForbiddenMethodCall/reflection:
+    active: true
+    # The adapter folder is the one place the module reflects into the Analysis API.
+    includes: ['**/swing-ui-detekt/src/main/**']
+    excludes: ['**/rules/experimental/**']
+    methods:
+      - value: 'java.lang.Class.forName'
+        reason: 'Reflection is forbidden here. A missing member can cause a runtime failure without a compiler error. Move the reflective access to the experimental adapter.'
+      - value: 'java.lang.Class.getMethod'
+        reason: 'Reflection is forbidden here. A missing member can cause a runtime failure without a compiler error. Move the reflective access to the experimental adapter.'
+      - value: 'java.lang.Class.getMethods'
+        reason: 'Reflection is forbidden here. A missing member can cause a runtime failure without a compiler error. Move the reflective access to the experimental adapter.'
+      - value: 'java.lang.Class.getDeclaredMethod'
+        reason: 'Reflection is forbidden here. A missing member can cause a runtime failure without a compiler error. Move the reflective access to the experimental adapter.'
+      - value: 'java.lang.Class.getDeclaredMethods'
+        reason: 'Reflection is forbidden here. A missing member can cause a runtime failure without a compiler error. Move the reflective access to the experimental adapter.'
+      - value: 'java.lang.Class.getField'
+        reason: 'Reflection is forbidden here. A missing member can cause a runtime failure without a compiler error. Move the reflective access to the experimental adapter.'
+      - value: 'java.lang.Class.getDeclaredField'
+        reason: 'Reflection is forbidden here. A missing member can cause a runtime failure without a compiler error. Move the reflective access to the experimental adapter.'
+      - value: 'java.lang.ClassLoader.loadClass'
+        reason: 'Reflection is forbidden here. A missing member can cause a runtime failure without a compiler error. Move the reflective access to the experimental adapter.'
   MagicNumber:
     excludes: ['**/test/**', '**/*.kts', "**/src/fixtures/**"]
     # Default UI dimensions / parameters inside @Composable functions read fine inline.

@@ -3,13 +3,14 @@
 
 // Adapted from compose-rules.
 @file:Suppress("TooManyFunctions")
-@file:OptIn(KaExperimentalApi::class)
 
 package org.jetbrains.compose.swing.rules.psi
 
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.resolution.KaCallableMemberCall
+import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
+import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaNamedFunctionSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbolOrigin
@@ -29,22 +30,24 @@ internal fun KtCallExpression.isResolvedCallToAnyOf(fqNames: Set<FqName>): Boole
 
 internal fun KtCallExpression.resolvedCallFqName(): FqName? = runCatching {
     analyze(this) {
-        val call = this@resolvedCallFqName.resolveCall()
-        call?.signature?.symbol?.callableId?.asSingleFqName()
+        val call = this@resolvedCallFqName.resolveToCall()?.successfulFunctionCallOrNull()
+        call?.symbol?.callableId?.asSingleFqName()
     }
 }.getOrNull()
 
 internal fun KtCallExpression.isResolvedCallToAnyNamed(fqNames: Set<String>): Boolean = runCatching {
     analyze(this) {
-        val call = this@isResolvedCallToAnyNamed.resolveCall() ?: return@analyze false
-        call.signature.symbol.callableId?.asSingleFqName()?.asString() in fqNames
+        val call = this@isResolvedCallToAnyNamed.resolveToCall()?.successfulFunctionCallOrNull()
+            ?: return@analyze false
+        call.symbol.callableId?.asSingleFqName()?.asString() in fqNames
     }
 }.getOrDefault(false)
 
 internal fun KtCallExpression.isResolvedInlineArgument(argumentExpression: KtExpression): Boolean = runCatching {
     analyze(this) {
-        val call = this@isResolvedInlineArgument.resolveCall() ?: return@analyze false
-        val function = call.signature.symbol
+        val call = this@isResolvedInlineArgument.resolveToCall()?.successfulFunctionCallOrNull()
+            ?: return@analyze false
+        val function = call.symbol
         if (function !is KaNamedFunctionSymbol || !function.isInline) return@analyze false
 
         val parameter = call.valueArgumentMapping.entries
@@ -73,8 +76,10 @@ internal fun KtCallExpression.isLambdaLessLibraryCall(): Boolean {
 
     return runCatching {
         analyze(this) {
-            val call = this@isLambdaLessLibraryCall.resolveCall() ?: return@analyze false
-            call.dispatchReceiver?.type !is KaFunctionType && isDeclaredInLibrary(call.signature.symbol)
+            val call = this@isLambdaLessLibraryCall.resolveToCall()?.successfulFunctionCallOrNull()
+                ?: return@analyze false
+            val member: KaCallableMemberCall<*, *> = call
+            member.partiallyAppliedSymbol.dispatchReceiver?.type !is KaFunctionType && isDeclaredInLibrary(call.symbol)
         }
     }.getOrDefault(false)
 }
@@ -86,7 +91,8 @@ private val LibraryOrigins = setOf(KaSymbolOrigin.LIBRARY, KaSymbolOrigin.JAVA_L
 
 internal fun KtCallExpression.hasExplicitArgumentMappedToAny(parameterNames: Set<String>): Boolean = runCatching {
     analyze(this) {
-        val call = this@hasExplicitArgumentMappedToAny.resolveCall() ?: return@analyze false
+        val call = this@hasExplicitArgumentMappedToAny.resolveToCall()?.successfulFunctionCallOrNull()
+            ?: return@analyze false
         call.valueArgumentMapping.values.any { parameter ->
             parameter.symbol.name.asString() in parameterNames
         }
@@ -101,7 +107,8 @@ internal fun KtCallExpression.lambdaArgumentMappedTo(parameterName: String): KtL
 
     return runCatching {
         analyze(this) {
-            val call = this@lambdaArgumentMappedTo.resolveCall() ?: return@analyze null
+            val call = this@lambdaArgumentMappedTo.resolveToCall()?.successfulFunctionCallOrNull()
+                ?: return@analyze null
             lambdaExpressions.firstOrNull { lambdaExpression ->
                 call.valueArgumentMapping.entries
                     .firstOrNull { (argument, _) -> argument.unwrapArgumentExpression() == lambdaExpression }

@@ -6,17 +6,16 @@ import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
 import org.jetbrains.compose.swing.rules.core.RuleFinding
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.resolution.KaCallableMemberCall
 import org.jetbrains.kotlin.analysis.api.resolution.KaExplicitReceiverValue
-import org.jetbrains.kotlin.analysis.api.resolution.KaFunctionCall
 import org.jetbrains.kotlin.analysis.api.resolution.KaImplicitReceiverValue
 import org.jetbrains.kotlin.analysis.api.resolution.KaReceiverValue
 import org.jetbrains.kotlin.analysis.api.resolution.KaSmartCastedReceiverValue
 import org.jetbrains.kotlin.analysis.api.resolution.successfulCallOrNull
 import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
+import org.jetbrains.kotlin.analysis.api.resolution.successfulVariableAccessCall
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaClassSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaPropertySymbol
@@ -131,16 +130,16 @@ internal object SwingNodeUpdateStoresCallback : ComposeSwingRule {
     }
 
     /** The property of the component that [assignment] writes on [receiver] a function to, or null. */
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.storedProperty(
         assignment: KtBinaryExpression,
         receiver: KaSymbol,
     ): KaPropertySymbol? {
         val target = assignment.left?.let { KtPsiUtil.safeDeparenthesize(it) }
-        val access = target?.resolveToCall()?.successfulCallOrNull<KaCallableMemberCall<*, *>>()
+        val access: KaCallableMemberCall<*, *> =
+            target?.resolveToCall()?.successfulVariableAccessCall() ?: return null
         val storesFunction = assignment.right?.expressionType?.fullyExpandedType is KaFunctionType
-        return (access?.symbol as? KaPropertySymbol)
-            ?.takeIf { storesFunction && isOnReceiver(access, receiver) }
+        return (access.symbol as? KaPropertySymbol)
+            ?.takeIf { storesFunction && isReceiver(access.partiallyAppliedSymbol.dispatchReceiver, receiver) }
     }
 
     /**
@@ -155,7 +154,6 @@ internal object SwingNodeUpdateStoresCallback : ComposeSwingRule {
      * that it overrides, on [owner]. A read in [call] counts only inside a lambda, function or accessor body, since
      * any other read runs once, when the listener is registered.
      */
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.readsProperty(
         call: KtCallExpression,
         property: KaPropertySymbol,
@@ -169,7 +167,7 @@ internal object SwingNodeUpdateStoresCallback : ComposeSwingRule {
             on: KaClassSymbol,
             deferred: Boolean,
         ) = scope.collectDescendantsOfType<KtNameReferenceExpression>().any {
-            it.resolveSymbol() in names && isReadOn(it, on) &&
+            referencedSymbol(it) in names && isReadOn(it, on) &&
                 (
                     !deferred || PsiTreeUtil
                         .getParentOfType(it, KtDeclarationWithBody::class.java, true)
@@ -187,17 +185,16 @@ internal object SwingNodeUpdateStoresCallback : ComposeSwingRule {
     }
 
     /** Whether [reference] has no receiver or `this` as its receiver, with [owner] as the `this`. */
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.isOwnerReceiver(
         reference: KtCallableReferenceExpression,
         owner: KaClassSymbol,
     ): Boolean {
         val receiver = reference.receiverExpression?.let { KtPsiUtil.safeDeparenthesize(it) } ?: return true
-        return (receiver as? KtThisExpression)?.resolveSymbol()?.let { isOwnerSymbol(it, owner) } == true
+        val symbol = (receiver as? KtThisExpression)?.let { referencedSymbol(it.instanceReference) }
+        return symbol?.let { isOwnerSymbol(it, owner) } == true
     }
 
     /** Whether [reference] reads a property of [owner]: it is no assignment target and its receiver is [owner]. */
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.isReadOn(
         reference: KtNameReferenceExpression,
         owner: KaClassSymbol,
@@ -211,7 +208,6 @@ internal object SwingNodeUpdateStoresCallback : ComposeSwingRule {
         return isOnOwner(reference.resolveToCall()?.successfulCallOrNull<KaCallableMemberCall<*, *>>(), owner)
     }
 
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.registrationsIn(owner: KaClassSymbol): List<SelfListenerRegistration> {
         val psi = owner.psi as? KtClassOrObject ?: return emptyList()
         val building =
@@ -269,7 +265,7 @@ internal object SwingNodeUpdateStoresCallback : ComposeSwingRule {
 }
 
 /** The resolved call of the scope function that [lambda] is the argument of, or null. */
-private fun KaSession.scopeCall(lambda: KtLambdaExpression): KaFunctionCall<*>? {
+private fun KaSession.scopeCall(lambda: KtLambdaExpression): KaCallableMemberCall<*, *>? {
     val argument = lambda.parent as? KtValueArgument
     val call = (argument?.parent as? KtValueArgumentList ?: argument)?.parent as? KtCallExpression
     return call?.let { stdlibScopeCall(it) }
@@ -279,13 +275,11 @@ private fun KaSession.scopeCall(lambda: KtLambdaExpression): KaFunctionCall<*>? 
  * Whether [call] is on [owner]: as its implicit receiver or an explicit `this`, or as the receiver of a scope
  * function that [owner] is the receiver of, such as `apply`, at any depth.
  */
-@OptIn(KaExperimentalApi::class)
 private fun KaSession.isOnOwner(
     call: KaCallableMemberCall<*, *>?,
     owner: KaClassSymbol,
 ): Boolean = isOwnerValue(call?.partiallyAppliedSymbol?.dispatchReceiver, owner)
 
-@OptIn(KaExperimentalApi::class)
 private fun KaSession.isOwnerValue(
     value: KaReceiverValue?,
     owner: KaClassSymbol,
@@ -301,7 +295,7 @@ private fun KaSession.isOwnerValue(
 
         is KaExplicitReceiverValue -> {
             val receiver = KtPsiUtil.safeDeparenthesize(value.expression) as? KtThisExpression
-            receiver?.resolveSymbol()?.let { isOwnerSymbol(it, owner) } == true
+            receiver?.let { referencedSymbol(it.instanceReference) }?.let { isOwnerSymbol(it, owner) } == true
         }
 
         else -> {
@@ -310,7 +304,6 @@ private fun KaSession.isOwnerValue(
     }
 
 /** Whether a `this` that resolves to [symbol] is [owner], or the receiver of a scope function run on [owner]. */
-@OptIn(KaExperimentalApi::class)
 private fun KaSession.isOwnerSymbol(
     symbol: KaSymbol,
     owner: KaClassSymbol,
@@ -318,7 +311,7 @@ private fun KaSession.isOwnerSymbol(
     if (symbol == owner) return true
     val literal = (symbol as? KaReceiverParameterSymbol)?.owningCallableSymbol?.psi
     val lambda = (literal as? KtFunctionLiteral)?.parent as? KtLambdaExpression
-    return isOwnerValue(lambda?.let { scopeCall(it) }?.extensionReceiver, owner)
+    return isOwnerValue(lambda?.let { scopeCall(it) }?.partiallyAppliedSymbol?.extensionReceiver, owner)
 }
 
 /**

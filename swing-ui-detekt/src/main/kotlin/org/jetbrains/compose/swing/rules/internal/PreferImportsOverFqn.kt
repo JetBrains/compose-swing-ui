@@ -5,7 +5,6 @@ import com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.symbols.KaNamedFunctionSymbol
@@ -88,7 +87,6 @@ internal object PreferImportsOverFqn : ComposeSwingRule {
         }
 
     /** Whether the receiver of [expression] resolves to a package and its selector [name] to something else. */
-    @OptIn(KaExperimentalApi::class)
     private fun KaSession.isPackageQualifiedMember(
         expression: KtDotQualifiedExpression,
         name: KtNameReferenceExpression,

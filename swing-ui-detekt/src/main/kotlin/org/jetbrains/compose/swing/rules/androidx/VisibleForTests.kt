@@ -4,7 +4,6 @@ package org.jetbrains.compose.swing.rules.androidx
 import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
-import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.annotations.KaAnnotation
@@ -89,7 +88,6 @@ private fun KaSession.isInsideTestCode(element: KtElement): Boolean =
             .flatMap { it.annotationEntries }
             .any { isTestContextAnnotation(it) }
 
-@OptIn(KaExperimentalApi::class)
 private fun KaSession.violationMessages(expression: KtSimpleNameExpression): List<String> {
     val resolved = expression.mainReference.resolveToSymbol() as? KaDeclarationSymbol ?: return emptyList()
     val declaration = (resolved as? KaCallableSymbol)?.fakeOverrideOriginal ?: resolved
