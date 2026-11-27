@@ -12,10 +12,8 @@ import org.jetbrains.compose.swing.node.SwingNode
 import javax.swing.JLabel
 import javax.swing.JPanel
 
-/** A case that shows one `SwingNode` panel whose [label] text [toggle] flips, next to a running `LaunchedEffect`. */
+/** A raw [SwingNode] panel with one label whose text [toggle] flips, alongside a running [LaunchedEffect]. */
 internal class TreeCase : ComposeTestCase {
-    val label = JLabel()
-
     private var changed by mutableStateOf(false)
 
     fun toggle() {
@@ -27,8 +25,8 @@ internal class TreeCase : ComposeTestCase {
         val text = if (changed) "After" else "Before"
         LaunchedEffect(Unit) { awaitCancellation() }
         SwingNode<JPanel>(
-            factory = { JPanel().apply { add(label) } },
-            update = { set(text) { label.text = it } },
+            factory = { JPanel().apply { add(JLabel()) } },
+            update = { set(text) { (getComponent(0) as JLabel).text = it } },
         )
     }
 }

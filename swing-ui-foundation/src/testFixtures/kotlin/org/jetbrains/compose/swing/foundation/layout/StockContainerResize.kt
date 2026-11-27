@@ -11,6 +11,7 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.style.preferredSize
+import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.jetbrains.compose.swing.test.screenshot.captureToImage
 import java.awt.BorderLayout
@@ -31,12 +32,11 @@ public fun assertStockContainerLaysTextOutOnceAtANarrowerWidth(holders: Map<Stri
     for ((name, holder) in holders) {
         runComposeSwingTest {
             var width by mutableIntStateOf(320)
-            val area = ResizeCountingTextArea()
             setContent {
                 Panel(PanelLayout.Border(), style = { preferredSize(width, SLOT_HEIGHT) }) {
                     holder(SwingModifier.north().testTag("holder")) {
                         SwingNode(
-                            factory = { JPanel(BorderLayout()).apply { add(area) } },
+                            factory = { JPanel(BorderLayout()).apply { add(ResizeCountingTextArea()) } },
                             modifier = SwingModifier.fillMaxWidth(),
                         )
                     }
@@ -45,6 +45,7 @@ public fun assertStockContainerLaysTextOutOnceAtANarrowerWidth(holders: Map<Stri
             awaitIdle()
             captureToImage()
             awaitIdle()
+            val area = onNodeOfType<ResizeCountingTextArea>().fetch()
             // Not painted at this width, the area keeps the line breaks of the width before.
             width = width - NARROWING_STEP
             awaitIdle()

@@ -85,6 +85,10 @@ class FixtureCountChecksTest {
 }
 
 /** Composes a panel, and on every change adds a child to it, makes [request] of the child, and removes it. */
+@Suppress(
+    // Each count run composes the fixture once and disposes it before the next, so panel is the one live component.
+    "SwingNodeFactoryReusesComponent",
+)
 private class RemovedChildFixture(
     private val request: (JLabel) -> Unit,
 ) : ComposableFixture<StepParameters, JPanel>(StepParameters(0)) {

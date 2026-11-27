@@ -646,11 +646,18 @@ class ConstrainedPanelObservationTest {
         return panel.preferredSize.height
     }
 
-    /** A panel standing in a stock parent that stretches it, built outside any composition. */
+    /** A panel standing in a stock parent that stretches it, built by the node and fetched from the tree. */
     private fun ComposeSwingTest.hostedPanel(policy: MeasurePolicy? = null): ConstrainedPanel {
-        val panel = if (policy == null) ConstrainedPanel() else ConstrainedPanel(policy)
-        setContent { SwingNode(factory = { JPanel(BorderLayout()).apply { add(panel) } }) }
-        return panel
+        setContent {
+            SwingNode(
+                factory = {
+                    JPanel(BorderLayout()).apply {
+                        add(if (policy == null) ConstrainedPanel() else ConstrainedPanel(policy))
+                    }
+                },
+            )
+        }
+        return onNodeOfType<ConstrainedPanel>().fetch()
     }
 
     internal enum class Read { Shared, Minimum, Preferred, SharedAtNaturalWidth, MinimumWithPreferredAtGrantedWidth }

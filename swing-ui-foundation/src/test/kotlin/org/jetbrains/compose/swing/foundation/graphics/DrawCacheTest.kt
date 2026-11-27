@@ -331,16 +331,15 @@ class DrawCacheTest {
     enum class FixtureSetup(
         internal val nested: Boolean = false,
         internal val child: Boolean = false,
-        internal val aligned: Boolean = false,
-        internal val siblings: Boolean = false,
+        internal val cachingNode: () -> CachingNode = { CachingNode() },
         internal val opaque: Boolean = false,
     ) {
         Single,
 
         // Its own getGraphics for a paint at once is the redraw's.
         Opaque(opaque = true),
-        Aligned(aligned = true),
-        TwoLayers(siblings = true),
+        Aligned(cachingNode = { AlignedCachingNode() }),
+        TwoLayers(cachingNode = { SiblingLayerCachingNode() }),
         Nested(nested = true),
         WithChild(child = true),
         NestedWithChild(nested = true, child = true),
@@ -577,17 +576,15 @@ private fun ComposeSwingTest.setUpFixture(
 ): Fixture {
     val content = VersionedContent()
     val taking = TestStep { GraphicsTakingNode() }
-    val outer = CachingStep(setup.aligned, setup.siblings)
+    val outer = CachingStep(setup.cachingNode)
     val inner = CachingStep()
-    lateinit var component: ShowingPanel
-    val contentStep = TestStep { ContentNode(content) { component.isPaintingForPrint } }
+    val contentStep = TestStep { ContentNode(content) }
     setContent {
         val inset = content.inset
         Box {
             SwingNode(
                 factory = {
                     ShowingPanel().also {
-                        component = it
                         // An opaque panel fills its background over the content behind it, unless it is clear.
                         it.background = Color(0, 0, 0, 0)
                     }
@@ -748,19 +745,33 @@ internal open class TestStep<N : DecorationModifierNode<Component>>(
 }
 
 internal class CachingStep(
-    private val aligned: Boolean = false,
-    private val siblings: Boolean = false,
-) : TestStep<CachingNode>({ CachingNode(aligned, siblings) }) {
-    override val declaredValues: Map<String, Any?> get() = mapOf("aligned" to aligned, "siblings" to siblings)
+    make: () -> CachingNode = { CachingNode() },
+) : TestStep<CachingNode>(make)
+
+/** A [CachingNode] that records its content aligned to the graphics it is drawn on. */
+private class AlignedCachingNode : CachingNode() {
+    override fun record(
+        into: ImageLayer,
+        graphics: Graphics2D,
+        width: Int,
+        height: Int,
+        content: (Graphics2D) -> Unit,
+    ) {
+        into.record(graphics, width, height, content)
+    }
 }
 
-/** Paints its content into an [ImageLayer] and draws it again while the layer allows; [siblings] adds a layer. */
-internal class CachingNode(
-    private val aligned: Boolean,
-    siblings: Boolean,
-) : DecorationModifierNode<Component>() {
+/** A [CachingNode] that draws a sibling layer after [layer]. */
+private class SiblingLayerCachingNode : CachingNode() {
+    override val sibling: ImageLayer = obtainImageLayer()
+}
+
+/** Paints its content into an [ImageLayer] and draws it again while the layer allows. */
+internal open class CachingNode : DecorationModifierNode<Component>() {
     val layer: ImageLayer = obtainImageLayer()
-    val sibling: ImageLayer? = if (siblings) obtainImageLayer() else null
+
+    /** The layer drawn after [layer], or null where the node draws one. */
+    open val sibling: ImageLayer? = null
 
     var paints = 0
     var stepPaints = 0
@@ -819,21 +830,25 @@ internal class CachingNode(
     ) {
         val area = graphics.clipBounds
         if (target.drawCached(graphics, area, drawAt.x, drawAt.y)) return
-        target.recordCached(graphics, area) {
-            if (aligned) {
-                it.record(graphics, width, height, content)
-            } else {
-                it.record(width, height, block = content)
-            }
-        }
+        target.recordCached(graphics, area) { record(it, graphics, width, height, content) }
         target.draw(graphics, drawAt.x, drawAt.y)
+    }
+
+    /** Records [content] into [into], the layer [graphics] opens a recording of. */
+    protected open fun record(
+        into: ImageLayer,
+        graphics: Graphics2D,
+        width: Int,
+        height: Int,
+        content: (Graphics2D) -> Unit,
+    ) {
+        into.record(width, height, block = content)
     }
 }
 
 /** Paints the [VersionedContent]. Not a draw modifier, so a component with only opaque steps stays opaque. */
 internal class ContentNode(
     private val content: VersionedContent,
-    private val isPrinting: () -> Boolean,
 ) : DecorationModifierNode<Component>() {
     override fun paint(
         graphics: Graphics2D,
@@ -842,7 +857,7 @@ internal class ContentNode(
         content: (Graphics2D, Int, Int) -> Unit,
     ) {
         this.content.paints++
-        graphics.color = if (isPrinting()) Color.RED else Color.BLUE
+        graphics.color = if ((component as? JComponent)?.isPaintingForPrint == true) Color.RED else Color.BLUE
         graphics.fillRect(0, 0, width / 2, height)
         graphics.color = this.content.versionColor
         graphics.fillRect(width / 2, 0, width - width / 2, height)

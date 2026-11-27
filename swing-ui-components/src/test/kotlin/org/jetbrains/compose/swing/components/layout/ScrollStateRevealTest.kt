@@ -136,6 +136,9 @@ class ScrollStateRevealTest {
         assertEquals(viewport().viewPosition.y, state.y, "and the state must report where the reveal landed")
     }
 
+    // The view is read in a DisposableEffect during composition, before any harness finder can resolve it.
+    // The test holds the label instance to assert it is attached before the viewport lays it out.
+    @Suppress("SwingNodeFactoryReusesComponent")
     @Test
     fun aRevealIssuedOnceTheViewArrivesAndBeforeLayoutStands() = runComposeSwingTest {
         var declared: ScrollState? = null

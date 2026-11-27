@@ -20,6 +20,9 @@ import org.jetbrains.compose.swing.node.TestMeasurementParentProtocol
 import org.jetbrains.compose.swing.node.attachedChild
 import org.jetbrains.compose.swing.node.currentValueOf
 import org.jetbrains.compose.swing.style.OpaqueDescriptor
+import org.jetbrains.compose.swing.test.interaction.assertProperty
+import org.jetbrains.compose.swing.test.onAllNodesOfType
+import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import java.awt.Component
 import java.util.concurrent.atomic.AtomicInteger
@@ -347,17 +350,15 @@ class DeclaredNodesTest {
     @Test
     fun aCompositionLocalChangeThatRewritesANodeHandsTheNodesOver() = runComposeSwingTest {
         var value by mutableStateOf("a")
-        lateinit var needed: ListeningPanel
-        lateinit var declined: ListeningPanel
         setContent {
             CompositionLocalProvider(LocalStatic provides value) {
                 Panel {
                     SwingNode(
-                        factory = { ListeningPanel().also { needed = it } },
+                        factory = { ListeningPanel() },
                         modifier = SwingModifier.then(ConsumingAdditive("a")),
                     )
                     SwingNode(
-                        factory = { ListeningPanel().also { declined = it } },
+                        factory = { ListeningPanel() },
                         modifier = SwingModifier.then(ConsumingAdditive("a", autoInvalidates = false)),
                     )
                 }
@@ -367,24 +368,28 @@ class DeclaredNodesTest {
         value = "changed"
         awaitIdle()
 
-        assertEquals(listOf(listOf("a"), listOf("a")), needed.received, "a needed node hands over")
-        assertEquals(listOf(listOf("a")), declined.received, "the node owns its update invalidation")
+        onAllNodesOfType<ListeningPanel>()[0].assertProperty(
+            listOf(listOf("a"), listOf("a")),
+            "a needed node hands over",
+        ) { received }
+        onAllNodesOfType<ListeningPanel>()[1].assertProperty(
+            listOf(listOf("a")),
+            "the node owns its update invalidation",
+        ) { received }
     }
 
     @Test
     fun aChangedLocalDynamicThatRewritesANodeHandsTheNodesOverOnce() = runComposeSwingTest {
         var value by mutableStateOf("hello")
-        lateinit var needed: ListeningPanel
-        lateinit var declined: ListeningPanel
         setContent {
             CompositionLocalProvider(LocalDynamic provides value) {
                 Panel {
                     SwingNode(
-                        factory = { ListeningPanel().also { needed = it } },
+                        factory = { ListeningPanel() },
                         modifier = SwingModifier.then(DynamicConsumingAdditive("a")),
                     )
                     SwingNode(
-                        factory = { ListeningPanel().also { declined = it } },
+                        factory = { ListeningPanel() },
                         modifier = SwingModifier.then(DynamicConsumingAdditive("a", autoInvalidates = false)),
                     )
                 }
@@ -394,21 +399,26 @@ class DeclaredNodesTest {
         value = "changed"
         awaitIdle()
 
-        assertEquals(2, needed.received.size, "the needed node hands over once for the local change")
-        assertEquals(1, declined.received.size, "the node owns its update invalidation")
+        onAllNodesOfType<ListeningPanel>()[0].assertProperty(
+            2,
+            "the needed node hands over once for the local change",
+        ) { received.size }
+        onAllNodesOfType<ListeningPanel>()[1].assertProperty(
+            1,
+            "the node owns its update invalidation",
+        ) { received.size }
     }
 
     @Test
     fun aStaticLocalRefreshOfAnAutoInvalidatingKeyedNodeHandsTheDeclaredNodesOver() = runComposeSwingTest {
         var value by mutableStateOf("first")
-        lateinit var panel: ListeningPanel
         lateinit var node: KeyedStaticConsumerNode
         val element = KeyedStaticConsumerElement { node = it }
         setContent {
             CompositionLocalProvider(LocalStatic provides value) {
                 Panel {
                     SwingNode(
-                        factory = { ListeningPanel().also { panel = it } },
+                        factory = { ListeningPanel() },
                         modifier =
                             SwingModifier.then(element).then(
                                 Additive("step", autoInvalidates = false),
@@ -417,39 +427,38 @@ class DeclaredNodesTest {
                 }
             }
         }
-        assertEquals(listOf(listOf("step")), panel.received)
+        onNodeOfType<ListeningPanel>().assertProperty(listOf(listOf("step"))) { received }
         assertEquals("first", node.label)
 
         value = "changed"
         awaitIdle()
 
-        assertEquals(listOf(listOf("step"), listOf("step")), panel.received)
+        onNodeOfType<ListeningPanel>().assertProperty(listOf(listOf("step"), listOf("step"))) { received }
         assertEquals("changed", node.label)
     }
 
     @Test
     fun aDynamicLocalRefreshOfAnAutoInvalidatingKeyedNodeHandsTheDeclaredNodesOver() = runComposeSwingTest {
         var value by mutableStateOf("first")
-        lateinit var panel: ListeningPanel
         lateinit var node: KeyedDynamicConsumerNode
         val element = KeyedDynamicConsumerElement { node = it }
         setContent {
             CompositionLocalProvider(LocalDynamic provides value) {
                 Panel {
                     SwingNode(
-                        factory = { ListeningPanel().also { panel = it } },
+                        factory = { ListeningPanel() },
                         modifier = SwingModifier.then(element).then(Additive("step", autoInvalidates = false)),
                     )
                 }
             }
         }
-        assertEquals(listOf(listOf("step")), panel.received)
+        onNodeOfType<ListeningPanel>().assertProperty(listOf(listOf("step"))) { received }
         assertEquals("first", node.label)
 
         value = "changed"
         awaitIdle()
 
-        assertEquals(listOf(listOf("step"), listOf("step")), panel.received)
+        onNodeOfType<ListeningPanel>().assertProperty(listOf(listOf("step"), listOf("step"))) { received }
         assertEquals("changed", node.label)
     }
 

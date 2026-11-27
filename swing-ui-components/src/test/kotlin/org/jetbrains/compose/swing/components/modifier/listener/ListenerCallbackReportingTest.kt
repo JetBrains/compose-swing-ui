@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.modifier.listener.adjustmentListener
 import org.jetbrains.compose.swing.modifier.listener.containerListener
 import org.jetbrains.compose.swing.modifier.listener.hierarchyListener
@@ -181,7 +182,6 @@ class ListenerCallbackReportingTest {
             var armed = false
             var notified = 0
             val pass = Pass()
-            lateinit var component: T
             val throwing = {
                 if (armed) {
                     val failure = IllegalStateException(name)
@@ -192,8 +192,13 @@ class ListenerCallbackReportingTest {
             val quiet = { { if (armed) notified++ } }
             setContent {
                 SwingNode(
-                    factory = { factory().also { component = it } },
-                    modifier = modifier(quiet()).then(modifier(throwing)).then(modifier(quiet())),
+                    factory = { factory() },
+                    modifier =
+                        SwingModifier
+                            .testTag("node-under-test")
+                            .then(modifier(quiet()))
+                            .then(modifier(throwing))
+                            .then(modifier(quiet())),
                     update = { set(pass.generation) { this.name = it } },
                 ) {
                     repeat(pass.children) { Label("child $it") }
@@ -201,6 +206,7 @@ class ListenerCallbackReportingTest {
             }
 
             awaitIdle()
+            val component = onNodeWithTag("node-under-test").fetch<T>()
             armed = true
             pass.fire(component)
             val reported = assertFailsWith<IllegalStateException> { awaitIdle() }

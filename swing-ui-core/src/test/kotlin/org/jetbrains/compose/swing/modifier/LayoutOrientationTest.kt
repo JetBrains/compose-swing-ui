@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.style.componentOrientation
 import org.jetbrains.compose.swing.style.styleable
+import org.jetbrains.compose.swing.test.interaction.assertProperty
+import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import java.awt.BorderLayout
 import java.awt.ComponentOrientation
@@ -43,15 +45,13 @@ class LayoutOrientationTest {
     fun togglingComponentOrientationRequestsRelayoutAndSwapsLineStartLineEndEdges() = runComposeSwingTest {
         var rtl by mutableStateOf(false)
         val revalidateCount = AtomicInteger(0)
-        val leading = JLabel("leading")
-        val trailing = JLabel("trailing")
 
         setContent {
             SwingNode(
                 factory = {
                     RevalidateCountingPanel(revalidateCount).also {
-                        it.add(leading, BorderLayout.LINE_START)
-                        it.add(trailing, BorderLayout.LINE_END)
+                        it.add(JLabel("leading").apply { name = "leading" }, BorderLayout.LINE_START)
+                        it.add(JLabel("trailing").apply { name = "trailing" }, BorderLayout.LINE_END)
                     }
                 },
                 modifier =
@@ -63,12 +63,10 @@ class LayoutOrientationTest {
             )
         }
 
-        val leadingLtr = leading.x
-        val trailingLtr = trailing.x
-        assertTrue(
-            leadingLtr < trailingLtr,
-            "Under LTR, LINE_START (x=$leadingLtr) should sit left of LINE_END (x=$trailingLtr).",
-        )
+        val panel = onNodeOfType<RevalidateCountingPanel>()
+        panel.assertProperty(true, "Under LTR, LINE_START should sit left of LINE_END.") {
+            components.single { it.name == "leading" }.x < components.single { it.name == "trailing" }.x
+        }
 
         // Flip orientation through state; the style is applied again with the new value.
         val countBeforeToggle = revalidateCount.get()
@@ -83,12 +81,8 @@ class LayoutOrientationTest {
                 "never invalidated, so a reactive RTL change would not re-lay-out.",
         )
 
-        val leadingRtl = leading.x
-        val trailingRtl = trailing.x
-        assertTrue(
-            leadingRtl > trailingRtl,
-            "After toggling to RTL, LINE_START (x=$leadingRtl) should sit right of LINE_END " +
-                "(x=$trailingRtl).",
-        )
+        panel.assertProperty(true, "After toggling to RTL, LINE_START should sit right of LINE_END.") {
+            components.single { it.name == "leading" }.x > components.single { it.name == "trailing" }.x
+        }
     }
 }

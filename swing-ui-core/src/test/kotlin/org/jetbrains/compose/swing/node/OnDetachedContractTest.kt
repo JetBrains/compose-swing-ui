@@ -97,9 +97,9 @@ class OnDetachedContractTest {
 
     @Test
     fun aListenerMayObserveAndRequestWhileItsRootNodeIsDisposed() = runComposeSwingTest {
-        val host = ObservingOnDetachPanel()
-        setContent { SwingNode(factory = { JPanel(BorderLayout()).apply { add(host) } }) }
+        setContent { SwingNode(factory = { JPanel(BorderLayout()).apply { add(ObservingOnDetachPanel()) } }) }
         awaitIdle()
+        val host = onNodeOfType<ObservingOnDetachPanel>().fetch()
         val handle = host.setContent {}
         awaitIdle()
 

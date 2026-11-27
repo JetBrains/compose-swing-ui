@@ -11,27 +11,24 @@ import org.jetbrains.compose.swing.layout.MeasurementLayoutManager
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.style.OpaqueDescriptor
 import org.jetbrains.compose.swing.test.interaction.assertProperty
+import org.jetbrains.compose.swing.test.onAllNodesOfType
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import java.awt.Dimension
 import javax.swing.JPanel
 import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 /** Which passes over the layout nodes of a modifier hand a component under a measuring parent its nodes. */
 class LayoutNodeHandOverTest {
     @Test
     fun layoutNodePolicyControlsHandOverAfterInPlaceWrites() = runComposeSwingTest {
         var value by mutableStateOf("a")
-        lateinit var taking: ListeningPanel
-        lateinit var declining: ListeningPanel
         setContent {
             SwingNode(factory = { JPanel(measuringLayout()) }) {
                 val modifier = SwingModifier.then(Layout("${value}1")).then(Layout("${value}2"))
-                SwingNode(factory = { ListeningPanel().also { taking = it } }, modifier = modifier)
+                SwingNode(factory = { ListeningPanel() }, modifier = modifier)
                 SwingNode(
-                    factory = { ListeningPanel().also { declining = it } },
+                    factory = { ListeningPanel() },
                     modifier =
                         SwingModifier
                             .then(Layout("${value}1", autoInvalidates = false))
@@ -43,15 +40,19 @@ class LayoutNodeHandOverTest {
         value = "b"
         awaitIdle()
 
-        assertEquals(listOf(listOf("a1", "a2"), listOf("b1", "b2")), taking.received, "one hand-over for the pass")
-        assertEquals(listOf(listOf("a1", "a2")), declining.received, "false opts out of update handovers")
+        onAllNodesOfType<ListeningPanel>()[0].assertProperty(
+            listOf(listOf("a1", "a2"), listOf("b1", "b2")),
+            "one hand-over for the pass",
+        ) { received }
+        onAllNodesOfType<ListeningPanel>()[1].assertProperty(
+            listOf(listOf("a1", "a2")),
+            "false opts out of update handovers",
+        ) { received }
     }
 
     @Test
     fun layoutNodePolicyControlsHandOverAfterDiffWrites() = runComposeSwingTest {
         var value by mutableStateOf("a")
-        lateinit var taking: ListeningPanel
-        lateinit var declining: ListeningPanel
         setContent {
             SwingNode(factory = { JPanel(measuringLayout()) }) {
                 // The property declared first changes with the layout elements, so the pass diffs the modifier.
@@ -60,9 +61,9 @@ class LayoutNodeHandOverTest {
                         .property(OpaqueDescriptor, value == "a")
                         .then(Layout("${value}1"))
                         .then(Layout("${value}2"))
-                SwingNode(factory = { ListeningPanel().also { taking = it } }, modifier = modifier)
+                SwingNode(factory = { ListeningPanel() }, modifier = modifier)
                 SwingNode(
-                    factory = { ListeningPanel().also { declining = it } },
+                    factory = { ListeningPanel() },
                     modifier =
                         SwingModifier
                             .property(OpaqueDescriptor, value == "a")
@@ -75,8 +76,14 @@ class LayoutNodeHandOverTest {
         value = "b"
         awaitIdle()
 
-        assertEquals(listOf(listOf("a1", "a2"), listOf("b1", "b2")), taking.received, "one hand-over for the pass")
-        assertEquals(listOf(listOf("a1", "a2")), declining.received, "false opts out of update handovers")
+        onAllNodesOfType<ListeningPanel>()[0].assertProperty(
+            listOf(listOf("a1", "a2"), listOf("b1", "b2")),
+            "one hand-over for the pass",
+        ) { received }
+        onAllNodesOfType<ListeningPanel>()[1].assertProperty(
+            listOf(listOf("a1", "a2")),
+            "false opts out of update handovers",
+        ) { received }
     }
 
     @Test
@@ -154,13 +161,10 @@ class LayoutNodeHandOverTest {
     @Test
     fun aPropertyOnlyWriteDoesNotHandOverTheNodeList() = runComposeSwingTest {
         var pass by mutableIntStateOf(0)
-        lateinit var panel: ListeningPanel
         setContent {
             SwingNode(factory = { JPanel(measuringLayout()) }) {
                 SwingNode(
-                    factory = {
-                        ListeningPanel().also { panel = it }
-                    },
+                    factory = { ListeningPanel() },
                     modifier = SwingModifier.property(OpaqueDescriptor, pass > 1).then(Layout("l")).then(Additive("a")),
                 )
             }
@@ -171,8 +175,14 @@ class LayoutNodeHandOverTest {
         pass = 2
         awaitIdle()
 
-        assertTrue(panel.isOpaque, "the second pass writes the property declared with another value")
-        assertEquals(listOf(listOf("l", "a")), panel.received, "only the attaching pass hands the nodes over")
+        onNodeOfType<ListeningPanel>().assertProperty(
+            true,
+            "the second pass writes the property declared with another value",
+        ) { isOpaque }
+        onNodeOfType<ListeningPanel>().assertProperty(
+            listOf(listOf("l", "a")),
+            "only the attaching pass hands the nodes over",
+        ) { received }
     }
 }
 

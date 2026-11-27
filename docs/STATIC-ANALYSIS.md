@@ -1219,7 +1219,7 @@ fun StatusBanner(text: String, modifier: SwingModifier = SwingModifier) {
 
 ### SwingNodeFactoryReusesComponent
 
-Create a fresh component each time a `SwingNode` or `MenuNode` factory runs. A Swing component can have only one parent. Reusing a component after a node is recreated can also carry widget state into the new node. The rebuilt node can receive a component that the old node still controls. The rule reports direct references returned by factory lambdas when the component is declared outside the lambda. A helper that creates a fresh component on each call is safe. To show a component that the caller builds and keeps, use `movableComponentOf`, the component counterpart of `movableContentOf`: it moves the component between places without creating it again. See [Showing a component the caller owns](CUSTOM-COMPONENTS.md#showing-a-component-the-caller-owns). If the parent already owns the part you want to configure, use `ExistingSwingNode`. See [Configuring a component its parent owns](CUSTOM-COMPONENTS.md#configuring-a-component-its-parent-owns).
+Create a fresh component each time a `SwingNode` or `MenuNode` factory runs. A Swing component can have only one parent. Reusing a component after a node is recreated can also carry widget state into the new node. The rebuilt node can receive a component that the old node still controls. The rule reports direct references returned by factory lambdas when the component is declared outside the lambda. The rule also reports when a container built in the factory adds an outside component by reference, such as a variable, a property or `this`. `Container.add` moves the component out of its previous parent, so the earlier node loses that child. The rule also reports assigning a component built in the factory to an outside variable or property when the assigned value is a name or `this`. After release, an outside reference can still point to the old widget. A helper that creates a fresh component on each call is safe. To show a component that the caller builds and keeps, use `movableComponentOf`, the component counterpart of `movableContentOf`: it moves the component between places without creating it again. See [Showing a component the caller owns](CUSTOM-COMPONENTS.md#showing-a-component-the-caller-owns). If the parent already owns the part you want to configure, use `ExistingSwingNode`. See [Configuring a component its parent owns](CUSTOM-COMPONENTS.md#configuring-a-component-its-parent-owns).
 
 <table>
 <tbody>
@@ -1258,6 +1258,43 @@ fun StatusBanner(modifier: SwingModifier = SwingModifier) {
 ```
 
 <!--- KNIT example-SwingNodeFactoryReusesComponent-instead.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+<!--- INCLUDE
+class FrameView : JComponent() {
+    init { layout = BorderLayout() }
+}
+-->
+
+```kotlin
+class Editor(private val editor: JTextArea) {
+    @Composable
+    fun Frame(modifier: SwingModifier = SwingModifier) {
+        // Each new node moves the caller's editor into its own view.
+        SwingNode(factory = { FrameView().apply { add(editor, BorderLayout.CENTER) } }, modifier = modifier)
+    }
+}
+```
+
+<!--- KNIT reported/example-SwingNodeFactoryReusesComponent-adds-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+class Editor(editor: JTextArea) {
+    private val movableEditor = movableComponentOf(editor)
+
+    @Composable
+    fun Frame(modifier: SwingModifier = SwingModifier) {
+        Panel(PanelLayout.Border(), modifier = modifier) { movableEditor() }
+    }
+}
+```
+
+<!--- KNIT example-SwingNodeFactoryReusesComponent-adds-instead.kt -->
 
 </td></tr>
 </tbody>

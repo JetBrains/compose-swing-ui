@@ -18,6 +18,7 @@ import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.style.preferredSize
 import org.jetbrains.compose.swing.test.interaction.assertIsOfType
 import org.jetbrains.compose.swing.test.interaction.assertProperty
+import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.jetbrains.compose.swing.withRecordedRepaints
 import org.junit.jupiter.params.ParameterizedTest
@@ -210,13 +211,12 @@ class StockChildResizeTest {
     fun readingANestedContainersPreferredSizeLaysNoStockChildOutAgain() =
         runComposeSwingTest {
             var width by mutableIntStateOf(WIDTH)
-            val area = ResizeCountingTextArea()
             setContent {
                 Panel(PanelLayout.Border(), style = { preferredSize(width, 600) }) {
                     Box(modifier = SwingModifier.north()) {
                         Column(modifier = SwingModifier.testTag("column")) {
                             SwingNode(
-                                factory = { JPanel(BorderLayout()).apply { add(area) } },
+                                factory = { JPanel(BorderLayout()).apply { add(ResizeCountingTextArea()) } },
                                 modifier = SwingModifier.fillMaxWidth(),
                             )
                         }
@@ -224,6 +224,7 @@ class StockChildResizeTest {
                 }
             }
             settleWithPaint()
+            val area = onNodeOfType<ResizeCountingTextArea>().fetch()
             width = WIDTH - 60
             awaitIdle()
             area.resetCounts()

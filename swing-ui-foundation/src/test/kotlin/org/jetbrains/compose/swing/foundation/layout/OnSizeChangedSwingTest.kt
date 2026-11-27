@@ -17,6 +17,7 @@ import org.jetbrains.compose.swing.style.location
 import org.jetbrains.compose.swing.style.preferredSize
 import org.jetbrains.compose.swing.style.size
 import org.jetbrains.compose.swing.style.styleable
+import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.api.TestFactory
 import java.awt.Dimension
@@ -41,11 +42,10 @@ class OnSizeChangedSwingTest {
     fun initialZeroSizeIsReported() =
         runComposeSwingTest {
             val reported = mutableListOf<Dimension>()
-            lateinit var panel: InitialZeroExtentPanel
 
             setContent {
                 SwingNode(
-                    factory = { InitialZeroExtentPanel().also { panel = it } },
+                    factory = { InitialZeroExtentPanel() },
                     modifier =
                         SwingModifier.onSizeChanged { reported += it }.styleable { preferredSize(0, 0) },
                 )
@@ -55,7 +55,7 @@ class OnSizeChangedSwingTest {
             assertEquals(Dimension(), reported.first(), "the first settled zero extent is reported")
             reported.clear()
 
-            panel.repeatInitialResize()
+            onNodeOfType<InitialZeroExtentPanel>().fetch().repeatInitialResize()
             assertTrue(reported.isEmpty(), "repeating the settled extent is deduplicated")
         }
 

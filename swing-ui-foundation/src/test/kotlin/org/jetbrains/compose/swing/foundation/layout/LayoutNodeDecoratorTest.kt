@@ -488,17 +488,16 @@ class LayoutNodeDecoratorTest {
 
 /** Composes a [RecordingPanel] declaring [modifier] in a [Box], and returns it once the composition is idle. */
 private suspend fun ComposeSwingTest.decoratedChild(modifier: BoxScope.() -> SwingModifier): RecordingPanel {
-    var panel: RecordingPanel? = null
     setContent {
         Box {
             SwingNode(
-                factory = { RecordingPanel().also { panel = it } },
+                factory = { RecordingPanel() },
                 modifier = modifier().testTag(DECORATED).styleable { preferredSize(20, 20) },
             )
         }
     }
     awaitIdle()
-    return checkNotNull(panel)
+    return onNodeWithTag(DECORATED).fetch<RecordingPanel>()
 }
 
 /**

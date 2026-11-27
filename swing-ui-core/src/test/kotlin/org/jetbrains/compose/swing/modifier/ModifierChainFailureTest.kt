@@ -379,20 +379,20 @@ class ModifierChainFailureTest {
         every { diagnostics.onRootForTestCreated(any()) } just Runs
         every { diagnostics.onRootForTestDisposed(any()) } just Runs
         val recomposer = SwingRecomposer.create(JPanel(), effectContext = diagnostics)
-        var capturedLabel: JLabel? = null
+        val host = JPanel()
         var name by mutableStateOf("first")
         var present by mutableStateOf(true)
         val content =
-            JPanel().setContent(parent = recomposer.compositionContext) {
+            host.setContent(parent = recomposer.compositionContext) {
                 if (present) {
                     SwingNode(
-                        factory = { JLabel().also { capturedLabel = it } },
+                        factory = { JLabel() },
                         modifier = SwingModifier.name(name),
                     )
                 }
             }
         try {
-            val label = checkNotNull(capturedLabel)
+            val label = host.components.filterIsInstance<JLabel>().single()
             assertEquals("first", label.name)
             name = "second"
             awaitUntil("the replacement element has been written") { label.name == "second" }

@@ -297,6 +297,8 @@ class PublicParentLayoutModifierTest {
     }
 
     @Test
+    // The refusal happens before attachment, so the factory runs once and the built child is in no root.
+    @Suppress("SwingNodeFactoryReusesComponent")
     fun aCustomStackTokenHoistedUnderAnotherLayoutIsRefusedBeforeAttachmentOrStatePublication() =
         runComposeSwingTest {
             val stackProtocol = layoutParentDataProtocol("Stack parent data")

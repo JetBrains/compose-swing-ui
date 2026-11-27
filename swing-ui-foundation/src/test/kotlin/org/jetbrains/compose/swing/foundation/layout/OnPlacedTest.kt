@@ -12,6 +12,7 @@ import org.jetbrains.compose.swing.style.location
 import org.jetbrains.compose.swing.style.preferredSize
 import org.jetbrains.compose.swing.style.size
 import org.jetbrains.compose.swing.style.styleable
+import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import java.awt.EventQueue
 import java.awt.Rectangle
@@ -37,11 +38,10 @@ class OnPlacedTest {
     fun initialZeroBoundsAreReported() =
         runComposeSwingTest {
             val reported = mutableListOf<Rectangle>()
-            lateinit var panel: InitialZeroBoundsPanel
 
             setContent {
                 SwingNode(
-                    factory = { InitialZeroBoundsPanel().also { panel = it } },
+                    factory = { InitialZeroBoundsPanel() },
                     modifier = SwingModifier.onPlaced { reported += it }.styleable { preferredSize(0, 0) },
                 )
             }
@@ -50,7 +50,7 @@ class OnPlacedTest {
             assertEquals(Rectangle(), reported.first(), "the first settled zero bounds are reported")
             reported.clear()
 
-            panel.repeatInitialMove()
+            onNodeOfType<InitialZeroBoundsPanel>().fetch().repeatInitialMove()
             assertTrue(reported.isEmpty(), "repeating the settled bounds is deduplicated")
         }
 
