@@ -5,7 +5,6 @@
 package org.jetbrains.compose.swing.test.interaction
 
 import org.jetbrains.compose.swing.test.assertComponentTreesEquivalent
-import org.jetbrains.compose.swing.test.deliverQueuedEvents
 import org.jetbrains.compose.swing.test.layoutOffscreen
 import org.jetbrains.compose.swing.test.layoutUnplacedSubtrees
 import java.awt.Component
@@ -72,14 +71,14 @@ public suspend fun <T : Component> SwingNodeInteraction<T>.assertTreeMatches(
     // A window lays its content out on an event-dispatch turn of its own, so a tree just realized can
     // still be carrying the size it was built at. The reference is laid out at the matched tree's size,
     // which has to be the size that pass leaves it standing at.
-    test.deliverQueuedEvents()
+    test.awaitEventsDelivered()
     expected.layoutOffscreen(actual.size)
     // The window laid the matched tree out, and a window never lays out a menu's popup, so the popup
     // is given the size it takes when shown - which is what the reference was just laid out with.
     actual.layoutUnplacedSubtrees()
     // Neither layout above gave up the event dispatch thread, so both trees carry new bounds that
     // nothing on them has been told of. This is where both are told, and each is told once.
-    test.deliverQueuedEvents()
+    test.awaitEventsDelivered()
     assertComponentTreesEquivalent(expected, actual, allowSubclasses)
     return this
 }

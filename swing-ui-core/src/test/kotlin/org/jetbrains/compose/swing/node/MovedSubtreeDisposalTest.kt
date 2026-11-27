@@ -202,11 +202,9 @@ class MovedSubtreeDisposalTest {
 
     /** Content composed in the test's own composition, which [run] moves into [nested]. */
     private class Move(
-        private val moved: () -> Unit,
+        val run: () -> Unit,
         val nested: DisposableHandle,
-    ) {
-        fun run() = moved()
-    }
+    )
 
     /** Composes [content] in the test's own composition, to move into a nested one, composed [under] a node there. */
     private suspend fun ComposeSwingTest.movingIntoANestedComposition(

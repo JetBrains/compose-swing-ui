@@ -424,12 +424,6 @@ internal fun EnterExitTransitionConfig.overriddenBy(other: EnterExitTransitionCo
         hold = hold || other.hold,
     )
 
-/** The offset this slide declares for content whose full size is [fullSize]. */
-internal fun SlideConfig.offsetFor(fullSize: Dimension): Point = slideOffset(fullSize)
-
-/** The space this size change declares for content whose full size is [fullSize]. */
-internal fun ChangeSizeConfig.sizeFor(fullSize: Dimension): Dimension = size(fullSize)
-
 /** The only [EnterTransition] implementation. */
 @Immutable
 internal class EnterTransitionImpl(

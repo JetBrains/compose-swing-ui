@@ -127,6 +127,7 @@ class ComposeSwingRuleCatalogTest {
                     "ModifierShouldBeForwardedToEveryBranch",
                     "MultipleEmitters",
                     "MutableCollectionMutableState",
+                    "NoUselessWrapperFunctions",
                     "OpaqueUnitKey",
                     "PreviewPublic",
                     "RememberContentMissing",

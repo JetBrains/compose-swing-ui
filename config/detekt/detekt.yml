@@ -79,6 +79,8 @@ compose-swing-components:
 compose-swing-internal:
   MissingLicenseHeader:
     active: true
+  NoUselessWrapperFunctions:
+    active: true
   PreferImportsOverFqn:
     active: true
   PublicDataClass:
@@ -93,7 +95,7 @@ naming:
 style:
   ForbiddenImport:
     active: true
-    # A rule is written against the host-neutral API, so the same class runs under detekt and in the IDE.
+    # A rule in this package depends on no host, so any host can run it.
     includes: ['**/org/jetbrains/compose/swing/rules/**']
     forbiddenImports:
       - value: 'dev.detekt.*'

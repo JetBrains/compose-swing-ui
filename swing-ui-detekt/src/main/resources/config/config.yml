@@ -316,6 +316,9 @@ compose-swing-internal:
     active: false
     severity: info
     licenseTemplates: ['.*\bCopyright\b.*']
+  NoUselessWrapperFunctions:
+    active: false
+    severity: warning
   PreferImportsOverFqn:
     active: false
     severity: info

@@ -282,7 +282,7 @@ class OnDemandCompositionPlacementTest {
                         runCatching {
                             pass.drive(
                                 this,
-                                build = {
+                                {
                                     OnDemandComposition(parentContext, host, addingTo(host)) {
                                         if (naming) {
                                             Label("named", SwingModifier.slot(tabsOnly, "Tab { }", NoRegion))
@@ -291,7 +291,7 @@ class OnDemandCompositionPlacementTest {
                                         }
                                     }.also { composition = it }
                                 },
-                                write = { naming = true },
+                                { naming = true },
                             )
                         }.exceptionOrNull()
 
@@ -531,10 +531,10 @@ private suspend fun ComposeSwingTest.failureOf(
         runCatching {
             pass.drive(
                 this,
-                build = {
+                {
                     create(parentContext) { content(failing) }.also { composition = it }
                 },
-                write = { failing = true },
+                { failing = true },
             )
         }.exceptionOrNull()
 

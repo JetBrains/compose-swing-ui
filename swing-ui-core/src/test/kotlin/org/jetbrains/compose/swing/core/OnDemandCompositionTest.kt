@@ -158,7 +158,7 @@ class OnDemandCompositionTest {
                                 assertFailsWith<IllegalStateException> {
                                     pass.drive(
                                         this,
-                                        build = {
+                                        {
                                             constructor
                                                 .create(parentContext, host) {
                                                     Label("first")
@@ -170,7 +170,7 @@ class OnDemandCompositionTest {
                                                     }
                                                 }.also { composition = it }
                                         },
-                                        write = { overflowing = true },
+                                        { overflowing = true },
                                     )
                                 }
 
@@ -276,7 +276,7 @@ class OnDemandCompositionTest {
 /** When the content of a composition first breaks the rule under test. */
 internal enum class Pass(
     val onConstruction: Boolean,
-    private val run: suspend ComposeSwingTest.(build: () -> OnDemandComposition, write: () -> Unit) -> Unit,
+    val drive: suspend ComposeSwingTest.(build: () -> OnDemandComposition, write: () -> Unit) -> Unit,
 ) {
     OnConstruction(true, { build, _ -> build() }),
     InARecompose(false, { build, write -> build().recompose(write) }),
@@ -285,14 +285,6 @@ internal enum class Pass(
         write()
         awaitIdle()
     }),
-    ;
-
-    /** Builds the composition in this pass, then runs [write] so that the pass this names applies it. */
-    suspend fun drive(
-        test: ComposeSwingTest,
-        build: () -> OnDemandComposition,
-        write: () -> Unit,
-    ) = test.run(build, write)
 }
 
 /** The constructors of [OnDemandComposition]; the component of an unplaced one is put in the host by the caller. */

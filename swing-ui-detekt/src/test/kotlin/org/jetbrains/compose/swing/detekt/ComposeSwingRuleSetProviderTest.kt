@@ -137,6 +137,7 @@ class ComposeSwingRuleSetProviderTest {
                 ),
             "compose-swing-internal" to
                 setOf(
+                    "NoUselessWrapperFunctions",
                     "PreferImportsOverFqn",
                     "MissingLicenseHeader",
                     "PublicDataClass",

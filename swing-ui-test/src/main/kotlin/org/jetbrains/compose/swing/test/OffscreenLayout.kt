@@ -64,17 +64,3 @@ private fun layoutSubtree(component: Component) {
         layoutSubtree(child)
     }
 }
-
-/**
- * Suspends until everything already queued on the event dispatch thread has been dispatched.
- *
- * Sizing a component tells its listeners through an event the toolkit posts, so a tree just laid out
- * carries its new bounds while nothing on it has been told of them yet. A component that places a child
- * of its own from that announcement rather than from a layout manager - the Aqua internal frame's
- * resize box, placed against its layered pane - is otherwise left where its previous size put it.
- *
- * [ComposeSwingTest.awaitEventsDelivered] is what delivers those announcements: it counts a queued
- * bounds notification as work still pending and dispatches the queue until none is left, so the
- * listeners run and the runnables they schedule are drained with them.
- */
-internal suspend fun ComposeSwingTest.deliverQueuedEvents(): Unit = awaitEventsDelivered()

@@ -48,12 +48,12 @@ class RepaintedRegionsTest {
     fun aChangeShowsEveryPixelItMoves(): List<DynamicTest> = listOf(
         case("a removed child") {
             val (panel, applier) = panelOfBlocks()
-            served(panel) { applier.pass(applier.root) { remove(1, 1) } }
+            servedRepaintsOf(panel) { applier.pass(applier.root) { remove(1, 1) } }
         },
         case("a child inserted with bounds of its own") {
             val (panel, applier) = panelOfBlocks(blocks = 2)
             val arriving = block(Color.GREEN, x = 80)
-            served(panel) { applier.pass(applier.root) { insert(2, CreatedNodeHolder(arriving)) } }
+            servedRepaintsOf(panel) { applier.pass(applier.root) { insert(2, CreatedNodeHolder(arriving)) } }
         },
         case("a child moved over a sibling it overlaps", minimal = false) {
             val (panel, applier) = panelOfBlocks(blocks = 0)
@@ -61,28 +61,28 @@ class RepaintedRegionsTest {
                 insert(0, CreatedNodeHolder(block(Color.BLUE, x = 0, width = 60)))
                 insert(1, CreatedNodeHolder(block(Color.RED, x = 20, width = 60)))
             }
-            served(panel) { applier.pass(applier.root) { move(0, 2, 1) } }
+            servedRepaintsOf(panel) { applier.pass(applier.root) { move(0, 2, 1) } }
         },
         case("a cleared composition") {
             val (panel, applier) = panelOfBlocks()
-            served(panel) { applier.clearInPass() }
+            servedRepaintsOf(panel) { applier.clearInPass() }
         },
         case("a parked child") {
             val (panel, applier) = panelOfBlocks(blocks = 1)
             val parking = CreatedNodeHolder(block(Color.RED, x = 40))
             applier.pass(applier.root) { insert(1, parking) }
-            served(panel) { parking.onDeactivate() }
+            servedRepaintsOf(panel) { parking.onDeactivate() }
         },
         case("a menu removed from a bar", minimal = false) {
             val (bar, applier) = barOfMenus()
             // The last menu, so no sibling is moved along: a bar lays its menus out in a row, and a
             // component the layout moves repaints the places it left and took only once its tree is
             // realized, which an unrealized composition never is.
-            served(bar) { applier.pass(applier.root) { remove(2, 1) } }
+            servedRepaintsOf(bar) { applier.pass(applier.root) { remove(2, 1) } }
         },
         case("a cleared menu bar", minimal = false) {
             val (bar, applier) = barOfMenus()
-            served(bar) { applier.clearInPass() }
+            servedRepaintsOf(bar) { applier.clearInPass() }
         },
         case("a child removed from a layered pane", minimal = false) {
             val pane =
@@ -96,7 +96,7 @@ class RepaintedRegionsTest {
                 insert(0, CreatedNodeHolder(block(Color.BLUE, x = 0)))
                 insert(1, CreatedNodeHolder(block(Color.RED, x = 40)))
             }
-            served(pane) { applier.pass(applier.root) { remove(1, 1) } }
+            servedRepaintsOf(pane) { applier.pass(applier.root) { remove(1, 1) } }
         },
     )
 
@@ -104,16 +104,16 @@ class RepaintedRegionsTest {
     fun aChangeToAChildInARegionShowsEveryPixelItMoves(): List<DynamicTest> = listOf(
         case("a child released from its region") {
             val (panel, applier, host) = panelOfRegions()
-            served(panel) { applier.pass(host) { remove(1, 1) } }
+            servedRepaintsOf(panel) { applier.pass(host) { remove(1, 1) } }
         },
         case("a child installed into a region with bounds of its own") {
             val (panel, applier, host) = panelOfRegions(blocks = 2)
-            served(panel) { applier.pass(host) { insert(2, regionBlock(Color.GREEN, REGIONS[2])) } }
+            servedRepaintsOf(panel) { applier.pass(host) { insert(2, regionBlock(Color.GREEN, REGIONS[2])) } }
         },
         case("a child relocated into a region") {
             val (panel, applier, host) = panelOfRegions(blocks = 2)
             val arriving = regionBlock(Color.GREEN, REGIONS[2])
-            served(panel) {
+            servedRepaintsOf(panel) {
                 applier.pass(host) {
                     insertBottomUp(2, arriving)
                     insertTopDown(2, arriving)
@@ -124,7 +124,7 @@ class RepaintedRegionsTest {
             val (panel, applier, host) = panelOfRegions(blocks = 1)
             val moving = regionBlock(Color.RED, REGIONS[1])
             applier.pass(host) { insert(1, moving) }
-            served(panel) {
+            servedRepaintsOf(panel) {
                 applier.pass(host) {
                     down(moving)
                     moving.applyModifierDiff(SwingModifier.regionModifier(REGIONS[2]))
@@ -134,15 +134,15 @@ class RepaintedRegionsTest {
         },
         case("a parked child that filled a region") {
             val (panel, _, host) = panelOfRegions()
-            served(panel) { host.children[1].onDeactivate() }
+            servedRepaintsOf(panel) { host.children[1].onDeactivate() }
         },
         case("a child released from an ordered region") {
             val (panel, applier, host) = panelOfOrderedRegion()
-            served(panel) { applier.pass(host) { remove(1, 1) } }
+            servedRepaintsOf(panel) { applier.pass(host) { remove(1, 1) } }
         },
         case("a child moved within an ordered region over a sibling it overlaps", minimal = false) {
             val (panel, applier, host) = panelOfOrderedRegion(width = 60)
-            served(panel) { applier.pass(host) { move(0, 2, 1) } }
+            servedRepaintsOf(panel) { applier.pass(host) { move(0, 2, 1) } }
         },
     )
 
@@ -170,11 +170,6 @@ class RepaintedRegionsTest {
         }
         failure?.let { throw it }
     }
-
-    private fun served(
-        host: Container,
-        change: () -> Unit,
-    ): ServedRepaints = servedRepaintsOf(host, change)
 
     private fun applierOver(root: Container): SwingApplier = SwingApplier(CreatedNodeHolder(root).attachedTo(owner()))
 

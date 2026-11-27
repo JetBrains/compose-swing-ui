@@ -3,10 +3,13 @@ package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.api.Config
 import dev.detekt.api.Finding
+import dev.detekt.api.RequiresAnalysisApi
 import dev.detekt.api.Rule
 import dev.detekt.api.RuleName
 import dev.detekt.test.TestConfig
 import dev.detekt.test.lint
+import dev.detekt.test.lintWithContext
+import dev.detekt.test.utils.createEnvironment
 import org.jetbrains.compose.swing.detekt.fixture.RestrictedLibrary
 import java.nio.file.Path
 import kotlin.test.assertIs
@@ -15,12 +18,21 @@ import kotlin.test.assertIs
 internal fun lintInternalRule(
     ruleId: String,
     source: String,
-): List<Finding> =
-    ComposeSwingInternalRuleSetProvider()
-        .instance()
-        .rules
-        .getValue(RuleName(ruleId))(Config.empty)
-        .lint(source)
+    vararg dependencyContents: String,
+): List<Finding> {
+    val rule =
+        ComposeSwingInternalRuleSetProvider()
+            .instance()
+            .rules
+            .getValue(RuleName(ruleId))(Config.empty)
+    return if (rule is RequiresAnalysisApi) {
+        rule.lintWithContext(internalRuleEnvironment, source, dependencyContents = arrayOf(*dependencyContents))
+    } else {
+        rule.lint(source)
+    }
+}
+
+private val internalRuleEnvironment by lazy { createEnvironment() }
 
 internal fun composeSwingRule(ruleId: String): Rule = detektRuleFactory(ruleId)(Config.empty)
 
