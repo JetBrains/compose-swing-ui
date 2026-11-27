@@ -26,6 +26,7 @@ package org.jetbrains.compose.swing.foundation.graphics.drawscope
 import androidx.annotation.FloatRange
 import org.jetbrains.compose.swing.foundation.graphics.ImageLayer
 import org.jetbrains.compose.swing.foundation.graphics.withAlpha
+import java.awt.Component
 import java.awt.Dimension
 import java.awt.Graphics2D
 import java.awt.Image
@@ -40,7 +41,7 @@ import java.awt.geom.Line2D
 import java.awt.geom.Point2D
 import java.awt.geom.Rectangle2D
 import java.awt.geom.RoundRectangle2D
-import java.awt.image.ImageObserver
+import javax.swing.Icon
 
 /**
  * The receiver scope for drawing operations inside [org.jetbrains.compose.swing.foundation.Canvas],
@@ -255,6 +256,18 @@ public sealed interface DrawScope {
     )
 
     /**
+     * Draws an [icon] with its top-left corner at the whole-pixel position ([x], [y]). An animated icon advances,
+     * and an icon still loading draws as soon as it has loaded.
+     *
+     * A color, transform or clip the icon changes does not carry over to later drawing.
+     */
+    public fun drawIcon(
+        icon: Icon,
+        x: Int = 0,
+        y: Int = 0,
+    )
+
+    /**
      * Draws a pre-measured Java2D [textLayout] with its top-left corner positioned at ([x], [y]).
      *
      * @param textLayout the pre-computed text layout to render.
@@ -312,6 +325,7 @@ public fun DrawScope.record(
 }
 
 /** The [DrawScope] driving a [Graphics2D] surface. */
+@Suppress("TooManyFunctions") // The functions are the DrawScope members this class implements, plus private helpers.
 internal open class CanvasDrawScope : DrawScope {
     private var widthInternal: Int = 0
     private var heightInternal: Int = 0
@@ -326,8 +340,8 @@ internal open class CanvasDrawScope : DrawScope {
     /** The graphics this scope draws into; `null` while it is not drawing. */
     var drawingGraphics: Graphics2D? = null
 
-    /** What [drawImage] hands an image still loading: the component drawn, which repaints once it has loaded. */
-    var imageObserver: ImageObserver? = null
+    /** What [drawImage] and [drawIcon] hand what they draw: the component drawn, which repaints as it changes. */
+    var imageObserver: Component? = null
 
     override val graphics: Graphics2D
         get() = checkNotNull(drawingGraphics) { "This DrawScope is used outside the draw it was handed to." }
@@ -452,6 +466,19 @@ internal open class CanvasDrawScope : DrawScope {
             val transform = AffineTransform.getTranslateInstance(x.toDouble(), y.toDouble())
             transform.scale(width.toDouble() / imageWidth, height.toDouble() / imageHeight)
             graphics.drawImage(image, transform, imageObserver)
+        }
+    }
+
+    override fun drawIcon(
+        icon: Icon,
+        x: Int,
+        y: Int,
+    ) {
+        val iconGraphics = graphics.create()
+        try {
+            icon.paintIcon(imageObserver, iconGraphics, x, y)
+        } finally {
+            iconGraphics.dispose()
         }
     }
 

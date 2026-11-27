@@ -248,6 +248,8 @@ public abstract interface class org/jetbrains/compose/swing/foundation/graphics/
 	public static synthetic fun drawArc$default (Lorg/jetbrains/compose/swing/foundation/graphics/drawscope/DrawScope;Ljava/awt/Paint;FFZFFFFLorg/jetbrains/compose/swing/foundation/graphics/drawscope/DrawStyle;FILjava/lang/Object;)V
 	public abstract fun drawCircle (Ljava/awt/Paint;FFFLorg/jetbrains/compose/swing/foundation/graphics/drawscope/DrawStyle;F)V
 	public static synthetic fun drawCircle$default (Lorg/jetbrains/compose/swing/foundation/graphics/drawscope/DrawScope;Ljava/awt/Paint;FFFLorg/jetbrains/compose/swing/foundation/graphics/drawscope/DrawStyle;FILjava/lang/Object;)V
+	public abstract fun drawIcon (Ljavax/swing/Icon;II)V
+	public static synthetic fun drawIcon$default (Lorg/jetbrains/compose/swing/foundation/graphics/drawscope/DrawScope;Ljavax/swing/Icon;IIILjava/lang/Object;)V
 	public abstract fun drawImage (Ljava/awt/Image;FFF)V
 	public abstract fun drawImage (Ljava/awt/Image;FFFFF)V
 	public static synthetic fun drawImage$default (Lorg/jetbrains/compose/swing/foundation/graphics/drawscope/DrawScope;Ljava/awt/Image;FFFFFILjava/lang/Object;)V
