@@ -271,6 +271,10 @@ androidx-annotations:
     severity: warning
 
 compose-swing-internal:
+  MissingLicenseHeader:
+    active: false
+    severity: info
+    licenseTemplates: ['.*\bCopyright\b.*']
   PreferImportsOverFqn:
     active: false
     severity: info

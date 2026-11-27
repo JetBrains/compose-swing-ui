@@ -49,6 +49,7 @@ import org.jetbrains.compose.swing.rules.core.preview.PreviewNaming
 import org.jetbrains.compose.swing.rules.core.preview.PreviewNeedsComposableAnnotation
 import org.jetbrains.compose.swing.rules.core.preview.PreviewPublic
 import org.jetbrains.compose.swing.rules.core.preview.PreviewSignature
+import org.jetbrains.compose.swing.rules.internal.MissingLicenseHeader
 import org.jetbrains.compose.swing.rules.internal.PreferImportsOverFqn
 import org.jetbrains.compose.swing.rules.internal.PublicDataClass
 import org.jetbrains.compose.swing.rules.runtime.AutoboxingStateValueProperty
@@ -266,6 +267,7 @@ public object ComposeSwingRuleSets {
                 ),
             "compose-swing-internal" to
                 listOf(
+                    MissingLicenseHeader,
                     PreferImportsOverFqn,
                     PublicDataClass,
                 ),

@@ -142,6 +142,7 @@ class ComposeSwingRuleCatalogTest {
                     "ConditionHoist",
                     "ContentSlotReused",
                     "LambdaParameterEventTrailing",
+                    "MissingLicenseHeader",
                     "MissingNonRestartableComposable",
                     "MissingReadOnlyComposable",
                     "ModifierNodeInspectableProperties",

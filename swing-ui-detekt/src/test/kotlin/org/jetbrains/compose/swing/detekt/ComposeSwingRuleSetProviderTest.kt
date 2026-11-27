@@ -125,6 +125,7 @@ class ComposeSwingRuleSetProviderTest {
             "compose-swing-internal" to
                 setOf(
                     "PreferImportsOverFqn",
+                    "MissingLicenseHeader",
                     "PublicDataClass",
                 ),
         )
