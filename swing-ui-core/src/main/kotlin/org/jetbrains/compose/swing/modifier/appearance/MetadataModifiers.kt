@@ -86,11 +86,8 @@ public fun SwingModifier.clientProperty(
         ClientPropertyElement(key, value)
 
 /**
- * A client-property entry, whose last-wins slot is keyed by the property key rather than by its class,
- * so distinct keys are independent slots even though they share this runtime class. A fixed-property
- * element keyed by its own class never equals such a key, so no collision with one is possible.
- *
- * The accessors are built around [propertyKey], so the slot's node is given its own pair as it is built.
+ * A client-property entry. The slot and the original value both use a client-property key,
+ * so a bean property and a client property with the same name can coexist.
  */
 private class ClientPropertyElement(
     private val propertyKey: Any,
@@ -100,7 +97,7 @@ private class ClientPropertyElement(
 
     override val name: String get() = "clientProperty"
 
-    override val key: Any get() = propertyKey
+    override val key: Any = ClientPropertyKey(propertyKey)
 
     override val restores: RestorePolicy get() = RestorePolicy.DeclaredPropertyOnly
 
@@ -109,7 +106,7 @@ private class ClientPropertyElement(
 
     override fun create(): PropertyNode<JComponent, Any?> =
         PropertyNode(
-            propertyKey,
+            key,
             read = { it.getClientProperty(propertyKey) },
             write = { component, value -> component.putClientProperty(propertyKey, value) },
         )
@@ -124,6 +121,14 @@ private class ClientPropertyElement(
 
     override fun hashCode(): Int = 31 * propertyKey.hashCode() + (declared?.hashCode() ?: 0)
 }
+
+/**
+ * Keeps a client property and a bean property with the same name in separate modifier slots and original-value
+ * captures. Swing reads and writes the entry under the caller's key.
+ */
+private data class ClientPropertyKey(
+    val key: Any,
+)
 
 private val NameProperty =
     ComponentPropertyDescriptor<Component, String?>(

@@ -180,6 +180,19 @@ class AppearanceMetadataModifierTest {
     }
 
     @Test
+    fun clientPropertyAndBeanPropertyWithTheSameNameAreIndependent() = runComposeSwingTest {
+        setContent {
+            Label(
+                "X",
+                modifier = SwingModifier.clientProperty("name", "first").name("bean").clientProperty("name", "last"),
+            )
+        }
+        val label = onNodeOfType<JLabel>()
+        label.assertProperty("bean") { name }
+        label.assertProperty("last") { getClientProperty("name") }
+    }
+
+    @Test
     fun borderTakesADeclaredBorderThatComparesEqualToTheOneInPlace() = runComposeSwingTest {
         var declared by mutableStateOf(ValueBorder(2), referentialEqualityPolicy())
         setContent { Label("label", style = { border(declared) }) }
