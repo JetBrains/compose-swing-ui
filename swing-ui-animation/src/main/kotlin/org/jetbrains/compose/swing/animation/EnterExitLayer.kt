@@ -26,6 +26,8 @@ internal class EnterExitLayerElement(
 
     override val additive: Boolean get() = true
 
+    override val heldProperties: Set<String> get() = emptySet()
+
     override val name: String get() = "enterExitLayer"
 
     override fun create(): EnterExitLayerNode = EnterExitLayerNode(layout)

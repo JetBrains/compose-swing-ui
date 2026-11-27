@@ -47,6 +47,8 @@ private class DrawBehindElement(
 
     override val additive: Boolean get() = true
 
+    override val heldProperties: Set<String> get() = emptySet()
+
     override val targetType: Class<Component> get() = Component::class.java
 
     override fun create(): DrawBehindNode = DrawBehindNode(onDraw)
@@ -90,6 +92,8 @@ private class DrawWithContentElement(
     override val name: String get() = "drawWithContent"
 
     override val additive: Boolean get() = true
+
+    override val heldProperties: Set<String> get() = emptySet()
 
     override val targetType: Class<Component> get() = Component::class.java
 

@@ -383,9 +383,9 @@ class ModifierNodeTest {
 
         assertEquals(
             listOf(
+                "onDetach third: 3 of 3",
                 "onDetach second: 3 of 3",
                 "onDetach first: 3 of 3",
-                "onDetach third: 3 of 3",
                 "onAttach first: 3 of 3",
                 "onAttach second: 3 of 3",
                 "onAttach third: 3 of 3",
@@ -396,7 +396,7 @@ class ModifierNodeTest {
     }
 
     @Test
-    fun nodesEnteringAStandingChainAreEachMarkedAndRunOnTheirOwn() = runComposeSwingTest {
+    fun nodesEnteringAStandingChainAreAllAttachedWhenOnAttachRuns() = runComposeSwingTest {
         val chain = mutableListOf<ChainNode>()
         val sightings = mutableListOf<String>()
         var grown by mutableStateOf(false)
@@ -417,9 +417,9 @@ class ModifierNodeTest {
         awaitIdle()
 
         assertEquals(
-            listOf("onAttach first: 1 of 1", "onAttach second: 2 of 2"),
+            listOf("onAttach first: 2 of 2", "onAttach second: 2 of 2"),
             sightings,
-            "a node entering a standing chain must run onAttach before the next one is created and marked",
+            "both incoming nodes are attached throughout the callbacks",
         )
     }
 

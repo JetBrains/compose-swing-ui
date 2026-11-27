@@ -75,9 +75,8 @@ internal class MeasurePolicyLayout(
     /** A placement replay request still awaiting a pass that actually places the panel's children. */
     internal var placementPending: Boolean = false
 
-    /** What [placeBlock] places, and the placement block last placed, or null before its first run. */
+    /** What [placeBlock] places, or null if there is no placed result that can be replayed. */
     var lastPlaced: MeasureResult? = null
-        private set
 
     // Stored once, so observing a placement allocates nothing per pass.
     private val placeBlock: () -> Unit = {
@@ -208,7 +207,7 @@ internal class MeasurePolicyLayout(
             // A valid container replays a result made for its current size.
             // An invalid container, or one resized since its last placement, is measured again before placement.
             val replayed =
-                if (measurables.isPlacingAgain && parent.isValid) {
+                if (measurables.replaysPlacement(parent)) {
                     measurables.measured.madeFor(width, height) ?: lastPlaced.madeFor(width, height)
                 } else {
                     null
@@ -896,8 +895,14 @@ internal class ChildMeasurable(
      * animation node, then returns a result without
      * running its `measure`, which would retarget its animation once per query in a single validate cycle.
      */
-    var outerMeasurable: Measurable? = null
-        private set
+    val outerMeasurable: Measurable?
+        get() {
+            withdrawDetachedNodes()
+            return chain
+        }
+
+    /** [outerMeasurable] as the last declaration built it, which may still hold a node that has left since. */
+    internal var chain: Measurable? = null
 
     /** The z-index this child was last placed with, summed over its container and its layout modifiers. */
     var zIndex: Float = 0f
@@ -1060,16 +1065,7 @@ internal class ChildMeasurable(
         chainChanged = chainChanged || kept != elements.size
         if (chainChanged) {
             forEachLayoutNode { if (it.child === this && it !in elements) it.child = null }
-            outerMeasurable =
-                if (elements.isEmpty()) {
-                    null
-                } else {
-                    var outer: Measurable = UnmodifiedChildMeasurable(this)
-                    for (index in elements.lastIndex downTo 0) {
-                        outer = LayoutModifierMeasurable(elements[index] as LayoutModifierNode, outer, this)
-                    }
-                    outer
-                }
+            chain = chainOf(elements, this)
         }
         val changed = this.parentData != parentData || chainChanged
         this.parentData = parentData
@@ -1252,6 +1248,11 @@ internal class LayoutModifierMeasurable(
     val measurable: Measurable,
     internal val placement: ChildMeasurable,
 ) : PreferencesMeasurable {
+    private val attachedWhenDeclared = modifier.isAttached
+
+    /** Whether [modifier] was attached when this child declared it, and is not now. */
+    val hasLeft: Boolean get() = attachedWhenDeclared && !modifier.isAttached
+
     override val parentData: Any? get() = measurable.parentData
 
     override fun measure(constraints: Constraints): Placeable =

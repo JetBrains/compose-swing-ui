@@ -39,10 +39,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/**
- * A parent-layout element a style sets is declared to the component's parent as if it stood last in the
- * component's modifier.
- */
+/** Style layout declarations follow direct layout declarations. */
 class StyleParentLayoutTest {
     @Test
     fun nestedLayoutStyleReachesParent() = runComposeSwingTest {

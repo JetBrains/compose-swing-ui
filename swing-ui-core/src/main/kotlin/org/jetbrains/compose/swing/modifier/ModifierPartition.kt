@@ -15,62 +15,26 @@ import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.OrderedStyleElement
 import org.jetbrains.compose.swing.style.StyleElement
 import org.jetbrains.compose.swing.style.collectsNothingUnder
-import org.jetbrains.compose.swing.style.requireKindTarget
 import org.jetbrains.compose.swing.util.fastForEach
+import org.jetbrains.compose.swing.util.fastForEachIndexed
 
-/**
- * One modifier taken apart as the walk over it reaches each entry: the elements the diff has nodes for,
- * split into the keyed ones and the additive ones, and the declarations the node holder reads instead.
- *
- * Built by the walk and dropped after it, so nothing of one pass outlives the pass that made it.
- *
- * @param keyedCapacity how many keyed elements the modifier is expected to declare, which [keyed] is sized for.
- * @param positionalCapacity how many elements the modifier is expected to hold records for, which [positional] is
- *   sized for.
- * @param holder the node the modifier is applied to; a style declaration that can collect nothing under its
- *   ancestors is counted without a slot. `null` takes every style declaration.
- */
+/** Routes a modifier's component and layout elements in declaration order and resolves its parent declarations. */
 internal class ModifierPartition(
-    keyedCapacity: Int = 0,
-    positionalCapacity: Int = 0,
+    capacity: Int = 0,
     private val holder: SwingNodeHolder<*>? = null,
 ) {
-    /** The keyed (last-wins) elements of the modifier being applied, by [SwingModifier.NodeElement.key]. */
-    val keyed: List<SwingModifier.NodeElement<*, *>> get() = keyedElements
+    private val elementsInOrder = ArrayList<SwingModifier.Element>(capacity)
 
-    /** Keyed declarations mutated only while this partition takes elements. */
-    private val keyedElements = ArrayList<SwingModifier.NodeElement<*, *>>(keyedCapacity)
+    /** The retained component and layout elements, excluding parent data. */
+    val elements: List<SwingModifier.Element>
+        get() = elementsInOrder.filterNot { it is ParentDataModifier }
 
-    /**
-     * The elements whose nodes hold a place in the modifier, in declaration order: every additive (subscription)
-     * [SwingModifier.NodeElement], and every [ParentLayoutNodeElement] among [parentLayoutElements]; see
-     * [isPositionalElement].
-     */
-    val positional: List<SwingModifier.Element> get() = positionalElements
-
-    /** Positional declarations mutated only while this partition takes elements. */
-    private val positionalElements = ArrayList<SwingModifier.Element>(positionalCapacity)
-
-    /** The family of each of [positional], at the same index, stated where the element entered this partition. */
-    val positionalFamilies: List<ModifierNodeType<*>> get() = positionalFamilyList
-
-    /** Families mutated only while this partition takes elements. */
-    private val positionalFamilyList = ArrayList<ModifierNodeType<*>>(positionalCapacity)
-
-    /**
-     * How many of [positional] are declared in [family].
-     *
-     * @param family the family counted.
-     */
-    fun positionalCount(family: ModifierNodeType<*>): Int {
-        var count = 0
-        positionalFamilyList.fastForEach { if (it === family) count++ }
-        return count
-    }
+    /** The entries the reconciliation encounters, including layout values that carry no record. */
+    internal val reconciliationElements: List<SwingModifier.Element> get() = elementsInOrder
 
     private val pendingParentDeclarations = ArrayList<ParentElement>()
 
-    private var resolvedParentDeclarations: ResolvedParentDeclarations? = null
+    private var resolvedParentDeclarations: ResolvedParentDeclarations? = NoParentDeclarations
 
     /** The parent-layout declarations retained after their [key][ParentElement.key] resolution. */
     val parentDeclarations: List<ParentElement>
@@ -143,65 +107,68 @@ internal class ModifierPartition(
     }
 
     private fun takeElement(given: SwingModifier.NodeElement<*, *>) {
-        if (given is StyleElement<*, *> && holder != null && given.collectsNothingUnder(holder)) {
-            requireKindTarget(given.kind, holder.component)
-            skipStyle()
-            return
+        if (given is StyleElement<*, *>) {
+            if (holder != null && given.collectsNothingUnder(holder) &&
+                given.kind.requiredType.isInstance(holder.component)
+            ) {
+                skipStyle()
+                return
+            }
+            takeStyleAt(given, styleCount++)
+        } else {
+            takeComponentElement(given)
         }
-        if (given is StyleElement<*, *>) takeStyleAt(given, styleCount++) else takeKeyedOrPositional(given)
     }
 
     private fun <S : ComponentStyleScope, T> takeStyleAt(
         given: StyleElement<S, T>,
         ordinal: Int,
-    ) = takeKeyedOrPositional(
+    ) = takeComponentElement(
         if (ordinal == 0) given else OrderedStyleElement(given.kind, given.style, given.state, ordinal),
     )
 
-    private fun takeKeyedOrPositional(element: SwingModifier.NodeElement<*, *>) {
-        if (element.isPositionalElement) {
-            positionalElements.add(element)
-            positionalFamilyList.add(ComponentNodeType)
-            return
+    private fun takeComponentElement(element: SwingModifier.NodeElement<*, *>) {
+        if (!element.additive) {
+            val key = element.key
+            var replaced: SwingModifier.NodeElement<*, *>? = null
+            val previous =
+                run {
+                    elementsInOrder.fastForEachIndexed { index, candidate ->
+                        if (candidate is SwingModifier.NodeElement<*, *> &&
+                            !candidate.additive && candidate.key == key
+                        ) {
+                            replaced = candidate
+                            return@run index
+                        }
+                    }
+                    -1
+                }
+            element.checkPreviousDeclaration(replaced)
+            element.requireRedeclarationAllowed(replaced)
+            if (previous >= 0) elementsInOrder.removeAt(previous)
         }
-        // Last wins the place as well as the value: the modifier settles two writes of one property by its
-        // own order, so a key declared again later stands where it was declared last.
-        val key = element.key
-        val previous = keyedElements.indexOfFirst { it.key == key }
-        val replaced = if (previous >= 0) keyedElements[previous] else null
-        element.checkPreviousDeclaration(replaced)
-        element.requireRedeclarationAllowed(replaced)
-        if (previous >= 0) {
-            keyedElements.removeAt(previous)
-        }
-        keyedElements.add(element)
+        elementsInOrder.add(element)
     }
 
-    /**
-     * Records every parent declaration so keyed and additive declarations share one order. A node-backed layout
-     * declaration also takes its place in [positional], which it gives up to a later declaration of its key, as
-     * [retainedParentDeclarations] does. A layout declaration is
-     * [refused where inheritable and additive][requireInheritableIsNotAdditive].
-     */
     private fun takeParentElement(element: ParentElement) {
         if (element is ParentLayoutElement) element.requireInheritableIsNotAdditive()
         resolvedParentDeclarations = null
         pendingParentDeclarations.add(element)
         if (!element.additive) {
-            // A non-additive layout node declaration of one key is never held twice, so at most one is stale.
+            val key = element.key
             val stale =
-                positionalElements.indexOfLast { previous ->
-                    previous is ParentLayoutNodeElement<*> && !previous.additive && previous.key == element.key
+                run {
+                    elementsInOrder.fastForEachIndexed { index, previous ->
+                        if (previous !is ParentElement) return@fastForEachIndexed
+                        if (previous.isParentPlacementElement && !previous.additive && previous.key == key) {
+                            return@run index
+                        }
+                    }
+                    -1
                 }
-            if (stale >= 0) {
-                positionalElements.removeAt(stale)
-                positionalFamilyList.removeAt(stale)
-            }
+            if (stale >= 0) elementsInOrder.removeAt(stale)
         }
-        if (element.isPositionalElement) {
-            positionalElements.add(element)
-            positionalFamilyList.add(ParentLayoutNodeType)
-        }
+        if (element.isParentPlacementElement) elementsInOrder.add(element)
     }
 
     /** Folds the retained parent data only after key resolution, so replaced declarations cannot contribute. */
@@ -211,6 +178,13 @@ internal class ModifierPartition(
         resolvedParentDeclarations = resolved
         return resolved
     }
+
+    internal fun inDeclarationOrder(resolved: ResolvedParentDeclarations): List<ParentElement> =
+        if (resolved.slot == null) {
+            resolved.declarations
+        } else {
+            resolved.declarations.filter { it.isParentPlacementElement }
+        }
 
     /**
      * Declaring again adds keys, so a builder tying its own writes to a key keeps its caller's. One
@@ -293,12 +267,20 @@ private fun parentProtocol(declarations: List<ParentElement>): ParentProtocol<*>
 }
 
 /** Keeps each non-additive key's final declaration without moving it across additive declarations. */
-internal fun retainedParentDeclarations(declarations: List<ParentElement>): List<ParentElement> {
+internal fun retainedParentDeclarations(declarations: List<ParentElement>): List<ParentElement> =
+    retainedParentDeclarations(declarations) { it }
+
+/** Resolves the keys of [declarations] while retaining their associated values. */
+internal inline fun <T> retainedParentDeclarations(
+    declarations: List<T>,
+    declarationOf: (T) -> ParentElement,
+): List<T> {
     if (declarations.isEmpty()) return emptyList()
-    val retained = ArrayList<ParentElement>(declarations.size)
+    val retained = ArrayList<T>(declarations.size)
     val seenKeys = HashSet<Any>()
-    declarations.asReversed().fastForEach { element ->
-        if (element.additive || seenKeys.add(element.key)) retained.add(element)
+    declarations.asReversed().fastForEach { value ->
+        val element = declarationOf(value)
+        if (element.additive || seenKeys.add(element.key)) retained.add(value)
     }
     retained.reverse()
     return retained
@@ -342,6 +324,16 @@ internal val SwingModifier.Element.isPositionalElement: Boolean
         } else {
             this is ParentLayoutNodeElement<*> && this !is ParentDataModifier
         }
+
+/** Whether the modifier keeps this element in the ordered parent-placement pass. */
+internal val SwingModifier.Element.isParentPlacementElement: Boolean
+    get() = this is ParentLayoutElement || this is ParentRequirementElement
+
+/** Whether the layout walk consumes this entry without applying a modifier node. */
+internal val SwingModifier.Element.isLayoutOnlyElement: Boolean
+    get() =
+        this is ParentDataModifier || this is ParentRequirementElement ||
+            (this is ParentLayoutElement && this !is ParentLayoutNodeElement<*>)
 
 /** Rejects an element that declares both component writes and parent layout data. */
 internal fun SwingModifier.Element.requireSingleElementRole() {

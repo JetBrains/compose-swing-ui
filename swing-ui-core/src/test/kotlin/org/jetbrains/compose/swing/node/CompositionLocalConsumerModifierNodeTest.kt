@@ -44,10 +44,9 @@ private val LocalDynamic = compositionLocalOf { "default" }
 
 private val LocalStatic = staticCompositionLocalOf { "default" }
 
-/** Restores the name it found unless [restores] is false, for a node writing over a property element that does. */
+/** Restores the name it found. */
 private class NameFromLocalNode(
     val local: CompositionLocal<String>,
-    private val restores: Boolean,
 ) : SwingModifier.ComponentNode<Component>(),
     CompositionLocalConsumerModifierNode {
     private var original: String? = null
@@ -57,23 +56,26 @@ private class NameFromLocalNode(
     }
 
     override fun onDetach() {
-        if (restores) component.name = original
+        component.name = original
     }
 }
 
 private class NameFromLocalElement(
     private val local: CompositionLocal<String>,
     override val additive: Boolean = false,
+    private val onUpdate: (String) -> Unit = {},
     private val onCreate: (NameFromLocalNode) -> Unit = {},
 ) : SwingModifier.NodeElement<Component, NameFromLocalNode>() {
     override val declaredValues: Map<String, Any?> get() = mapOf("local" to local, "additive" to additive)
 
     override val targetType: Class<Component> get() = Component::class.java
 
-    override fun create(): NameFromLocalNode = NameFromLocalNode(local, restores = !additive).also(onCreate)
+    override fun create(): NameFromLocalNode = NameFromLocalNode(local).also(onCreate)
 
     override fun update(node: NameFromLocalNode) {
-        node.component.name = node.currentValueOf(node.local)
+        val name = node.currentValueOf(node.local)
+        node.component.name = name
+        onUpdate(name)
     }
 
     override fun equals(other: Any?): Boolean =
@@ -82,10 +84,8 @@ private class NameFromLocalElement(
     override fun hashCode(): Int = 31 * System.identityHashCode(local) + additive.hashCode()
 }
 
-private fun SwingModifier.nameFrom(
-    local: CompositionLocal<String>,
-    additive: Boolean = false,
-): SwingModifier = this then NameFromLocalElement(local, additive)
+private fun SwingModifier.nameFrom(local: CompositionLocal<String>): SwingModifier =
+    this then NameFromLocalElement(local)
 
 private class FixedNameNode : SwingModifier.ComponentNode<Component>() {
     private var original: String? = null
@@ -275,17 +275,21 @@ class CompositionLocalConsumerModifierNodeTest {
     }
 
     @Test
-    fun aChangedLocalStaticKeepsAnAdditiveElementAfterEveryPropertyElement() = runComposeSwingTest {
+    fun aChangedLocalStaticKeepsTheLaterKeyedPropertyOverAnAdditiveWriter() = runComposeSwingTest {
         var value by mutableStateOf("hello")
+        val updates = mutableListOf<String>()
+        val additive = NameFromLocalElement(LocalStatic, additive = true, onUpdate = { updates += it })
         setContent {
             CompositionLocalProvider(LocalStatic provides value) {
-                Label("", modifier = SwingModifier.nameFrom(LocalStatic, additive = true).fixedName("property"))
+                Label("", modifier = additive.fixedName("property"))
             }
         }
-        onNodeOfType<JLabel>().assert(SwingMatcher.hasName("hello"))
+        onNodeOfType<JLabel>().assertProperty("property") { name }
+        updates.clear()
         value = "changed"
         awaitIdle()
-        onNodeOfType<JLabel>().assertProperty("changed", "additive elements apply after property elements") { name }
+        assertEquals(listOf("changed"), updates)
+        onNodeOfType<JLabel>().assertProperty("property", "the later declaration keeps precedence") { name }
     }
 
     @Test
@@ -343,7 +347,7 @@ class CompositionLocalConsumerModifierNodeTest {
 
     @Test
     fun currentValueOfAndComponentFailOnANodeThatIsNotAttached() {
-        val node = NameFromLocalNode(LocalDynamic, restores = true)
+        val node = NameFromLocalNode(LocalDynamic)
         assertFalse(node.isAttached)
         assertFailsWith<IllegalStateException> { node.currentValueOf(LocalDynamic) }
         assertFailsWith<IllegalStateException> { node.component }

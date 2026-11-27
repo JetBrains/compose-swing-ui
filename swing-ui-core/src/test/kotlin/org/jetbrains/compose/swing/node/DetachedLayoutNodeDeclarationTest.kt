@@ -36,10 +36,9 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
- * A measuring parent holds no detached layout node of a child: it is declared to again as a node detaches, before
- * another node of the child's modifier runs, and once more as the pass ends only where something else changed. A
- * child that is released is declared without its nodes and its parent is not laid out for it; a manager that throws
- * at that declaration leaves the child released.
+ * A measuring parent receives only attached layout nodes at publication. Layout-node callbacks can read the last
+ * publication until a component record runs or the pass ends. A release withdraws detached nodes without laying
+ * out the parent. A manager that throws at that declaration leaves the child released.
  */
 class DetachedLayoutNodeDeclarationTest {
     @Test
@@ -77,14 +76,14 @@ class DetachedLayoutNodeDeclarationTest {
         awaitIdle()
 
         onRoot().onChild().assertIsOfType<JPanel>().assertProperty(listOf(child)) { components.toList() }
-        assertEquals(2, layout.declarations.size)
-        assertEquals(listOf("data", "data"), layout.declarations.map { it.parentData.toString() })
-        assertSame(original, layout.declarations[0].parentData)
-        assertEquals(listOf(emptyList<ParentLayoutElement>(), emptyList()), layout.declarations.map { it.elements })
+        val publication = layout.declarations.single()
+        assertEquals("data", publication.parentData.toString())
+        assertSame(original, publication.parentData)
+        assertEquals(emptyList(), publication.elements)
     }
 
     @Test
-    fun theParentHoldsNoDetachedLayoutNodeAsANodeThatStandsIsWritten() {
+    fun writingAStandingLayoutNodeLeavesTheLastPublicationUntilPassEnd() {
         val owner = TestCompositionOwner()
         val layout = RecordingMeasurementLayout()
         val child = attachedChild(owner, JButton("child"), layout)
@@ -96,11 +95,18 @@ class DetachedLayoutNodeDeclarationTest {
         )
         val standing = child.declaration.parentLayoutElements.first()
         held.clear()
+        val before = layout.declarations.size
 
         child.applyModifierDiff(SwingModifier then WatchedLayoutNodeElement("c", watch))
 
-        assertEquals(listOf(listOf(true)), held, "the parent holds the standing node alone as it is written")
-        assertEquals(listOf(standing), layout.declarations.last().elements)
+        assertEquals(listOf(listOf(true, false)), held)
+        assertEquals(
+            listOf(standing),
+            layout.declarations
+                .drop(before)
+                .single()
+                .elements,
+        )
         owner.dispose()
     }
 
@@ -119,16 +125,16 @@ class DetachedLayoutNodeDeclarationTest {
         child.applyModifierDiff(SwingModifier)
 
         assertEquals(
-            listOf(listOf(true, true), listOf(true)),
+            listOf(listOf(true, true), listOf(true, true)),
             held,
-            "the node declared last detaches first, and the parent holds the other alone as that one detaches",
+            "the parent holds both nodes attached while either detaches, the node declared last detaching first",
         )
         assertEquals(emptyList(), layout.declarations.last().elements)
         owner.dispose()
     }
 
     @Test
-    fun theParentHoldsNoDetachedLayoutNodeOnceAnElementOfAnotherKindTakesItsSlot() {
+    fun replacingALayoutNodeLeavesTheLastPublicationUntilPassEnd() {
         val owner = TestCompositionOwner()
         val layout = RecordingMeasurementLayout()
         val child = attachedChild(owner, JButton("child"), layout)
@@ -139,16 +145,20 @@ class DetachedLayoutNodeDeclarationTest {
                 WatchedLayoutNodeElement("a", watch),
         )
         held.clear()
+        val before = layout.declarations.size
 
         child.applyModifierDiff(
             SwingModifier then RecordingLayoutNodeElement("first", mutableListOf()) then
                 WatchedLayoutNodeElement("c", watch),
         )
 
-        assertEquals(listOf(listOf(true)), held, "the parent holds no detached node as the node after it is written")
+        assertEquals(listOf(listOf(false, true)), held)
         assertEquals(
             child.declaration.parentLayoutElements,
-            layout.declarations.last().elements,
+            layout.declarations
+                .drop(before)
+                .single()
+                .elements,
             "the parent is declared to again once the pass ends",
         )
         assertEquals(listOf(true, true), layout.attachedNodesLastDeclared(), "with the node that took the slot")

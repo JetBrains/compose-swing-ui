@@ -96,6 +96,27 @@ internal class StyleCostTest {
     }
 
     @Test
+    fun changingTerminalStyleDoesNotReadUnchangedSiblingKey() = runComposeSwingTest {
+        val keyAsks = mockk<Runnable>(relaxUnitFun = true)
+        val element = KeyAskCountingElement(keyAsks)
+        var style by mutableStateOf(SwingStyle<ProbeScope> { ProbeFirst.provide("before") })
+        setContent {
+            SwingNode(
+                factory = { StyleProbe("target") },
+                modifier = SwingModifier.then(element).styleable(PlainProbe, style),
+            )
+        }
+        onProbe("target").assertProperty("before") { first }
+        clearMocks(keyAsks, answers = false)
+
+        style = SwingStyle { ProbeFirst.provide("after") }
+        awaitIdle()
+
+        onProbe("target").assertProperty("after") { first }
+        verify(exactly = 0) { keyAsks.run() }
+    }
+
+    @Test
     fun unchangedPassDoesNoWork() = runComposeSwingTest {
         var pass by mutableIntStateOf(0)
         val writes = WriteCounter()

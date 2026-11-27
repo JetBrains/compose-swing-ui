@@ -6,6 +6,9 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.mockk.clearMocks
+import io.mockk.mockk
+import io.mockk.verify
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.layout.Panel
@@ -271,6 +274,36 @@ class StyleLocalTest {
             read = { it.toolTipText },
             write = { label, value -> label.toolTipText = value },
         )
+
+    @Test
+    fun changingProviderBackgroundDoesNotRestyleDescendantWithUnchangedForeground() = runComposeSwingTest {
+        var panelBackground by mutableStateOf(Color.WHITE)
+        val childStyleRun = mockk<Runnable>(relaxUnitFun = true)
+        setContent {
+            Panel(
+                modifier = SwingModifier.testTag("provider"),
+                style = {
+                    background(panelBackground)
+                    foreground(Color.RED)
+                },
+            ) {
+                Label("inherited", style = { childStyleRun.run() })
+            }
+        }
+        val panel = onNodeWithTag("provider")
+        val label = onNodeOfType<JLabel>()
+        panel.assertProperty(Color.WHITE) { background }
+        label.assertProperty(Color.RED) { foreground }
+        verify(atLeast = 1) { childStyleRun.run() }
+        clearMocks(childStyleRun, answers = false)
+
+        panelBackground = Color.BLACK
+        awaitIdle()
+
+        panel.assertProperty(Color.BLACK) { background }
+        label.assertProperty(Color.RED) { foreground }
+        verify(exactly = 0) { childStyleRun.run() }
+    }
 
     @Test
     fun foregroundFontAndOrientationSetOnAContainerReachLabelsButtonsAndTextFieldsBelowIt() = runComposeSwingTest {

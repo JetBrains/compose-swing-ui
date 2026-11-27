@@ -92,6 +92,26 @@ internal class StyleNodeTest {
     }
 
     @Test
+    fun styleRejectsDualRoleElementEvenWhenReplacedBySameKey() {
+        val property = stylePropertyOf<NodeOnlyElement> { it }
+        val replacement = NodeOnlyElement()
+        assertFailsWith<IllegalArgumentException> {
+            runComposeSwingTest {
+                setContent {
+                    Label(
+                        text = "",
+                        modifier =
+                            SwingModifier.styleable(PlainProbe) {
+                                property.provide(DualRoleElement)
+                                property.provide(replacement)
+                            },
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
     fun theKindlessStyleOffersJComponentPropertiesAndProvidesNestedStyles() = runComposeSwingTest {
         setContent {
             Panel(
@@ -583,18 +603,8 @@ private object AdditiveElement : SwingModifier.NodeElement<Component, SwingModif
     override fun hashCode(): Int = 1
 }
 
-private object DualRoleElement :
-    SwingModifier.NodeElement<Component, SwingModifier.ComponentNode<Component>>(),
-    ParentLayoutElement {
+private open class NodeOnlyElement : SwingModifier.NodeElement<Component, SwingModifier.ComponentNode<Component>>() {
     override val targetType: Class<Component> get() = Component::class.java
-
-    override val parentProtocol: ParentProtocol<*> = parentProtocolOf<Container>("dual role") { true }
-
-    override val key: Any get() = javaClass
-
-    override val additive: Boolean get() = false
-
-    override val inheritable: Boolean get() = false
 
     override fun create(): SwingModifier.ComponentNode<Component> = object : SwingModifier.ComponentNode<Component>() {}
 
@@ -603,6 +613,16 @@ private object DualRoleElement :
     override fun equals(other: Any?): Boolean = other === this
 
     override fun hashCode(): Int = 1
+}
+
+private object DualRoleElement : NodeOnlyElement(), ParentLayoutElement {
+    override val parentProtocol: ParentProtocol<*> = parentProtocolOf<Container>("dual role") { true }
+
+    override val key: Any get() = NodeOnlyElement::class.java
+
+    override val additive: Boolean get() = false
+
+    override val inheritable: Boolean get() = false
 }
 
 private val LocalShade = compositionLocalOf { true }

@@ -81,13 +81,14 @@ public fun SwingModifier.onPlaced(onPlaced: (Rectangle) -> Unit): SwingModifier 
  * still delivered when it repeats an attach-time zero extent: zero is a real settled result, not the
  * absence of one.
  *
- * And the chain writes geometry before this is listening, whatever order the caller declares it in:
- * every geometry modifier is a keyed element and every listener an additive one, and a pass applies all
- * of the keyed elements before any of the additive ones. Whether AWT even announces such a write is not
- * this modifier's to know - `Component.notifyNewBounds` posts nothing unless some listener is already
- * attached, which depends on what else the chain carries. [seedFrom] takes the reading at attach so the
- * outcome is the same either way: the report names a change from where the component already stood,
- * announced or not.
+ * And the chain applies its elements in the order the caller declares them, keyed and additive alike: every
+ * geometry modifier is a keyed element and every listener an additive one, so a geometry modifier declared
+ * before this one writes its bounds before this is listening, and one declared after writes them while it
+ * listens. Whether AWT even announces such a write is not this modifier's to know -
+ * `Component.notifyNewBounds` posts nothing unless some listener is already
+ * attached, which depends on what else the chain carries. [seedFrom] takes the reading at attach, so the
+ * report names a change from where the component already stood, announced or not. A geometry write
+ * declared after this one is seen at mount, as androidx reports the first measured size.
  *
  * A hidden component reports nothing, and keeps the reading it holds. Hiding it drops the report it owes for the zero
  * extent it was attached at.

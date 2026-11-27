@@ -432,6 +432,7 @@ public open class ConstrainedPanel internal constructor(
             // Worked out on each read; see ChildMeasurables.alignmentLinesOf. A Foundation parent reads them on its
             // first read of a line after a measure, holds them with what it measured, and reads them again once this
             // panel places its children again.
+            policyLayout.measurables.withdrawDetachedNodes()
             val result = policyLayout.measurables.measured
             if (isPreferredSizeSet || result == null) return emptyMap()
             val insets = borderInsets()

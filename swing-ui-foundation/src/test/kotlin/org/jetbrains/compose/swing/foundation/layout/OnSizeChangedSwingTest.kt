@@ -219,35 +219,59 @@ class OnSizeChangedSwingTest {
             val sizes = mutableListOf<Dimension>()
             val placements = mutableListOf<Rectangle>()
             var extent by mutableStateOf(10)
-            setContent {
-                // Resized in place: a move would give the report after the throwing one a second event to
-                // catch up on.
-                LayeredPane {
-                    Label(
-                        text = "child",
-                        modifier =
-                            SwingModifier
-                                .layer(JLayeredPane.DEFAULT_LAYER)
-                                .onSizeChanged {
-                                    sizes += it
-                                    error("sized")
-                                }.onPlaced {
-                                    placements += it
-                                    error("placed")
+            // The style is declared after the modifier, so the Label's location and size settle during mount and
+            // both callbacks run, and throw, there.
+            val atMount =
+                assertFailsWith<IllegalStateException> {
+                    setContent {
+                        // Resized in place: a move would give the report after the throwing one a second event to
+                        // catch up on.
+                        LayeredPane {
+                            Label(
+                                text = "child",
+                                modifier =
+                                    SwingModifier
+                                        .layer(JLayeredPane.DEFAULT_LAYER)
+                                        .onSizeChanged {
+                                            sizes += it
+                                            error("onSizeChanged failed")
+                                        }.onPlaced {
+                                            placements += it
+                                            error("onPlaced failed")
+                                        },
+                                style = {
+                                    location(0, 0)
+                                    size(extent, extent)
                                 },
-                        style = {
-                            location(0, 0)
-                            size(extent, extent)
-                        },
-                    )
+                            )
+                        }
+                    }
                 }
-            }
-            awaitIdle()
+            val mountReported = listOf(atMount) + atMount.suppressed
+
+            assertEquals(
+                sizes.size + placements.size,
+                mountReported.size,
+                "each throw at mount is reported and none escapes",
+            )
+            assertEquals(1, sizes.size, "onSizeChanged's throw at mount is reported once")
+            assertEquals(1, placements.size, "onPlaced's throw at mount is reported once")
+            assertEquals(
+                listOf("onPlaced failed", "onSizeChanged failed"),
+                mountReported.sortedBy { it.message }.map { it.message },
+            )
+            sizes.clear()
+            placements.clear()
+
             extent = 20
             val atResize = assertFailsWith<IllegalStateException> { awaitIdle() }
             val reported = listOf(atResize) + atResize.suppressed
 
             assertEquals(sizes.size + placements.size, reported.size, "each throw is reported and none escapes")
+            assertEquals(
+                listOf("onPlaced failed", "onSizeChanged failed"),
+                reported.sortedBy { it.message }.map { it.message },
+            )
             assertEquals(Dimension(20, 20), sizes.last(), "onSizeChanged reports after onPlaced threw")
             assertEquals(Dimension(20, 20), placements.last().size, "onPlaced reports after onSizeChanged threw")
         }

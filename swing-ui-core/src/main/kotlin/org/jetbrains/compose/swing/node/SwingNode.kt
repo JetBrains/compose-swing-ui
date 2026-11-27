@@ -39,10 +39,17 @@ import java.awt.Component
  * @param factory builds and returns a new backing Swing component on every call, never one built elsewhere.
  *   To show a component the caller builds and keeps, use [movableComponentOf]. To configure a component a
  *   parent already built and keeps, use [ExistingSwingNode].
- * @param modifier the [SwingModifier] applied after component property updates. Forward the chain the
- *   enclosing composable took; defaults to [SwingModifier], the empty chain.
- * @param update typed update block; see [SwingNodeUpdater]. Install listeners through the modifier
- *   mechanism - see [org.jetbrains.compose.swing.modifier.listener].
+ * @param modifier the [SwingModifier]. A changed modifier element or style declaration is applied after
+ *   [update], so its write to the same property wins on that pass. Forward the chain the enclosing
+ *   composable took; defaults to [SwingModifier], the empty chain.
+ * @param update typed update block that writes component values when they change. See [SwingNodeUpdater].
+ *   An unchanged declaration is skipped, so a later write from [update] stays in place.
+ *   An unchanged modifier or style can still override a value set by [update] when an earlier property
+ *   writer changes, moves, joins, or leaves the modifier chain.
+ *   For a property with a rewrite event, such as `opaque`, the declaration immediately writes its value
+ *   back if [update] fires that event. Removing an earlier modifier element that writes the same property
+ *   also reapplies later declarations of that property. Put an overridable default before the caller's modifiers.
+ *   Install listeners through the modifier mechanism - see [org.jetbrains.compose.swing.modifier.listener].
  * @param onRelease optional teardown run when the node leaves the composition for good. A throw from it is reported
  *   to the thread's uncaught-exception handler and the node is released as if it had returned.
  * @param childPlacement how children composed under this node are held; see [ChildPlacement]. Defaults
@@ -105,10 +112,17 @@ public inline fun <reified T : Component> SwingNode(
  * @param factory builds and returns a new backing Swing container on every call, never one built elsewhere.
  *   To show a component the caller builds and keeps, use [movableComponentOf]. To configure a component a
  *   parent already built and keeps, use [ExistingSwingNode].
- * @param modifier the [SwingModifier] applied after component property updates. Forward the chain the
- *   enclosing composable took; defaults to [SwingModifier], the empty chain.
- * @param update typed update block; see [SwingNodeUpdater]. Install listeners through the modifier
- *   mechanism - see [org.jetbrains.compose.swing.modifier.listener].
+ * @param modifier the [SwingModifier]. A changed modifier element or style declaration is applied after
+ *   [update], so its write to the same property wins on that pass. Forward the chain the enclosing
+ *   composable took; defaults to [SwingModifier], the empty chain.
+ * @param update typed update block that writes component values when they change. See [SwingNodeUpdater].
+ *   An unchanged declaration is skipped, so a later write from [update] stays in place.
+ *   An unchanged modifier or style can still override a value set by [update] when an earlier property
+ *   writer changes, moves, joins, or leaves the modifier chain.
+ *   For a property with a rewrite event, such as `opaque`, the declaration immediately writes its value
+ *   back if [update] fires that event. Removing an earlier modifier element that writes the same property
+ *   also reapplies later declarations of that property. Put an overridable default before the caller's modifiers.
+ *   Install listeners through the modifier mechanism - see [org.jetbrains.compose.swing.modifier.listener].
  * @param onRelease optional teardown run when the node leaves the composition for good. A throw from it is reported
  *   to the thread's uncaught-exception handler and the node is released as if it had returned.
  * @param childPlacement how children composed under this node are held; see [ChildPlacement]. Defaults

@@ -577,7 +577,7 @@ fun CompactRating() {
 
 While `compact` is `true` the rating shows one star. When it turns `false`, `stars` is no longer set, and the component gets back the value it held before the style wrote it. Nothing recomposed to do this: the style read `compact`, so the change ran it.
 
-The restore options of the property govern it, as they do for `property` in a modifier: `restores` names the value the property held when the style found it, and `rewriteOn` and `alsoOverwrites` cover a look and feel that derives other properties from the write. A property that a modifier and a style both write gets its original back once neither writes it. Where both rewrite on one property, the style writes last, so its value is the one in effect.
+Style writes and replays follow [modifier declaration order](MODIFIERS.md#order-and-merge). The property gets its original value back when the last writer leaves, subject to its `restores` policy.
 
 ## Properties that do not cascade
 

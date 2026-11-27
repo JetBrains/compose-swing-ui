@@ -21,7 +21,10 @@ import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.core.OnDemandComposition
 import org.jetbrains.compose.swing.layout.MeasurementLayoutManager
+import org.jetbrains.compose.swing.layout.ParentDataModifier
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
+import org.jetbrains.compose.swing.layout.ParentLayoutNode
+import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.layout.parentProtocolOf
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -52,6 +55,9 @@ import javax.swing.JPanel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -60,6 +66,28 @@ import kotlin.test.assertTrue
  * or repeated publications, across removals, replacements, moves between compositions and deactivation.
  */
 class VirtualSwingNodeDeclarationChangeTest {
+    @Test
+    fun aChildRefoldsChangedParentDataWithItsGroup() = runComposeSwingTest {
+        var changed by mutableStateOf(false)
+        setContent {
+            SwingNode(factory = { MeasuringHost() }) {
+                VirtualSwingNode(SwingModifier then NumericData(scale = 0, offset = 3, slot = 1)) {
+                    Label("child", SwingModifier then NumericData(if (changed) 2 else 1, offset = 1, slot = 2))
+                }
+            }
+        }
+        val host = onNodeOfType<MeasuringHost>().fetch()
+        val child = host.components.single()
+        assertEquals(4, host.recording.parentDataOf(child))
+        host.recording.declarations.clear()
+
+        changed = true
+        awaitIdle()
+
+        assertEquals(listOf(LayoutDeclaration(child, 7, emptyList())), host.recording.declarations)
+        assertEquals(7, host.recording.parentDataOf(child))
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.jetbrains.compose.swing.node.VirtualSwingNodeChangeCases#childrenChangedWithTheirGroup")
     internal fun aChildAddedOrReleasedWhileItsGroupChangesIsDeclaredUnderTheFinalGroup(
@@ -127,11 +155,10 @@ class VirtualSwingNodeDeclarationChangeTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.jetbrains.compose.swing.node.VirtualSwingNodeChangeCases#layoutNodeTypeReplacements")
-    fun replacingALayoutNodeTypePublishesOnDetachAndAfterReplacement(
+    fun replacingALayoutNodeTypePublishesOnceAfterReplacement(
         case: String,
         groupKey: Any,
         before: List<String>,
-        groupKeyReplaced: Boolean,
     ) = runComposeSwingTest {
         lateinit var replacementNode: RecordingLayoutNode
         val replacement =
@@ -156,13 +183,12 @@ class VirtualSwingNodeDeclarationChangeTest {
         assertEquals(listOf("a"), host.texts(), case)
         assertEquals(
             listOf(
-                if (groupKeyReplaced) emptyList() else listOf(Mark("G", groupKey, false, MeasuringProtocol)),
                 listOf(Mark("G", groupKey, false, MeasuringProtocol), replacementNode),
             ),
             host.recording.declarations.map { it.elements },
             case,
         )
-        assertEquals(listOf(label, label), host.recording.declarations.map { it.component }, case)
+        assertEquals(listOf(label), host.recording.declarations.map { it.component }, case)
         assertEquals(
             listOf(Mark("G", groupKey, false, MeasuringProtocol), replacementNode),
             host.recording.elementsOf(label),
@@ -239,7 +265,7 @@ class VirtualSwingNodeDeclarationChangeTest {
     }
 
     @Test
-    fun aFailedLayoutNodeReplacementKeepsTheStandingRecordsDeclarations() = runComposeSwingTest {
+    fun aFailedLayoutNodeReplacementPublishesTheSurvivorsAndRevealsTheGroupDeclaration() = runComposeSwingTest {
         val owner = TestCompositionOwner()
         val host = MeasuringHost()
         val root = CreatedNodeHolder(host).attachedTo(owner)
@@ -256,10 +282,11 @@ class VirtualSwingNodeDeclarationChangeTest {
         child.declaration.attachedUnder(host, child.declaration.checkAttachableUnder(host))
         val initial =
             SwingModifier then NodeMark("first-0", key = 1) then
-                NodeMark("middle", key = 2) then NodeMark("last", key = 3)
+                MiddleLayoutNodeElement then NodeMark("last", key = 3)
         try {
+            val groupMark = host.recording.elementsOf(child.component).single()
             child.applyModifierDiff(initial)
-            val nodes = host.recording.elementsOf(child.component)
+            val (first, middle, last) = host.recording.elementsOf(child.component)
             host.recording.declarations.clear()
             val replacement =
                 SwingModifier then NodeMark("first-1", key = 1) then
@@ -269,12 +296,22 @@ class VirtualSwingNodeDeclarationChangeTest {
 
             assertFailsWith<IllegalStateException> { child.applyModifierDiff(replacement) }
 
-            assertEquals(nodes, host.recording.elementsOf(child.component))
-            assertEquals(listOf("first-1", "middle", "last"), host.recording.tagsOf(child.component))
-            assertEquals(listOf(LayoutDeclaration(child.component, null, nodes)), host.recording.declarations)
+            assertFalse(assertIs<ParentLayoutNode>(middle).isAttached)
+            val remaining = listOf(groupMark, first, last)
+            assertEquals(remaining, host.recording.elementsOf(child.component))
+            assertEquals(listOf("group", "first-1", "last"), host.recording.tagsOf(child.component))
+            assertEquals(
+                listOf(LayoutDeclaration(child.component, null, remaining)),
+                host.recording.declarations,
+            )
 
             child.applyModifierDiff(initial)
+
             assertEquals(listOf("first-0", "middle", "last"), host.recording.tagsOf(child.component))
+            val (matchedFirst, recreatedMiddle, matchedLast) = host.recording.elementsOf(child.component)
+            assertSame(first, matchedFirst)
+            assertNotSame(middle, recreatedMiddle)
+            assertSame(last, matchedLast)
         } finally {
             root.attachedTo(null)
             owner.dispose()
@@ -652,6 +689,20 @@ private fun SettlingHost(
 
 private const val DEPARTING_TAG = "departing"
 
+private data class NumericData(
+    val scale: Int,
+    val offset: Int,
+    val slot: Int,
+) : ParentDataModifier {
+    override val declaredValues get() = mapOf("scale" to scale, "offset" to offset, "slot" to slot)
+
+    override val key get() = slot
+
+    override val parentProtocol get() = MeasuringProtocol
+
+    override fun modifyParentData(parentData: Any?): Int = (parentData as? Int ?: 0) * scale + offset
+}
+
 class ProtocolDeclarationChange(
     val initialTags: List<String>,
     val expectedTags: List<String>,
@@ -952,7 +1003,7 @@ internal object VirtualSwingNodeChangeCases {
             NodeMark::class.java,
             "G",
             "G",
-            LayoutNodeRemovalChange(listOf("own"), listOf("G"), listOf(emptyList(), listOf("G"))),
+            LayoutNodeRemovalChange(listOf("own"), listOf("G")),
         ),
         Arguments.of(
             "group changes while its child node leaves",
@@ -965,8 +1016,8 @@ internal object VirtualSwingNodeChangeCases {
 
     @JvmStatic
     fun layoutNodeTypeReplacements(): List<Arguments> = listOf(
-        Arguments.of("different group key", 1, listOf("G", "own"), false),
-        Arguments.of("same group key", NodeMark::class.java, listOf("own"), true),
+        Arguments.of("different group key", 1, listOf("G", "own")),
+        Arguments.of("same group key", NodeMark::class.java, listOf("own")),
     )
 
     @JvmStatic
@@ -1164,6 +1215,15 @@ private fun resolutionChange(
 
 /** Declares `NodeMark(value)`, a layout node. */
 private val NodeProperty = stylePropertyOf<String> { NodeMark(it) }
+
+private data object MiddleLayoutNodeElement : ParentLayoutNodeElement<NodeMarkNode>() {
+    override val key: Int get() = 2
+    override val parentProtocol: ParentProtocol<Container> get() = MeasuringProtocol
+
+    override fun create(): NodeMarkNode = NodeMark("middle", key = key).create()
+
+    override fun update(node: NodeMarkNode) = Unit
+}
 
 /** A recording layout that also keeps the tags each declaration carried as it was received. */
 private class SnapshottingLayout : RecordingMeasurementLayout(FlowLayout()) {

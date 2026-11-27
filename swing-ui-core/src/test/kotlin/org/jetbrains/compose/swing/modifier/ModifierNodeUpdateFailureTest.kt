@@ -2,7 +2,10 @@
 package org.jetbrains.compose.swing.modifier
 
 import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
@@ -10,10 +13,12 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.swing.node.CompositionLocalConsumerModifierNode
 import org.jetbrains.compose.swing.node.CreatedNodeHolder
 import org.jetbrains.compose.swing.node.ObserverModifierNode
+import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.TestCompositionOwner
 import org.jetbrains.compose.swing.node.attachedTo
 import org.jetbrains.compose.swing.node.observeReads
 import org.jetbrains.compose.swing.runSwingTest
+import org.jetbrains.compose.swing.test.runComposeSwingTest
 import javax.swing.JButton
 import javax.swing.JComponent
 import kotlin.test.Test
@@ -85,21 +90,28 @@ class ModifierNodeUpdateFailureTest {
     }
 
     @Test
-    fun aReplacementSubscriptionNodeThatFailsToUpdateTakesItsSlotAndComesApartOnce() {
+    fun aDepartingSubscriptionDetachesBeforeTheNewClassUpdates() {
         val events = ArrayList<String>()
-        val holder = CreatedNodeHolder(JButton("Save")).attachedTo(TestCompositionOwner())
-        holder.applyModifierDiff(SwingModifier.then(OtherSubscriptionElement(events)))
-        events.clear()
+        runComposeSwingTest {
+            var replace by mutableStateOf(false)
+            setContent {
+                val modifier =
+                    if (replace) {
+                        LifecycleElement("failing", events, additive = true)
+                    } else {
+                        OtherSubscriptionElement(events)
+                    }
+                SwingNode(factory = { JButton("Save") }, modifier = modifier)
+            }
+            events.clear()
 
-        assertFailsWith<IllegalStateException> {
-            holder.applyModifierDiff(SwingModifier.then(LifecycleElement("failing", events, additive = true)))
+            replace = true
+            assertEquals("update fails", assertFailsWith<IllegalStateException> { awaitIdle() }.message)
+            assertEquals(listOf("onDetach other", "onAttach failing"), events)
+            events.clear()
         }
-        assertEquals(listOf("onAttach failing", "onDetach other"), events, "the replaced node comes apart")
-        events.clear()
 
-        holder.resetModifierState()
-
-        assertEquals(listOf("onDetach failing"), events, "the replacement comes apart once")
+        assertEquals(listOf("onDetach failing"), events, "the node whose update threw comes apart once")
     }
 
     @Test

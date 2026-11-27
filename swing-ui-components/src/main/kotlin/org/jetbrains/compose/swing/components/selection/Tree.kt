@@ -612,8 +612,8 @@ private inline fun TreeNode(
 
 /**
  * Folds in the tree's structure, and the settling of its declarations, as one element behind the listeners
- * the modifier declares before it. The element is additive, since a modifier diffs its keyed elements
- * before its additive ones: only an additive element is applied after the listeners it follows in the modifier.
+ * the modifier declares before it. The element is additive; a component's modifier elements apply in declaration
+ * order, keyed and additive alike, so this one runs after the listeners it follows in the modifier.
  *
  * [content] is what the structure is keyed on: where it differs from the one the tree holds, [install] gives
  * the tree the new structure and applies the declarations with it. [due] stands for the selection

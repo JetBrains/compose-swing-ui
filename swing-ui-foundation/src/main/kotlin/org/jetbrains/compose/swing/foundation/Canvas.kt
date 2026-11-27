@@ -92,6 +92,8 @@ private class CanvasDrawElement(
 
     override val additive: Boolean get() = true
 
+    override val heldProperties: Set<String> get() = emptySet()
+
     override val name: String get() = "canvasDraw"
 
     override fun create(): CanvasDrawNode = CanvasDrawNode(renderingHints, onDraw)

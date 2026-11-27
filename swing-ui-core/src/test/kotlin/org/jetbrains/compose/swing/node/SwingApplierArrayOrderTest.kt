@@ -41,7 +41,6 @@ class SwingApplierArrayOrderTest {
     ): SwingNodeHolder<*> = CreatedNodeHolder(component).also {
         it.declaration.applyComponentLayout(
             resolveParentDeclarations(listOf(LayoutConstraintElement(constraint))),
-            emptyList(),
         )
     }
 

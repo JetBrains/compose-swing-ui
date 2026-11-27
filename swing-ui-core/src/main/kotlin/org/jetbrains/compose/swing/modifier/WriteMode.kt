@@ -8,10 +8,12 @@ internal sealed interface WriteMode {
      *
      * @param record the record offered [incoming].
      * @param incoming the declaration offered to [record].
+     * @param retry whether a failed pass may have left an equal declaration unapplied.
      */
     fun reuse(
         record: NodeRecord<*, *>,
         incoming: SwingModifier.Element,
+        retry: Boolean = false,
     ): Boolean
 
     /** Whether a declaration equal to the held one is written again. */
@@ -40,6 +42,7 @@ internal sealed interface WriteMode {
         override fun reuse(
             record: NodeRecord<*, *>,
             incoming: SwingModifier.Element,
+            retry: Boolean,
         ): Boolean = record.reuse(incoming)
     }
 
@@ -55,6 +58,7 @@ internal sealed interface WriteMode {
         override fun reuse(
             record: NodeRecord<*, *>,
             incoming: SwingModifier.Element,
-        ): Boolean = false
+            retry: Boolean,
+        ): Boolean = !retry && record.reuseDuringRewrite(incoming)
     }
 }

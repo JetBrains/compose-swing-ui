@@ -169,7 +169,7 @@ public fun <V> styleLocalOf(
  * [element] must return a [SwingModifier.NodeElement] or a [ParentLayoutElement] that folds no parent data.
  * Returning any other element causes the style to fail when it runs.
  * Additive elements are rejected; declare listeners in the component's modifier.
- * A layout element takes precedence over a modifier element with the same key.
+ * A layout element takes the style's place in the modifier. The last declaration of a key wins.
  * An inheritable layout element is omitted when the parent's protocol refuses it.
  *
  * @param element builds the element that applies a value of this property.

@@ -6,6 +6,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.mockk.clearMocks
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
 import org.jetbrains.compose.swing.foundation.graphics.RectangleShape
 import org.jetbrains.compose.swing.foundation.graphics.alpha
 import org.jetbrains.compose.swing.foundation.graphics.background
@@ -21,6 +25,7 @@ import org.jetbrains.compose.swing.test.interaction.onChildren
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.jetbrains.compose.swing.test.screenshot.assertImagesPixelPerfect
 import org.jetbrains.compose.swing.test.screenshot.captureToImage
+import org.junit.jupiter.api.Assumptions.assumeFalse
 import org.junit.jupiter.api.Named
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -28,6 +33,7 @@ import org.junit.jupiter.params.provider.MethodSource
 import java.awt.Color
 import java.awt.Container
 import java.awt.Dimension
+import java.awt.GraphicsEnvironment
 import java.awt.Insets
 import java.awt.Rectangle
 import javax.swing.JComponent
@@ -216,6 +222,36 @@ class StepAfterShadowChangeTest {
             }
         }
 
+    @Test
+    fun aPlacementReplayAfterAPreferredSizeQuerySkipsTheDetachedNode() =
+        runComposeSwingTest {
+            assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
+            var tick by mutableIntStateOf(0)
+            val reach = mockk<() -> Int>()
+            every { reach() } returns 0
+            val replay = mockk<(Container) -> Unit>()
+            every { replay(any()) } answers {
+                val row = firstArg<ConstrainedPanel>()
+                assertEquals(Dimension(20, 20), row.layout.preferredLayoutSize(row))
+                assertTrue(row.isValid)
+                row.replayPlacementNow()
+            }
+            setWindowContent {
+                Row {
+                    val asking = SwingModifier.then(AskingElement(tick, replay)).size(20, 20)
+                    Box(modifier = if (tick == 0) asking.then(ReachingElement(reach, whilePlacing = true)) else asking)
+                }
+            }
+            verify(atLeast = 1) { reach() }
+            clearMocks(reach, answers = false)
+
+            tick = 1
+            awaitIdle()
+
+            verify(exactly = 1) { replay(any()) }
+            verify(exactly = 0) { reach() }
+        }
+
     /**
      * A box is deactivated while it holds a decorator with outsets and a node that sets its decorator from its
      * placement. It leaves its row, which spreads no more.
@@ -282,12 +318,13 @@ class StepAfterShadowChangeTest {
         awaitIdle()
 
         for (tag in listOf("", " row")) {
-            val subject = onNodeWithTag("subject$tag").fetch<JComponent>()
             val reference = onNodeWithTag("reference$tag").fetch<JComponent>()
             assertTrue(reference.paintOutsets.left > 0, "the shadow spills past the reference$tag's layout bounds")
-            assertEquals(reference.paintOutsets, subject.paintOutsets, "the subject$tag keeps the shadow's outsets")
-            assertEquals(reference.insets, subject.insets, "and reports them in its insets")
-            assertEquals(reference.size, subject.size, "and its bounds carry them")
+            onNodeWithTag("subject$tag")
+                .assertIsOfType<JComponent>()
+                .assertProperty(reference.paintOutsets, "the subject$tag keeps the shadow's outsets") { paintOutsets }
+                .assertProperty(reference.insets, "and reports them in its insets") { insets }
+                .assertProperty(reference.size, "and its bounds carry them") { size }
             assertImagesPixelPerfect(
                 onNodeWithTag("reference$tag").captureToImage(),
                 onNodeWithTag("subject$tag").captureToImage(),

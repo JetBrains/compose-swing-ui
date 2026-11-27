@@ -52,42 +52,37 @@ When a modifier binds a handle to a component, create a separate handle for each
 
 ## Order and merge
 
-Property elements apply in the order the modifier declares them. Additive elements apply after every property element, in their own declared order.
 
 - **Last wins.** A later property element of the same type replaces an earlier one and takes its place in the order. Where two different elements write the same widget property - a whole geometry and one axis of it - the later declaration stands.
 - **Additive elements accumulate.** Two listeners from the same builder both install and both fire.
-- **After the component's own properties.** The modifier is applied after the `update` block of `SwingNode`, so an element overrides a value that `update` sets for the same property.
+- **The component updates first.** A changed modifier declaration writes after `SwingNode`'s `update` block. An equal declaration that Core skips leaves the block's value in place.
 - **A style writes after the modifier.** Where a [style](STYLES.md) passed as the `style` parameter and a modifier element write the same widget property, the style's value stands. A `styleable` in the modifier writes at its position.
 
 ## Updating across passes
 
-Each time the composable that declares a component recomposes, it declares the component's modifier again; this page calls that one pass. A modifier equal to the one applied last writes nothing. Otherwise each element is compared with the element that held its place on the last pass, and only a changed element writes.
+Each time the composable that declares a component recomposes, it declares the component's modifier again; this page calls that one pass. A modifier equal to the one applied last writes nothing.
 
 ### Equality and skipping
 
-Your `NodeElement` must implement `equals` and `hashCode` to compare what it declares, not rely on instance equality. Every pass builds a fresh element, so an element equal only to itself is unequal on every pass: its `update` runs each time, and the composable that takes the modifier cannot skip. Use a `data class` to compare the declared values. An element equal to its counterpart from the last pass is skipped, so a modifier built inline needs no `remember`.
+Use a `data class` to compare the declared values. Equal elements can be reused, so a modifier built inline needs no `remember`.
 
 Compare a field that the node registers (a listener or a binding) with `===`, and avoid a `data class` there: an `equals` on the registered object could make two different registrations look equal, and the node would keep the old one. An element's equality must match what its node does in `update`.
 
 Make the whole element equal only to itself (`this === other`) only for a write that must be redone on every pass. Declare an element that carries nothing as an `object`: the same instance is reused every pass and applies once.
 
-A property element is written again, even when equal, on a pass where an earlier property element wrote, where it or an earlier element moved place, or where any property element left the modifier. That keeps the later declaration standing where two elements write the same property. An additive element equal to its counterpart is always skipped.
+When a property writer changes, moves, enters or leaves, later property writers can write again even when their elements are equal. This preserves declaration order when they write the same property. For direct writes, a nonempty `heldProperties` set marks an element as a writer. Give an element that only registers a listener an empty set so replacing the listener leaves later writers alone. An equal listener element is skipped.
 
 ### Keyed and additive elements
 
-A property element - `additive` left at its default `false` - is identified by its `key`, which defaults to the element's class, so elements of different types never collide. Declared under the same key on the next pass, it updates the same node. Override `key` only when several instances of the *same* type must coexist independently, such as a client property keyed by its property name.
+A property element - `additive` left at its default `false` - is identified by its `key`, which defaults to the element's class, so elements of different types never collide by default. Override `key` only when several instances of the *same* type must coexist independently, such as a client property keyed by its property name.
 
 Two different elements of one key in one chain resolve to the later one. A component that holds exactly one value of a kind (`popupAnchor`, `buttonGroup`) refuses a second, different declaration instead: composing it fails, naming the binding, while equal declarations are one. A different element on a later recomposition replaces the previous one either way.
 
-An additive element has no key and is identified by its position among the additive elements: the k-th additive element of the modifier takes over from the k-th one of the last pass. A property element entering or leaving does not change those positions.
 
 A `styleable` may appear more than once. An empty style clears that declaration's contribution. Removing a later declaration restores the earlier declaration's value for overlapping properties. [When a style runs](STYLES.md#when-a-style-runs) says when a style is written again.
 
 ### What is kept and what is replaced
 
-- An element that takes the place of an element of its own class keeps that element's node. Where the two are unequal, its `update` runs against that node; the node is not created again, and a listener it installed is not reattached.
-- An element that takes the place of an element of another class - a conditional modifier changing shape, or one key declared through two kinds of element - gets a new node. Under a key, the old node detaches first, putting back what it wrote, so the new node captures what the component held before that key was declared. For an additive or parent-layout element, the new node attaches first, while the old one is still in place, and the old node detaches after.
-- The node of an element that leaves the modifier detaches, and a new element gets a new node.
 
 ## Node lifecycle
 
@@ -96,13 +91,12 @@ A node is the stateful object an element creates for one component: a `Component
 A node is created by its element's `create()`, once per slot. Its callbacks then run in this order:
 
 1. `onAttach()`, as the node attaches;
-2. the element's `update(node)`, right after, and again on each later pass that hands the slot an unequal element;
 3. `onReset()`, only when the component is reused for different content or deactivated;
 4. `onDetach()`, as the node detaches.
 
 A node is attached from before `onAttach()` runs until after `onDetach()` returns, and `isAttached` says so. The [node capabilities](#node-capabilities) are available only in between.
 
-A modifier's nodes attach as a whole on its first pass and detach as a whole when the component is released, reused or deactivated; a `key` change does the same for its component nodes. While any of them runs `onAttach()` or `onDetach()`, every node of the modifier is attached, so a node may measure or paint its component whatever its place in the modifier. A node entering or leaving a modifier that stays attached attaches or detaches on its own. Property nodes detach in the reverse of the order the modifier declared them last, so a node putting back what it captured finds every node declared before it still attached.
+Core runs `onAttach()`, `update(node)` and `onReset()` in declaration order. It runs `onDetach()` and releases properties in reverse order. From a lifecycle callback, `visitDeclaredNodes` can see attached additive and layout peers whose callbacks are still pending.
 
 A reused component creates every node again from the next modifier applied to it; a component moved to another parent with `movableContent` keeps its nodes. A move within one composition runs no callback. Moved into another composition, such as out of content set with `setContent` into the composition around it, the nodes of every component in the moved content detach as a whole from the one and attach as a whole to the other: each runs `onDetach()`, then `onAttach()` and its element's `update(node)` again. A node keeps its fields across the move, so a node that skips a write equal to the last one it made must forget that write in `onDetach()`, or the `update(node)` after the move skips it. Detaching drops the reads a node observed and the work it requested there, so a node observes again from `onAttach()`, as on its first attach. The nodes of a deactivated component are already detached and run nothing. Once every element that wrote a property has left the modifier, the property is back to the value it had before the modifier wrote it, unless an element declares a narrower `restores` policy.
 
@@ -141,8 +135,7 @@ A listener that throws from `onAttached` has the throw reported to the thread's 
 A throw out of an element's `create()` or `update(node)`, or a node's `onAttach()`, ends the recomposer that drives the content, as any throw while changes are applied does. A throw out of a node's `onReset()` or `onDetach()` does not: it is reported to the thread's uncaught-exception handler, and the node resets or detaches as if the callback had returned. What it leaves the modifier's nodes in is fixed:
 
 - A node whose `onAttach()` threw is detached at once: its `onDetach()` runs, its `coroutineScope` is cancelled and its observed reads are cleared. `onDetach()` must therefore tolerate an `onAttach()` that did not finish. A throw from that `onDetach()` is suppressed on the `onAttach()` failure, not reported.
-- A node whose `onAttach()` returned runs `onDetach()` exactly once when it detaches, even where its element's `update` then threw.
-- An additive or parent-layout slot whose replacement node could not be created keeps the node it had. A replacement that attached and then threw in `update` takes the slot, and the node it replaced detaches.
+- If a target is incompatible or `create()` throws, the pass applies no incoming declarations. Departing nodes still detach, and retained writers reapply values restored by those departures. If `onAttach()` or `update(node)` throws, earlier declarations stay applied and nodes that already departed stay detached.
 
 ## Styling with a `style` parameter
 

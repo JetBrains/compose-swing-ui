@@ -115,6 +115,8 @@ private class KeyStrokeElement(
     override val targetType: Class<JComponent> get() = JComponent::class.java
     override val additive: Boolean get() = true
 
+    override val heldProperties: Set<String> get() = emptySet()
+
     override fun create(): Node = Node()
 
     override fun update(node: Node) {

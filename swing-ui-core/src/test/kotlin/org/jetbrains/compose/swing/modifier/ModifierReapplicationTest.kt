@@ -11,8 +11,10 @@ import org.jetbrains.compose.swing.modifier.appearance.name
 import org.jetbrains.compose.swing.modifier.listener.ListenerRegistration
 import org.jetbrains.compose.swing.modifier.listener.listener
 import org.jetbrains.compose.swing.node.CreatedNodeHolder
+import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.TestCompositionOwner
 import org.jetbrains.compose.swing.node.attachedTo
+import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
@@ -28,6 +30,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotSame
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -323,6 +326,8 @@ class ModifierReapplicationTest {
 
         override val additive: Boolean get() = true
 
+        override val heldProperties: Set<String> get() = emptySet()
+
         override fun create(): Node = Node(listener)
 
         override fun update(node: Node) {
@@ -477,29 +482,23 @@ class ModifierReapplicationTest {
     }
 
     @Test
-    fun aSubscriptionSlotRefusingTheElementDeclaredForItKeepsTheOneItHolds() {
+    fun aDepartingSubscriptionDoesNotKeepListeningWhenAnotherClassIsRefused() = runComposeSwingTest {
         var enterCount = 0
-        val holder = CreatedNodeHolder(JButton("Save")).attachedTo(TestCompositionOwner())
-        holder.applyModifierDiff(SwingModifier.then(HoverCallbackElement { enterCount++ }))
-        val button = holder.component
-        button.dispatchEvent(mouseEntered(button))
-        assertEquals(1, enterCount, "the declared listener should fire while it stands")
-
-        // A conditional modifier hands the position an element of another kind, and the component is not
-        // the target that one requires. The slot cannot host it, and the refusal leaves the slot with
-        // the only node it has - the one it was holding.
-        assertFailsWith<IllegalStateException> {
-            holder.applyModifierDiff(SwingModifier.then(TextFieldOnlyElement()))
+        var replace by mutableStateOf(false)
+        setContent {
+            val modifier =
+                if (replace) TextFieldOnlyElement() else HoverCallbackElement { enterCount++ }
+            SwingNode(factory = { JButton("Save") }, modifier = modifier)
         }
+        val button = onNodeOfType<JButton>().fetch()
+        button.dispatchEvent(mouseEntered(button))
+        assertEquals(1, enterCount)
+
+        replace = true
+        assertFailsWith<IllegalStateException> { awaitIdle() }
 
         button.dispatchEvent(mouseEntered(button))
-        assertEquals(2, enterCount, "the slot that could not be replaced still holds its listener")
-
-        // The node is released, which takes every slot apart. A slot already taken apart would fail here.
-        holder.resetModifierState()
-
-        button.dispatchEvent(mouseEntered(button))
-        assertEquals(2, enterCount, "releasing the node removes the listener exactly once")
+        assertEquals(1, enterCount, "the departing subscription removed its listener")
     }
 
     @Test
@@ -608,43 +607,46 @@ class ModifierReapplicationTest {
     }
 
     @Test
-    fun aChainIsAppliedAgainAfterAPassThatThrewPartWayThroughIt() {
-        // A pass can throw after a slot is already installed - an element whose target the component is
-        // not, reached once an earlier one has attached. What the modifier declared is then recorded for
-        // slots the pass did not reach, so the next pass has to write against what the slots hold
-        // rather than against the order the failed pass left behind.
+    fun aChainAppliesWhenRedeclaredAfterAnIncompatibleTargetIsRefused() = runSwingTest {
         val writes = AtomicInteger()
-        val holder = CreatedNodeHolder(JButton("Save")).attachedTo(TestCompositionOwner())
+        val owner = TestCompositionOwner()
+        val holder = CreatedNodeHolder(JButton("Save")).attachedTo(owner)
+        val button = holder.component
         holder.applyModifierDiff(SwingModifier.name("blue"))
 
         assertFailsWith<IllegalStateException> {
             holder.applyModifierDiff(
                 SwingModifier
-                    .name("blue")
+                    .name("red")
                     .then(CountingToolTipElement("hello", writes))
                     .then(TextFieldOnlyPropertyElement("accelerator")),
             )
         }
-        assertEquals(1, writes.get(), "the slot the failed pass reached is written once")
+        assertEquals("blue", button.name, "the failed pass leaves the standing property unwritten")
+        assertEquals(0, writes.get(), "target checks precede the earlier element's write")
+        assertNull(button.toolTipText)
 
         holder.applyModifierDiff(SwingModifier.name("blue").then(CountingToolTipElement("hello", writes)))
 
-        val button = holder.component
         assertEquals("blue", button.name, "the modifier the pass after the failure declares is applied")
-        assertEquals("hello", button.toolTipText, "including the slot the failed pass had already installed")
-        assertEquals(2, writes.get(), "that slot is written against what it holds, not reused against a lost order")
+        assertEquals("hello", button.toolTipText)
+        assertEquals(1, writes.get(), "the compatible pass writes the tooltip for the first time")
+
+        holder.resetModifierState()
+
+        assertNull(button.toolTipText)
+        owner.dispose()
     }
 
     @Test
-    fun aSlotAPassThatThrewInstalledComesApartBeforeTheDeclaredOnes() {
+    fun onlyTheStandingNodesDetachAfterAnIncompatibleTargetIsRefused() = runSwingTest {
         val order = ArrayList<String>()
-        val holder = CreatedNodeHolder(JButton("Save")).attachedTo(TestCompositionOwner())
+        val owner = TestCompositionOwner()
+        val holder = CreatedNodeHolder(JButton("Save")).attachedTo(owner)
         holder.applyModifierDiff(
             SwingModifier.then(DetachOrderElement("first", order)).then(DetachOrderElement("second", order)),
         )
 
-        // The pass throws after installing "third", so nothing records where the modifier declared it. Its
-        // slot is the most recently attached, which is what its place in the unwind is taken from.
         assertFailsWith<IllegalStateException> {
             holder.applyModifierDiff(
                 SwingModifier
@@ -658,7 +660,8 @@ class ModifierReapplicationTest {
 
         holder.resetModifierState()
 
-        assertEquals(listOf("third", "second", "first"), order, "the slot with no declared place comes apart first")
+        assertEquals(listOf("second", "first"), order, "release detaches the standing nodes in reverse order")
+        owner.dispose()
     }
 
     @Test

@@ -11,7 +11,7 @@ import org.jetbrains.compose.swing.modifier.PropertyFootprint
 import org.jetbrains.compose.swing.modifier.PropertyRewrites
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.WriteMode
-import org.jetbrains.compose.swing.modifier.reassertPropertySlotsFrom
+import org.jetbrains.compose.swing.modifier.reassertPropertiesBefore
 import org.jetbrains.compose.swing.util.fastForEach
 import org.jetbrains.compose.swing.util.fastForEachReversed
 import java.awt.Component
@@ -27,6 +27,7 @@ internal class StyleableProperties {
         incoming: List<PropertyElement<*, *>>,
         mode: WriteMode,
         style: StyleNode,
+        within: PropertyFootprint? = null,
     ): Boolean {
         var written = detachDeparted(incoming, style)
         if (reconcileCaptures(incoming)) written = true
@@ -42,10 +43,14 @@ internal class StyleableProperties {
                     checkNotNull(standing[found])
                 }
             if (placeEntry(entry, i, found)) rewriting = true
-            val writes = rewriting || mode.writes(entry.element, element)
+            val writes = !entry.attached || rewriting || mode.writes(entry.element, element)
             val registrationChanged = entry.rebind(element)
-            if (!entry.attached || writes || registrationChanged) {
+            val changed = writes || registrationChanged
+            if (changed || within?.overlaps(element.heldProperties) == true) {
                 if (entry.attached) entry.write() else entry.attach()
+                if (changed) within?.add(element.heldProperties)
+            }
+            if (changed) {
                 written = true
                 rewriting = true
             }
@@ -157,6 +162,10 @@ internal class StyleableProperties {
             if (entry.attached && entry.element.heldProperties.any { it in names }) holds = true
         }
         return holds
+    }
+
+    fun collectHeldProperties(names: MutableSet<String>) {
+        entries?.fastForEach { if (it.attached) names.addAll(it.element.heldProperties) }
     }
 
     fun detach() {
@@ -315,6 +324,7 @@ internal class PropertyEntry(
 
     fun write() {
         val holder = checkNotNull(owner.holder)
+        holder.declaration.flushLayout()
         holder.owner?.diagnostics.watchWrite(this) {
             val ordering = rewrites
             if (ordering == null) {
@@ -418,9 +428,5 @@ internal class PropertyEntry(
 
 /** Reasserts modifier declarations whose properties a departing style declaration restored. */
 private fun StyleNode.reassertReleased(names: Set<String>) {
-    holder?.modifierState?.reassertPropertySlotsFrom(
-        component,
-        holder?.owner?.diagnostics,
-        except = this,
-    ) { it.element.affectsProperties(names) }
+    holder?.modifierState?.reassertPropertiesBefore(this, names)
 }

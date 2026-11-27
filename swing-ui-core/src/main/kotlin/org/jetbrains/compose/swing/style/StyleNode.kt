@@ -19,20 +19,24 @@ import org.jetbrains.compose.swing.modifier.PropertyFootprint
 import org.jetbrains.compose.swing.modifier.RestorePolicy
 import org.jetbrains.compose.swing.modifier.RewriteScope
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.SwingModifierState
 import org.jetbrains.compose.swing.modifier.WriteMode
 import org.jetbrains.compose.swing.modifier.attachElement
 import org.jetbrains.compose.swing.modifier.detachAndRemove
-import org.jetbrains.compose.swing.modifier.diffKeyedElements
+import org.jetbrains.compose.swing.modifier.diffComponentElements
 import org.jetbrains.compose.swing.modifier.handDeclaredNodes
+import org.jetbrains.compose.swing.modifier.isStandingFor
 import org.jetbrains.compose.swing.modifier.rewriteRecordsFrom
 import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.node.checkParentElementsAccepted
 import org.jetbrains.compose.swing.node.observeReads
-import org.jetbrains.compose.swing.node.parentReads
 import org.jetbrains.compose.swing.node.receivesAllComponents
 import org.jetbrains.compose.swing.node.restyleBelow
+import org.jetbrains.compose.swing.util.fastAny
 import org.jetbrains.compose.swing.util.fastFirstOrNull
 import org.jetbrains.compose.swing.util.fastForEach
+import org.jetbrains.compose.swing.util.fastForEachIndexed
+import org.jetbrains.compose.swing.util.fastMap
 import java.awt.Component
 
 /**
@@ -51,7 +55,11 @@ private fun attachLayoutNode(
 ) {
     val state = checkNotNull(holder.modifierState)
     val record = ParentLayoutNodeRecord.mark(element, holder, element.key, declaringNode)
-    record.runAttachLifecycle(state, diagnostics)
+    try {
+        record.runAttachLifecycle(state, diagnostics)
+    } finally {
+        if (record.isStanding) record.commit()
+    }
 }
 
 /**
@@ -72,9 +80,6 @@ internal open class StyleElement<S : ComponentStyleScope, T>(
     override val restores: RestorePolicy get() = RestorePolicy.None
 
     override val heldProperties: Set<String> get() = emptySet()
-
-    // A style's property set is known only after its body runs and can change on the next resolve.
-    override fun affectsProperties(names: Set<String>): Boolean = names.isNotEmpty()
 
     override val name: String get() = "styleable"
 
@@ -130,7 +135,7 @@ internal class OrderedStyleElement<S : ComponentStyleScope, T>(
     kind: SwingStyleKind<S, T>,
     style: SwingStyle<S>,
     state: T,
-    ordinal: Int,
+    val ordinal: Int,
 ) : StyleElement<S, T>(kind, style, state) {
     override val key: Any = StyleKey(ordinal)
 
@@ -144,8 +149,8 @@ private data class StyleKey(
 /**
  * Resolves a component's style and writes each property it sets through a property slot of its own, diffed the
  * way the keyed slots of a modifier are: an equal property is reused, a changed one written, and one that leaves
- * the style restored. A parent-layout element the style sets is declared to the parent after the modifier's own,
- * a node-backed one through a layout slot of its own.
+ * the style restored. Styles declare parent layout after direct modifier declarations. Node-backed elements have
+ * layout slots of their own.
  *
  * A resolve with a style to run or a providing ancestor to read runs inside the node's observed reads, so a
  * snapshot state the style reads, including what a providing ancestor provides, resolves it again. A resolve that
@@ -159,10 +164,8 @@ internal class StyleNode(
     internal var previousStyle: StyleNode? = null
     internal var nextStyle: StyleNode? = null
 
-    private var properties: StyleableProperties? = null
-
-    /** Whether an attached style property holds one of [names]. */
-    internal fun holdsAny(names: Set<String>): Boolean = properties?.holdsAny(names) == true
+    internal var properties: StyleableProperties? = null
+        private set
 
     override fun diagnosticsFor(given: SwingCompositionDiagnostics?): SwingCompositionDiagnostics? = null
 
@@ -313,6 +316,14 @@ internal class StyleNode(
         mode: WriteMode = WriteMode.ReuseEqual,
     ): Boolean {
         val holder = checkNotNull(holder) { "Node is not attached" }
+        return holder.declaration.duringLayoutPass { resolveInPass(holder, element, mode) }
+    }
+
+    private fun resolveInPass(
+        holder: SwingNodeHolder<*>,
+        element: StyleElement<*, *>,
+        mode: WriteMode,
+    ): Boolean {
         val within = replayFootprint
         replayFootprint = null
         // The node is reused across kinds, so the requirement is that of the element last applied, not of the first.
@@ -337,14 +348,14 @@ internal class StyleNode(
             }
         // A collection that threw left the node stale, so the next resolve collects again.
         isStale = false
-        // Attached slots can reuse equal declarations when no earlier slot wrote. A replay within a footprint writes
-        // only what changed, then the entries overlapping it.
+        // A footprint can require an equal declaration to write on its turn.
         val updating =
             when {
                 ownStyle == null -> WriteMode.RewriteEqual
                 within != null -> WriteMode.ReuseEqual
                 else -> mode
             }
+        val reattaches = holdsDetachedElementsWithin(within)
         // A successful apply sets it again; an apply that throws leaves no element behind.
         ownStyle = null
         return try {
@@ -354,14 +365,13 @@ internal class StyleNode(
                     properties = StyleableProperties()
                 }
                 val invalidates =
-                    applyCollected(element, collected, updating, publication?.value ?: ProvidedStyles.Empty, properties)
-                if (within != null) {
-                    // Writes again the descriptor entries and custom records of this style overlapping [within].
-                    properties?.refresh(mode, within)
-                    ComponentNodeType.refresh(holder.modifierState?.records, holder, this, mode, within) || invalidates
-                } else {
-                    invalidates
-                }
+                    applyCollected(element, collected, updating, publication?.value ?: ProvidedStyles.Empty, within)
+                // Elements written in place replay within the footprint at their declaration position; reattached ones
+                // are refreshed here.
+                val refreshed =
+                    reattaches && ComponentNodeType.refresh(holder.modifierState?.records, holder, this, mode, within)
+                collected.addPropertiesTo(within.takeIf { reattaches })
+                refreshed || invalidates
             }
         } finally {
             collected?.release()
@@ -416,9 +426,7 @@ internal class StyleNode(
     /**
      * Detaches every slot and clears what this node provided, even when a step throws. Property slots keep their
      * nodes across moves. The next resolve attaches the declared property slots again in declared order.
-     * Layout declarations rebuild against the new parent on that resolve. A style its holder's modifier drops
-     * declares the holder's layout again without it; a style detached as the whole modifier comes apart only
-     * withdraws its detached layout nodes from what the host last received.
+     * Layout declarations rebuild against the new parent on that resolve.
      * The first failure propagates, with the later ones suppressed on it.
      */
     override fun onDetach() {
@@ -442,22 +450,10 @@ internal class StyleNode(
             }
         }
         departingLayout.fastForEach { failure = collectFailure(failure) { it.node.detach() } }
-        if (departingLayout.isNotEmpty()) failure = collectFailure(failure) { holder?.handDeclaredNodes() }
-        if (declaredLayout.isNotEmpty()) {
-            failure =
-                collectFailure(failure) {
-                    val styled = holder
-                    if (styled != null && styled.owner?.updateBatch?.diffingState === styled.modifierState) {
-                        styled.declaration.restateStyleLayout(this) {
-                            declaredLayout = emptyList()
-                            false
-                        }
-                    } else {
-                        declaredLayout = emptyList()
-                        styled?.declaration?.withdrawLayoutNodes()
-                    }
-                }
+        if (departingLayout.isNotEmpty()) {
+            failure = collectFailure(failure) { holder?.handDeclaredNodes() }
         }
+        if (declaredLayout.isNotEmpty()) holder?.declaration?.markLayoutDirty()
         declaredLayout = emptyList()
         records?.clear(ParentLayoutNodeType, this)
         holdsLayoutNodes = false
@@ -475,7 +471,7 @@ internal class StyleNode(
     }
 
     /**
-     * Reconciles layout nodes while publishing the incoming declaration even after a failed update.
+     * Reconciles layout nodes and records the declaration for the next layout publication boundary.
      *
      * @param holder the component declaring the layout elements to its parent.
      * @param declared the replacement layout declarations in write order.
@@ -497,55 +493,73 @@ internal class StyleNode(
         val diagnostics = holder.owner?.diagnostics
         val state = checkNotNull(holder.modifierState)
         val previousNodes = layoutNodes
+        val previous = declaredLayout
+        var reached = 0
         var nodesChanged = false
-        holder.declaration.restateStyleLayout(this) {
-            var written = false
-            try {
-                state.records?.standing(ParentLayoutNodeType, this)?.fastForEach { record ->
-                    if (!declared.any { it.key == record.key && it is ParentLayoutNodeElement<*> }) {
-                        state.records?.detachAndRemove(record, diagnostics)
-                        nodesChanged = true
-                    }
+        try {
+            state.records?.standing(ParentLayoutNodeType, this)?.fastForEach { record ->
+                if (!elements.fastAny { it.key == record.key && it is ParentLayoutNodeElement<*> }) {
+                    state.records?.detachAndRemove(record, diagnostics)
+                    nodesChanged = true
                 }
-                declared.fastForEach { element ->
-                    if (element is ParentLayoutNodeElement<*>) {
-                        val record = state.records?.get(ParentLayoutNodeType, this, element.key)
-                        when {
-                            record == null -> {
-                                attachLayoutNode(holder, this, element, diagnostics)
-                                nodesChanged = true
-                            }
-
-                            !NodeRecord.canUpdate(record, element) -> {
-                                state.records?.detachAndRemove(record, diagnostics)
-                                attachLayoutNode(holder, this, element, diagnostics)
-                                nodesChanged = true
-                            }
-
-                            !mode.reuse(record, element) -> {
-                                record.updateTo(
-                                    element,
-                                    holder.component,
-                                    diagnostics,
-                                    WriteMode.ReuseEqual,
-                                )
-                                if (holder.declaration.parentReads(record.node)) written = true
-                                nodesChanged = true
-                            }
-                        }
-                    }
+            }
+            elements.fastForEachIndexed { index, element ->
+                reached = index + 1
+                if (
+                    element is ParentLayoutNodeElement<*> &&
+                    state.reconcileLayoutNode(holder, this, element, diagnostics, mode)
+                ) {
+                    nodesChanged = true
                 }
-            } finally {
-                declaredLayout = elements
-                holdsLayoutNodes = state.records?.fastFirstOrNull {
+            }
+        } finally {
+            declaredLayout = layoutAfterReconciliation(elements, previous, reached)
+            if (previous != declaredLayout) holder.declaration.markLayoutDirty()
+            holdsLayoutNodes =
+                state.records?.fastFirstOrNull {
                     it.isStandingFor(ParentLayoutNodeType, this) && it.node.isAttached
                 } != null
-            }
-            nodesChanged = nodesChanged || previousNodes != layoutNodes
-            written
         }
-        return nodesChanged
+        return nodesChanged || previousNodes != layoutNodes
     }
+}
+
+private fun SwingModifierState.reconcileLayoutNode(
+    holder: SwingNodeHolder<*>,
+    declaringNode: StyleNode,
+    element: ParentLayoutNodeElement<*>,
+    diagnostics: SwingCompositionDiagnostics?,
+    mode: WriteMode,
+): Boolean {
+    val record = records?.get(ParentLayoutNodeType, declaringNode, element.key)
+    if (record == null || !NodeRecord.canUpdate(record, element)) {
+        if (record != null) records?.detachAndRemove(record, diagnostics)
+        attachLayoutNode(holder, declaringNode, element, diagnostics)
+        return true
+    }
+
+    val rewrite = !mode.reuse(record, element)
+    if (rewrite) record.updateTo(element, holder.component, diagnostics, WriteMode.ReuseEqual)
+    return rewrite
+}
+
+private fun layoutAfterReconciliation(
+    elements: List<ParentLayoutElement>,
+    previous: List<ParentLayoutElement>,
+    reached: Int,
+): List<ParentLayoutElement> {
+    if (reached == elements.size) return elements
+    return buildList {
+        elements.fastForEachIndexed { index, element ->
+            val value = if (index < reached) element else previous.fastFirstOrNull { it.key == element.key }
+            if (value != null) add(value)
+        }
+    }
+}
+
+/** Adds the properties held by the descriptor entries this style has attached to [names]. */
+internal fun StyleNode.collectDescriptorProperties(names: MutableSet<String>) {
+    properties?.collectHeldProperties(names)
 }
 
 /**
@@ -568,13 +582,15 @@ internal fun StyleNode.rewriteSlotsFrom(
     if (holder == null || records == null) return false
     val diagnostics = holder.owner?.diagnostics
     val rewritten =
-        rewriteRecordsFrom(records, RewriteScope(this), { record, mode ->
+        rewriteRecordsFrom(records, this, { record, mode ->
             if (record.refresh(holder.component, diagnostics, mode)) onInvalidates()
-        }, from, footprint)
+        }, from, RewriteScope(footprint))
     if (rewritten) {
-        rewriteRecordsFrom(records, RewriteScope(null), { record, mode ->
+        val batch = holder.owner?.updateBatch
+        val ordered = batch?.takeIf { it.diffingState === holder.modifierState }?.diffingRecords
+        rewriteRecordsFrom(records, null, { record, mode ->
             if (record.node !== this && record.refresh(holder.component, diagnostics, mode)) onInvalidates()
-        }, { it.node === this }, footprint)
+        }, { it.node === this }, RewriteScope(footprint, ordered))
     }
     return rewritten
 }
@@ -661,28 +677,29 @@ internal class ProvidedStyles private constructor(
  * @param collected the resolved declarations, or `null` when no style ran.
  * @param mode whether equal declarations may be reused or must be written again.
  * @param previous the previously published styles whose unchanged values may be retained.
- * @param table the retained descriptor properties, or `null` when none have been declared.
+ * @param within the footprint of an earlier write that requires overlapping declarations to write.
  */
 private fun StyleNode.applyCollected(
     element: StyleElement<*, *>,
     collected: StyleCollection?,
     mode: WriteMode,
     previous: ProvidedStyles,
-    table: StyleableProperties?,
+    within: PropertyFootprint?,
 ): Boolean {
     val holder = checkNotNull(holder)
     val declarations = collected?.declarations.orEmpty()
     val state = checkNotNull(holder.modifierState)
-    val properties = collected?.properties.orEmpty()
+    val table = properties
+    val elements = collected?.properties.orEmpty()
     val layoutElements = collected?.layoutElements.orEmpty()
     val detached = ComponentNodeType.hasDetached(state.records, this)
     var invalidates =
         if (detached) {
-            table?.resolve(declarations, mode, this)
-            attachNodes(holder, properties, holder.owner?.diagnostics)
+            table?.resolve(declarations, mode, this, within)
+            attachNodes(holder, elements, holder.owner?.diagnostics)
         } else {
-            holder.diffKeyedElements(properties, mode, this, { table?.rewriteReleased(it) }) {
-                if (table?.resolve(declarations, mode, this) == true) WriteMode.RewriteEqual else mode
+            holder.diffComponentElements(elements, this, within, { table?.rewriteReleased(it) }) {
+                if (table?.resolve(declarations, mode, this, within) == true) WriteMode.RewriteEqual else mode
             }
         }
     val declaresLayout =
@@ -700,6 +717,13 @@ private fun StyleNode.applyCollected(
     return invalidates
 }
 
+private fun StyleCollection?.addPropertiesTo(within: PropertyFootprint?) {
+    if (within != null) this?.properties?.fastForEach { within.add(it.heldProperties) }
+}
+
+private fun StyleNode.holdsDetachedElementsWithin(within: PropertyFootprint?): Boolean =
+    within != null && ComponentNodeType.hasDetached(holder?.modifierState?.records, this)
+
 /** Reattaches retained style properties, dropping unattached records after any failed step. */
 private fun StyleNode.attachNodes(
     holder: SwingNodeHolder<*>,
@@ -714,7 +738,6 @@ private fun StyleNode.attachNodes(
             record.clear()
         }
     }
-    records.order.commit(this, properties)
     var invalidates = false
     try {
         properties.fastForEach { element ->
@@ -748,7 +771,7 @@ private fun StyleNode.attachNodes(
                 record.clear()
             }
         }
-        records.order.commit(this, properties)
+        records.order.commit(this, properties.fastMap { records.get(ComponentNodeType, this, it.key) })
     }
     return invalidates
 }

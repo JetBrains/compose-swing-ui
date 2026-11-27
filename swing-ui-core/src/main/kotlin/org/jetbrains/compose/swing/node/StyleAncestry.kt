@@ -4,12 +4,14 @@ package org.jetbrains.compose.swing.node
 import org.jetbrains.compose.swing.modifier.ComponentNodeType
 import org.jetbrains.compose.swing.modifier.SwingModifierState
 import org.jetbrains.compose.swing.modifier.applyModifierDiff
+import org.jetbrains.compose.swing.modifier.isStandingFor
 import org.jetbrains.compose.swing.style.AllComponents
 import org.jetbrains.compose.swing.style.StyleElement
 import org.jetbrains.compose.swing.style.StyleNode
 import org.jetbrains.compose.swing.style.UnstyledComponent
 import org.jetbrains.compose.swing.style.collectsNothingUnder
 import org.jetbrains.compose.swing.util.fastForEach
+import org.jetbrains.compose.swing.util.fastForEachReversed
 
 internal fun SwingModifierState.finishStyleReconciliation() {
     var previous: StyleNode? = null
@@ -35,9 +37,10 @@ internal inline fun SwingModifierState.forEachStyle(
     holder: SwingNodeHolder<*>? = null,
     block: (StyleNode) -> Unit,
 ) {
-    if (holder?.owner?.updateBatch?.diffingState === this) {
-        records?.fastForEach { record ->
-            if (record.isStandingFor(ComponentNodeType, null)) {
+    val batch = holder?.owner?.updateBatch
+    if (batch != null && batch.diffingState === this) {
+        (batch.diffingRecords ?: records)?.fastForEach { record ->
+            if (record != null && record.isStandingFor(ComponentNodeType, null)) {
                 val style = record.node as? StyleNode
                 if (style != null) block(style)
             }
@@ -56,9 +59,10 @@ internal inline fun SwingModifierState.forEachStyleReversed(
     holder: SwingNodeHolder<*>? = null,
     block: (StyleNode) -> Unit,
 ) {
-    if (holder?.owner?.updateBatch?.diffingState === this) {
-        records?.asReversed()?.fastForEach { record ->
-            if (record.isStandingFor(ComponentNodeType, null)) {
+    val batch = holder?.owner?.updateBatch
+    if (batch != null && batch.diffingState === this) {
+        (batch.diffingRecords ?: records)?.fastForEachReversed { record ->
+            if (record != null && record.isStandingFor(ComponentNodeType, null)) {
                 val style = record.node as? StyleNode
                 if (style != null) block(style)
             }
@@ -157,9 +161,5 @@ internal fun SwingNodeHolder<*>.refreshStyle() {
         state.ancestorsChanged = false
         if (hasStaleStyleSlots(state)) applyModifierDiff(state.declared)
     }
-    var first: StyleNode? = null
-    state.forEachStyle(this) {
-        if (first == null && it.isStale) first = it
-    }
-    first?.restyle()
+    refreshLocalConsumers(refreshLocalMap = false)
 }

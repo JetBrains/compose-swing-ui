@@ -43,6 +43,7 @@ import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.requireInheritableIsNotAdditive
 import org.jetbrains.compose.swing.modifier.layout.checkOnePlacement
 import org.jetbrains.compose.swing.node.CompositionLocalConsumerModifierNode
+import org.jetbrains.compose.swing.node.ModifierLayoutPass
 import org.jetbrains.compose.swing.node.SwingCompositionOwner
 import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.node.SwingNodeUpdater
@@ -51,16 +52,18 @@ import org.jetbrains.compose.swing.node.finishStyleReconciliation
 import org.jetbrains.compose.swing.node.forEachStyle
 import org.jetbrains.compose.swing.node.observeReads
 import org.jetbrains.compose.swing.node.observesLocals
-import org.jetbrains.compose.swing.node.parentReads
 import org.jetbrains.compose.swing.node.requireOwner
 import org.jetbrains.compose.swing.node.runReportingUncaught
+import org.jetbrains.compose.swing.style.StyleElement
 import org.jetbrains.compose.swing.style.StyleNode
 import org.jetbrains.compose.swing.style.UnstyledComponent
+import org.jetbrains.compose.swing.style.requireKindTarget
 import org.jetbrains.compose.swing.style.rewriteSlotsFrom
-import org.jetbrains.compose.swing.util.fastFirstOrNull
+import org.jetbrains.compose.swing.util.fastAny
+import org.jetbrains.compose.swing.util.fastFilter
 import org.jetbrains.compose.swing.util.fastForEach
-import org.jetbrains.compose.swing.util.fastForEachIn
 import org.jetbrains.compose.swing.util.fastForEachIndexed
+import org.jetbrains.compose.swing.util.fastForEachReversed
 import java.awt.Component
 import java.beans.PropertyChangeEvent
 
@@ -149,9 +152,9 @@ public interface SwingModifier {
     }
 
     /**
-     * Returns a modifier that applies this one and then [other]. For two non-[additive][NodeElement.additive]
-     * elements sharing a [NodeElement.key], the later one wins; two [additive][NodeElement.additive] elements
-     * each keep their own slot and both stay installed.
+     * Returns a modifier that applies this one and then [other] in declaration order.
+     * The last non-[additive][NodeElement.additive] element of each [NodeElement.key] takes precedence.
+     * Each [additive][NodeElement.additive] element keeps its own slot.
      *
      * @return the two applied in order; this modifier itself where [other] is the empty modifier.
      */
@@ -221,7 +224,7 @@ public interface SwingModifier {
             }
 
         /**
-         * Runs once every node of the chain is attached. Runs again only after [onDetach].
+         * Runs in modifier declaration order once the node is attached. Runs again only after [onDetach].
          * A component that moves into another composition detaches its nodes and attaches them again there; a move
          * within one composition runs neither.
          *
@@ -235,8 +238,8 @@ public interface SwingModifier {
         public open fun onAttach() {}
 
         /**
-         * Runs when the entry leaves the modifier or the node is released, deactivated or reused, while every
-         * node of its chain is still attached.
+         * Runs in reverse declaration order when the entry leaves the modifier or the node is released,
+         * deactivated or reused, while the nodes being detached are still attached.
          * It also runs when the component moves into another composition.
          *
          * A throw is reported to the thread's uncaught-exception handler and the node detaches, as if this had
@@ -253,16 +256,26 @@ public interface SwingModifier {
         public open fun onReset() {}
 
         /**
-         * Visits the nodes of the modifier this node is attached in that hold a place in it, in the order the
-         * modifier declares them: every [ComponentNode] of an [additive][NodeElement.additive] element, and
-         * every [ParentLayoutNode][org.jetbrains.compose.swing.layout.ParentLayoutNode], including the ones the
-         * component's style declares, which come last. This node is among them if it is one of those. Visits
-         * nothing while this node is not attached.
+         * Visits the attached [additive][NodeElement.additive] [ComponentNode]s and [ParentLayoutNode]s in
+         * declaration order. During [onAttach], [onDetach] and [onReset], this includes entering and departing
+         * nodes that are still attached. Layout nodes declared by a style appear at that style's position.
+         * Visits nothing while this node is detached.
          *
          * @param block called with each node, in declaration order.
          */
         public fun visitDeclaredNodes(block: (Node) -> Unit) {
-            holder?.visitDeclaredNodes(block)
+            holder?.visitDeclaredNodes(includeLifecycleNodes = true, block = block)
+        }
+
+        private inline fun duringLifecycleCallback(callback: () -> Unit) {
+            val state = holder?.modifierState ?: return callback()
+            val previous = state.inNodeLifecycleCallback
+            state.inNodeLifecycleCallback = true
+            try {
+                callback()
+            } finally {
+                state.inNodeLifecycleCallback = previous
+            }
         }
 
         internal fun requireOwner(): SwingCompositionOwner =
@@ -283,7 +296,7 @@ public interface SwingModifier {
 
         internal open fun runAttachLifecycle() {
             check(isAttached) { "attach(holder) must run before runAttachLifecycle()" }
-            onAttach()
+            duringLifecycleCallback { onAttach() }
         }
 
         /**
@@ -292,17 +305,20 @@ public interface SwingModifier {
          */
         internal fun runDetachLifecycle(reportCallbackFailure: Boolean = true) {
             check(isAttached) { "The modifier node is detached multiple times" }
-            if (reportCallbackFailure) runReportingUncaught { onDetach() } else onDetach()
+            duringLifecycleCallback {
+                if (reportCallbackFailure) runReportingUncaught { onDetach() } else onDetach()
+            }
         }
 
         internal fun reset() {
             check(isAttached) { "reset() called on a node that is not attached" }
-            runReportingUncaught { onReset() }
+            duringLifecycleCallback { runReportingUncaught { onReset() } }
         }
 
         /** Marks the node detached once [runDetachLifecycle] has run, cancelling [coroutineScope]. */
         internal fun detach() {
             check(isAttached) { "Cannot detach a node that is not attached" }
+            if (this is ParentLayoutNode) holder?.declaration?.markLayoutDirty()
             try {
                 scope?.cancel(ModifierNodeDetachedCancellationException())
             } finally {
@@ -326,10 +342,14 @@ public interface SwingModifier {
      * component moves into another composition, to restore a captured original or remove an installed listener.
      * A reused or deactivated node gets [onReset] first.
      *
-     * Property nodes come apart in the reverse of the order the modifier declared them last, so a node
-     * putting back what it read finds every node declared before it still attached. Subscription nodes are
-     * held by position instead, and come apart after the property diff has restored what left the modifier
-     * and applied what remains installed, so what one of them reads as it goes is what the pass leaves behind.
+     * The modifier checks all targets before creating nodes, and creates every new node before the first
+     * [onAttach]. Attachment, the first update of each node, and reset follow declaration order. Detachment
+     * and release follow reverse declaration order. During lifecycle callbacks, [visitDeclaredNodes] sees the
+     * chain of attached additive and layout nodes, including departing nodes during [onDetach].
+     * Departing nodes detach before the incoming declarations apply. If attachment or update throws, the
+     * declarations before the failure stay applied.
+     * A modifier node that completes [onAttach] stays attached if its first [update][NodeElement.update] throws
+     * and receives [onDetach] once when that attachment ends.
      *
      * Subclass this to back a custom [NodeElement]: capture the property's original in a field in
      * [onAttach], write the new value in `update`, and restore it in [onDetach]. See
@@ -361,15 +381,15 @@ public interface SwingModifier {
         /** What the element declared through [NodeElement.overwrites] and [NodeElement.rewriteOn], while attached. */
         internal var declared: DeclaredOverwrites<T>? = null
 
+        /** Whether a snapshot write invalidated the locals read during this node's last update. */
+        internal var localReadChanged: Boolean = false
+
         internal override fun runAttachLifecycle() {
             val declaration = declared
-            if (declaration == null) {
-                super.runAttachLifecycle()
-                return
-            }
-            declaration.capture()
+            declaration?.capture()
+            holder?.declaration?.flushLayout()
             super.runAttachLifecycle()
-            declaration.listen()
+            declaration?.listen()
         }
 
         /**
@@ -418,9 +438,11 @@ public interface SwingModifier {
      * registers a listener, as `onFocus` does. See [additive] and [key] for how each kind is
      * matched across recompositions.
      *
-     * [equals] and [hashCode] are abstract, so every element states its own equality: the slot skips an
-     * incoming element equal to the one it holds, unless it is a property element and a property
-     * declared before it has already written on this pass - see [update] for that second occasion.
+     * [equals] and [hashCode] define when an incoming element can reuse its node without an [update].
+     * When a property writer changes, moves, joins, or leaves the chain, every later writer updates in
+     * declaration order, including additive writers. An element is a writer for that pass if it has
+     * [heldProperties] before or after the change. Equal elements with no held properties reuse their nodes
+     * without updating.
      * Compare a value structurally - a `data class` says that in one word - and compare anything the
      * node *registers* (a listener, a callback, a binding, a slot attachment) with
      * `===`, since such a field may carry an `equals` of its own under which two instances the node must
@@ -446,15 +468,15 @@ public interface SwingModifier {
          * Identifies the property this element owns. Defaults to the element's runtime class, so each
          * element type is its own identity; override only when distinct instances of the same type must
          * be independent slots (e.g. a client property keyed by its property key). Ignored when
-         * [additive] is `true` (additive elements are matched by position, not by key).
+         * [additive] is `true`. Additive elements match by occurrence among elements of their class.
          */
         public open val key: Any get() = javaClass
 
         /**
          * Whether this element accumulates rather than replaces. `false` (the default) makes it a
          * keyed, last-wins **property** slot - correct for a value like a color or a border. `true`
-         * makes it a positional **subscription** slot - correct for a listener, so two applications
-         * of the same builder both install and both fire instead of one replacing the other.
+         * keeps every occurrence in declaration order. This lets two applications of a listener builder
+         * both install and fire.
          */
         public open val additive: Boolean get() = false
 
@@ -519,7 +541,8 @@ public interface SwingModifier {
 
         /**
          * The properties this element goes on holding while it is installed: the one [name] names, and every
-         * other its own write lands on. Defaults to [name] alone.
+         * other its own write lands on. Defaults to [name] alone. Return an empty set for an element
+         * that writes no component property.
          *
          * A property named here is held whether or not a write of this element's moves it: a coarse
          * declaration re-writing the value already installed holds it the same as one that changes it.
@@ -533,16 +556,15 @@ public interface SwingModifier {
          */
         override val declaredValues: Map<String, Any?> get() = emptyMap()
 
-        /** Whether this declaration can write any of the named properties. */
-        internal open fun affectsProperties(names: Set<String>): Boolean = heldProperties.any { it in names }
+        internal open val liveCallback: Boolean get() = false
 
         /** Creates the stateful node. Called once per slot, when the element first enters the modifier. */
         public abstract fun create(): N
 
         /**
          * Pushes this element's latest data onto [node]. Called on add, on a modifier change that hands
-         * this slot an element unequal to the one it holds, and - for a property element - on a pass
-         * where a property declared before this one has already written.
+         * this slot an element unequal to the one it holds, or when an earlier change requires a property
+         * it holds to be written again.
          *
          * @param node the node [create] returned for this slot, already attached and past
          *   [ComponentNode.onAttach], so [ComponentNode.component] is readable from here.
@@ -690,23 +712,27 @@ internal abstract class NodeRecord<N : SwingModifier.Node, E : SwingModifier.Ele
     /** The node declaring this record, or null for the outer modifier. */
     val declaringNode: SwingModifier.Node?,
 ) : RetainedNodeRecord<N, E>(node, element) {
-    /** Whether a successful reconciliation committed this record's position. */
+    /** Whether reconciliation committed this record's position. */
     var isCommitted: Boolean = false
         private set
 
     /** Whether this record is standing: it has not been withdrawn from its store. */
-    var isStanding: Boolean = true
+    var isStanding: Boolean = false
         private set
+
+    fun publish() {
+        isStanding = true
+    }
 
     /** Marks this record withdrawn from its store. */
     fun withdraw() {
         isStanding = false
     }
 
-    /** Marks this record standing, and its position committed where it is keyed. */
+    /** Marks this record standing and its position committed. */
     fun commit() {
         isStanding = true
-        if (key != null) isCommitted = true
+        isCommitted = true
     }
 
     /** The existing node family used for matching and lifecycle ordering. */
@@ -714,6 +740,13 @@ internal abstract class NodeRecord<N : SwingModifier.Node, E : SwingModifier.Ele
 
     /** Properties this record releases when it leaves its declaring node. */
     open val heldProperties: Set<String> get() = emptySet()
+
+    /** Whether this record writes component properties. */
+    open val writesProperties: Boolean get() = false
+
+    /** Whether the last write threw and the declaration must be retried. */
+    var needsUpdate: Boolean = false
+        private set
 
     /**
      * Reports the consumers affected by an update of this record.
@@ -725,15 +758,6 @@ internal abstract class NodeRecord<N : SwingModifier.Node, E : SwingModifier.Ele
         holder: SwingNodeHolder<*>,
         invalidates: Boolean,
     ): ModifierChanges
-
-    /** Adds this record's parent-layout contribution to [records], if any. */
-    internal open fun contributeParentLayout(records: MutableList<ParentLayoutNodeRecord>) {}
-
-    /** Whether this record is standing for [declaringNode] and, unless [nodeType] is null, in that family. */
-    fun isStandingFor(
-        nodeType: ModifierNodeType<*>?,
-        declaringNode: SwingModifier.Node?,
-    ): Boolean = isStanding && this.declaringNode === declaringNode && (nodeType == null || this.nodeType === nodeType)
 
     /**
      * Inserts this record into [state], runs the node's [SwingModifier.Node.onAttach], then pushes the element onto
@@ -747,14 +771,12 @@ internal abstract class NodeRecord<N : SwingModifier.Node, E : SwingModifier.Ele
      *
      * @param state owns the record and withdraws it if the node's `onAttach` throws.
      * @param diagnostics where a failing callback is reported, or `null` for none.
-     * @param replacing the record this one replaces, which is put back if `onAttach` throws, or `null` for none.
      */
     open fun runAttachLifecycle(
         state: SwingModifierState,
         diagnostics: SwingCompositionDiagnostics?,
-        replacing: NodeRecord<*, *>? = null,
     ): Boolean {
-        state.insert(this, replacing)
+        state.insert(this)
         // Re-throws every exception after withdrawing the record and detaching the node; catching Throwable ensures
         // errors during attach are unwound rather than leaving a half-attached node in the chain.
         try {
@@ -762,14 +784,13 @@ internal abstract class NodeRecord<N : SwingModifier.Node, E : SwingModifier.Ele
         } catch (
             @Suppress("TooGenericExceptionCaught") failure: Throwable,
         ) {
-            if (replacing != null) checkNotNull(state.records).insert(replacing, this)
             state.records?.withdraw(this)
             // The caller gets the attach failure, so a throw from the rollback is suppressed on it, not reported.
             collectFailure(failure) { detach(diagnostics, reportCallbackFailure = false) }
             clear()
             throw failure
         }
-        return refresh(checkNotNull(node.holder).component, null, WriteMode.ReuseEqual)
+        return updateTo(element, checkNotNull(node.holder).component, null, WriteMode.ReuseEqual)
     }
 
     /**
@@ -812,7 +833,10 @@ internal abstract class NodeRecord<N : SwingModifier.Node, E : SwingModifier.Ele
         mode: WriteMode,
     ): Boolean {
         this.element = this.element.javaClass.cast(element)
-        return refresh(target, diagnostics, mode)
+        needsUpdate = true
+        val invalidates = refresh(target, diagnostics, mode)
+        needsUpdate = false
+        return invalidates
     }
 
     /**
@@ -827,6 +851,8 @@ internal abstract class NodeRecord<N : SwingModifier.Node, E : SwingModifier.Ele
      * @param incoming the declaration the pass being applied declares in this record's place.
      */
     abstract fun reuse(incoming: SwingModifier.Element): Boolean
+
+    open fun reuseDuringRewrite(incoming: SwingModifier.Element): Boolean = false
 
     /**
      * Pushes the retained declaration onto the node under [mode]'s ordering policy.
@@ -854,21 +880,39 @@ internal abstract class NodeRecord<N : SwingModifier.Node, E : SwingModifier.Ele
         ): Boolean = element.javaClass === record.element.javaClass
 
         /**
-         * Creates and marks attached the node of [element], an entry of [ModifierPartition.positional].
+         * Creates and marks attached the node of [element], an entry of [ModifierPartition.elements].
          *
          * @param element the declaration the new record holds.
          * @param holder the holder whose component the node targets.
+         * @param declaringNode the node declaring the record, or `null` for the outer modifier.
          */
         fun mark(
             element: SwingModifier.Element,
             holder: SwingNodeHolder<*>,
+            declaringNode: SwingModifier.Node? = null,
         ): NodeRecord<*, *> =
             when (element) {
-                is SwingModifier.NodeElement<*, *> -> ComponentNodeRecord.mark(element, holder)
-                else -> ParentLayoutNodeRecord.mark(element as ParentLayoutNodeElement<*>, holder)
+                is SwingModifier.NodeElement<*, *> -> {
+                    ComponentNodeRecord.mark(
+                        element,
+                        holder,
+                        if (element.additive) null else element.key,
+                        declaringNode,
+                    )
+                }
+
+                else -> {
+                    ParentLayoutNodeRecord.mark(element as ParentLayoutNodeElement<*>, holder)
+                }
             }
     }
 }
+
+/** Whether this record is standing for [declaringNode] and, unless [nodeType] is null, in that family. */
+internal fun NodeRecord<*, *>.isStandingFor(
+    nodeType: ModifierNodeType<*>?,
+    declaringNode: SwingModifier.Node?,
+): Boolean = isStanding && this.declaringNode === declaringNode && (nodeType == null || this.nodeType === nodeType)
 
 /**
  * The record of a [SwingModifier.NodeElement], whose node writes onto the component: the target is injected before
@@ -899,15 +943,22 @@ internal class ComponentNodeRecord<T : Component, N : SwingModifier.ComponentNod
             return if (overwrites.isEmpty()) held else overwrites.mapTo(HashSet(held)) { it.name }
         }
 
+    override val writesProperties: Boolean
+        get() = element.writesComponentProperties
+
     override fun updateChanges(
         holder: SwingNodeHolder<*>,
         invalidates: Boolean,
-    ): ModifierChanges = if (invalidates) ModifierChanges.ListenerNeedsUpdatedNodes else ModifierChanges.None
+    ): ModifierChanges =
+        if (invalidates && (key == null || node is StyleNode)) {
+            ModifierChanges.ListenerNeedsUpdatedNodes
+        } else {
+            ModifierChanges.None
+        }
 
     override fun runAttachLifecycle(
         state: SwingModifierState,
         diagnostics: SwingCompositionDiagnostics?,
-        replacing: NodeRecord<*, *>?,
     ): Boolean {
         var invalidates = false
         val rewriteOn = element.rewriteOn
@@ -918,7 +969,7 @@ internal class ComponentNodeRecord<T : Component, N : SwingModifier.ComponentNod
         // A record's install is one write however the node splits it: some capture an original in onAttach and
         // write the declaration in update, others write in onAttach and have nothing to add.
         node.diagnosticsFor(diagnostics).watchWrite(this) {
-            invalidates = super.runAttachLifecycle(state, diagnostics, replacing)
+            invalidates = super.runAttachLifecycle(state, diagnostics)
         }
         return invalidates
     }
@@ -959,6 +1010,8 @@ internal class ComponentNodeRecord<T : Component, N : SwingModifier.ComponentNod
         return runAttachLifecycle(state, diagnostics)
     }
 
+    override fun reuseDuringRewrite(incoming: SwingModifier.Element): Boolean = !writesProperties && reuse(incoming)
+
     // Only a component element is paired with a component record.
     override fun reuse(incoming: SwingModifier.Element): Boolean {
         if (!canUpdate(this, incoming) ||
@@ -984,11 +1037,13 @@ internal class ComponentNodeRecord<T : Component, N : SwingModifier.ComponentNod
     ): Boolean {
         val element = element
         val node = node
+        node.localReadChanged = false
         var invalidates = false
         node.diagnosticsFor(diagnostics).watchWrite(this) {
             // Re-checks the target type: the component is stable, but re-narrowing keeps the error path
             // identical to first apply.
             checkedTarget(element, target)
+            node.holder?.declaration?.flushLayout()
             if (node is CompositionLocalConsumerModifierNode) {
                 node.observeReads(OnLocalReadChanged) { invalidates = update(element, node, mode) }
             } else {
@@ -1006,8 +1061,7 @@ internal class ComponentNodeRecord<T : Component, N : SwingModifier.ComponentNod
 
     companion object {
         /**
-         * Checks the component of [holder] with [checkedTarget], creates a node for [element] and marks it
-         * attached in the modifier of [holder], without running its `onAttach`.
+         * Creates a node for a target-checked [element] and marks it attached without running its `onAttach`.
          *
          * Typing [N] here keeps `create()`/`update()` together with no cast: the returned record holds the
          * concrete node, so a later recomposition pushes fresh data without re-narrowing the node's type.
@@ -1023,7 +1077,6 @@ internal class ComponentNodeRecord<T : Component, N : SwingModifier.ComponentNod
             key: Any? = null,
             declaringNode: SwingModifier.Node? = null,
         ): ComponentNodeRecord<T, N> {
-            checkedTarget(element, holder.component)
             val node = element.create()
             node.attach(holder)
             return ComponentNodeRecord(node, element, key, declaringNode)
@@ -1046,13 +1099,7 @@ internal class ParentLayoutNodeRecord(
     override fun updateChanges(
         holder: SwingNodeHolder<*>,
         invalidates: Boolean,
-    ): ModifierChanges =
-        (if (invalidates) ModifierChanges.ListenerNeedsUpdatedNodes else ModifierChanges.None) +
-            (if (holder.declaration.parentReads(node)) ModifierChanges.ParentLayoutUpdated else ModifierChanges.None)
-
-    override fun contributeParentLayout(records: MutableList<ParentLayoutNodeRecord>) {
-        records.add(this)
-    }
+    ): ModifierChanges = if (invalidates) ModifierChanges.ListenerNeedsUpdatedNodes else ModifierChanges.None
 
     override fun reuse(incoming: SwingModifier.Element): Boolean {
         if (!canUpdate(this, incoming) || element != incoming) return false
@@ -1060,19 +1107,12 @@ internal class ParentLayoutNodeRecord(
         return true
     }
 
-    /**
-     * Detaches the node, then [withdraws][org.jetbrains.compose.swing.node.ParentDeclaration.withdrawLayoutNodes] it
-     * from what the measuring parent of its component last received, even when the detach fails.
-     */
-    override fun detach(
+    override fun runAttachLifecycle(
+        state: SwingModifierState,
         diagnostics: SwingCompositionDiagnostics?,
-        reportCallbackFailure: Boolean,
-    ) {
-        val declaration = node.holder?.declaration
-        runEveryStep(
-            { super.detach(diagnostics, reportCallbackFailure) },
-            { declaration?.withdrawLayoutNodes()?.revalidate() },
-        )
+    ): Boolean {
+        node.holder?.declaration?.markLayoutDirty()
+        return super.runAttachLifecycle(state, diagnostics)
     }
 
     @Suppress("UNCHECKED_CAST") // The record's node was created by an element of this element's class.
@@ -1082,6 +1122,7 @@ internal class ParentLayoutNodeRecord(
         mode: WriteMode,
     ): Boolean {
         val element = element
+        node.holder?.declaration?.markLayoutWrite(node)
         (element as ParentLayoutNodeElement<ParentLayoutNode>).update(node)
         checkDeclaration(node, element)
         return node.shouldAutoInvalidate
@@ -1130,15 +1171,14 @@ internal class NodeRecords : AbstractList<NodeRecord<*, *>>() {
     /** Committed positions followed by additions from an unfinished reconciliation. */
     private val records = ArrayList<NodeRecord<*, *>>(1)
 
-    /** The occupied positions, including empty committed positions. */
-    override val size: Int get() = records.size
-
-    /**
-     * How many positional records of the outer modifier the store holds. A positional record is never committed,
-     * so it leaves the store when it is withdrawn and every one held is standing.
-     */
+    /** The outer records handed to a declared-nodes listener, including positions awaiting reconciliation. */
     var positionalCount: Int = 0
         private set
+
+    private val NodeRecord<*, *>.isOuterPositional: Boolean get() = key == null && declaringNode == null
+
+    /** The occupied positions, including empty committed positions. */
+    override val size: Int get() = records.size
 
     /**
      * Reads an occupied physical position, including a withdrawn committed record.
@@ -1155,7 +1195,7 @@ internal class NodeRecords : AbstractList<NodeRecord<*, *>>() {
      * @param declaringNode the node declaring the records.
      */
     fun standing(
-        nodeType: ModifierNodeType<*>,
+        nodeType: ModifierNodeType<*>?,
         declaringNode: SwingModifier.Node?,
     ): List<NodeRecord<*, *>> {
         val standing = ArrayList<NodeRecord<*, *>>()
@@ -1188,36 +1228,27 @@ internal class NodeRecords : AbstractList<NodeRecord<*, *>>() {
     }
 
     /**
-     * Publishes a record before attachment, keeping a replaced or committed position.
+     * Publishes a record before attachment, keeping its committed position.
      *
      * @param record the record to publish.
-     * @param from the record whose position [record] takes, or `null` for none.
      */
-    fun insert(
-        record: NodeRecord<*, *>,
-        from: NodeRecord<*, *>? = null,
-    ) {
-        if (!record.isStanding) record.commit()
-        val index =
-            records.indexOfFirst { standing ->
-                val sameKey = record.key != null && record.key == standing.key
-                val sameDeclaringNode =
+    fun insert(record: NodeRecord<*, *>) {
+        record.publish()
+        records.fastForEachIndexed { index, standing ->
+            val sameKey =
+                record.key != null && record.key == standing.key &&
                     record.nodeType === standing.nodeType && record.declaringNode === standing.declaringNode
-                standing === from || (sameKey && sameDeclaringNode)
+            if (standing === record || sameKey) {
+                if (standing.isCommitted) record.commit()
+                if (standing.isOuterPositional) positionalCount--
+                if (record.isOuterPositional) positionalCount++
+                records[index] = record
+                return
             }
-        if (index >= 0) {
-            val standing = records[index]
-            if (standing.isCommitted) record.commit()
-            if (standing.isOuterPositional) positionalCount--
-            if (record.isOuterPositional) positionalCount++
-            records[index] = record
-            return
         }
         if (record.isOuterPositional) positionalCount++
         records.add(record)
     }
-
-    private val NodeRecord<*, *>.isOuterPositional: Boolean get() = key == null && declaringNode == null
 
     /**
      * Withdraws a failed attachment without running its rollback callbacks.
@@ -1226,9 +1257,17 @@ internal class NodeRecords : AbstractList<NodeRecord<*, *>>() {
      */
     fun withdraw(record: NodeRecord<*, *>) {
         record.withdraw()
-        if (record.isCommitted) return
-        val index = records.indexOfFirst { it === record }
-        if (index >= 0) removeAt(index)
+        if (!record.isCommitted) remove(record)
+    }
+
+    /** Drops a released record from its physical position. */
+    fun remove(record: NodeRecord<*, *>) {
+        records.fastForEachIndexed { index, standing ->
+            if (standing === record) {
+                removeAt(index)
+                return
+            }
+        }
     }
 
     /**
@@ -1241,10 +1280,10 @@ internal class NodeRecords : AbstractList<NodeRecord<*, *>>() {
         nodeType: ModifierNodeType<*>,
         declaringNode: SwingModifier.Node?,
     ) {
-        val dropped = records.filter { it.nodeType === nodeType && it.declaringNode === declaringNode }
-        dropped.asReversed().fastForEach { record ->
+        val dropped = records.fastFilter { it.nodeType === nodeType && it.declaringNode === declaringNode }
+        dropped.fastForEachReversed { record ->
             record.clear()
-            removeAt(records.indexOfFirst { it === record })
+            remove(record)
         }
     }
 
@@ -1254,144 +1293,56 @@ internal class NodeRecords : AbstractList<NodeRecord<*, *>>() {
         positionalCount = 0
     }
 
+    private fun removeAt(index: Int) {
+        if (records[index].isOuterPositional) positionalCount--
+        records.removeAt(index)
+    }
+
     /** The physical order of declarations within this record store. */
     val order = DeclarationOrder()
 
     /** Ordering within this record store. */
     inner class DeclarationOrder {
-        /**
-         * Commits the keyed declaration order of the standing record of each of [elements], skipping elements
-         * with none.
-         *
-         * @param declaringNode the node declaring the records, or `null` for the outer modifier.
-         * @param elements the keyed declarations, in declared order.
-         */
+        /** Commits the outer chain or one style's component records in declaration order. */
         fun commit(
             declaringNode: SwingModifier.Node?,
-            elements: List<SwingModifier.NodeElement<*, *>>,
-        ): Boolean = commit(declaringNode, elements, emptyList())
-
-        /**
-         * Commits the combined positional order of the standing records, one for each of [families], which states
-         * the family of each declaration in order.
-         *
-         * @param families the family of each positional declaration, in declared order.
-         */
-        fun commitPositional(families: List<ModifierNodeType<*>>): Boolean = commit(null, null, families)
-
-        /** Commits the keyed order of [keyed], or the positional order of [families] where [keyed] is `null`. */
-        private fun commit(
-            declaringNode: SwingModifier.Node?,
-            keyed: List<SwingModifier.NodeElement<*, *>>?,
-            families: List<ModifierNodeType<*>>,
-        ): Boolean {
-            if (matchesOrder(declaringNode, keyed, families)) return false
-            val ordered = ArrayList<NodeRecord<*, *>>((keyed?.size ?: 0) + families.size)
-            forEachInOrder(declaringNode, keyed, families) { ordered.add(it) }
-            return replace(declaringNode, if (keyed == null) null else ComponentNodeType, ordered)
-        }
-
-        /**
-         * Commits [ordered] among the records of one declaring node.
-         *
-         * @param declaringNode the node declaring the records, or `null` for the outer modifier.
-         * @param nodeType the family of the keyed records ordered, or `null` for the positional records.
-         * @param ordered the records in their new order.
-         */
-        fun replace(
-            declaringNode: SwingModifier.Node?,
-            nodeType: ModifierNodeType<*>?,
-            ordered: List<NodeRecord<*, *>>,
-        ): Boolean {
-            var moved = false
-            var position = 0
-            val surplus = ArrayList<Int>(0)
-            records.fastForEachIndexed { index, record ->
-                if (record.isOrderedFor(declaringNode, nodeType)) {
-                    if (position >= ordered.size) {
-                        surplus.add(index)
-                    } else {
-                        val next = ordered[position++]
-                        if (record !== next) moved = true
-                        records[index] = next
-                        if (nodeType != null) next.commit()
-                    }
-                }
-            }
-            surplus.asReversed().fastForEach { removeAt(it) }
-            return moved
-        }
-
-        private fun NodeRecord<*, *>.isOrderedFor(
-            declaringNode: SwingModifier.Node?,
-            nodeType: ModifierNodeType<*>?,
-        ): Boolean =
-            this.declaringNode === declaringNode &&
-                if (nodeType == null) key == null else this.nodeType === nodeType && key != null
-
-        /** Visits the standing records of the incoming declarations without committing their order. */
-        private inline fun forEachInOrder(
-            declaringNode: SwingModifier.Node?,
-            keyed: List<SwingModifier.NodeElement<*, *>>?,
-            families: List<ModifierNodeType<*>>,
-            action: (NodeRecord<*, *>) -> Unit,
+            ordered: List<NodeRecord<*, *>?>,
         ) {
-            if (keyed != null) {
-                keyed.fastForEach { element ->
-                    val record = get(ComponentNodeType, declaringNode, element.key)
-                    if (record != null) action(record)
+            val nodeType = if (declaringNode == null) null else ComponentNodeType
+            var position = 0
+            var surplus = 0
+            records.fastForEachIndexed { index, record ->
+                if (record.declaringNode !== declaringNode || (nodeType != null && record.nodeType !== nodeType)) {
+                    return@fastForEachIndexed
                 }
-                return
-            }
-            var componentIndex = 0
-            var layoutIndex = 0
-            families.fastForEach { family ->
-                if (family === ComponentNodeType) {
-                    val component = nextPositionalIndex(componentIndex, ComponentNodeType, declaringNode)
-                    componentIndex = component + 1
-                    if (component < size) action(this@NodeRecords[component])
+                while (position < ordered.size && ordered[position]?.isStanding != true) position++
+                if (position == ordered.size) {
+                    surplus++
                 } else {
-                    val layout = nextPositionalIndex(layoutIndex, ParentLayoutNodeType, declaringNode)
-                    layoutIndex = layout + 1
-                    if (layout < size) action(this@NodeRecords[layout])
+                    val next = checkNotNull(ordered[position++])
+                    if (record.isOuterPositional) positionalCount--
+                    if (next.isOuterPositional) positionalCount++
+                    records[index] = next
+                    next.commit()
                 }
             }
+            if (surplus != 0) prune(declaringNode, nodeType, surplus)
         }
 
-        /** Commits matching keyed positions without building a permutation. */
-        private fun matchesOrder(
+        private fun prune(
             declaringNode: SwingModifier.Node?,
-            keyed: List<SwingModifier.NodeElement<*, *>>?,
-            families: List<ModifierNodeType<*>>,
-        ): Boolean {
-            val nodeType = if (keyed == null) null else ComponentNodeType
-            var index = 0
-            forEachInOrder(declaringNode, keyed, families) { next ->
-                run {
-                    records.fastForEachIn(index until size) {
-                        if (it.isOrderedFor(declaringNode, nodeType)) return@run
-                        index++
-                    }
-                }
-                if (index == size || this@NodeRecords[index++] !== next) return false
-            }
-            var matches = true
-            records.fastForEachIn(index until size) {
-                if (it.isOrderedFor(declaringNode, nodeType)) matches = false
-            }
-            if (matches && nodeType != null) {
-                records.fastForEach { record ->
-                    if (record.isStandingFor(nodeType, declaringNode) && record.key != null) record.commit()
+            nodeType: ModifierNodeType<*>?,
+            surplus: Int,
+        ) {
+            var remaining = surplus
+            for (index in records.lastIndex downTo 0) {
+                val record = records[index]
+                if (record.declaringNode === declaringNode && (nodeType == null || record.nodeType === nodeType)) {
+                    removeAt(index)
+                    if (--remaining == 0) return
                 }
             }
-            return matches
         }
-    }
-
-    /** Removes one occupied position without retaining its references. */
-    private fun removeAt(index: Int) {
-        if (records[index].isOuterPositional) positionalCount--
-        records.removeAt(index)
     }
 }
 
@@ -1400,7 +1351,11 @@ internal class NodeRecords : AbstractList<NodeRecord<*, *>>() {
  * runs only while the node is attached, so the node's modifier state is still there.
  */
 private val OnLocalReadChanged: (SwingModifier.ComponentNode<*>) -> Unit = { node ->
-    node.holder?.modifierState?.refreshLocalConsumer(node)
+    val holder = node.holder
+    if (holder != null) {
+        node.localReadChanged = true
+        holder.owner?.updateBatch?.holdForRestyle(holder)
+    }
 }
 
 /**
@@ -1417,6 +1372,9 @@ public class SwingModifierState internal constructor() {
      */
     internal var ancestorsChanged: Boolean = false
 
+    /** Whether a node on this component is running a lifecycle callback. */
+    internal var inNodeLifecycleCallback: Boolean = false
+
     /** The linked style declarations, kept separately from their descriptor entries. */
     internal var firstStyle: StyleNode? = null
 
@@ -1424,40 +1382,14 @@ public class SwingModifierState internal constructor() {
     internal var records: NodeRecords? = null
         private set
 
-    /** How many positional records the modifier holds. */
-    internal val positionalCount: Int get() = records?.positionalCount ?: 0
-
     /**
      * Publishes a node without allocating storage for an empty modifier.
      *
      * @param record the record to publish.
-     * @param replacing the record [record] replaces, or `null` for none.
      */
-    internal fun insert(
-        record: NodeRecord<*, *>,
-        replacing: NodeRecord<*, *>? = null,
-    ) {
+    internal fun insert(record: NodeRecord<*, *>) {
         val records = records ?: NodeRecords().also { records = it }
-        records.insert(record, replacing)
-    }
-
-    /**
-     * Records the declaration whose application completed.
-     *
-     * @param modifier the declaration that was applied.
-     */
-    internal fun adopt(modifier: SwingModifier) {
-        applied = modifier
-        hasApplied = true
-    }
-
-    /**
-     * Puts back the declaration [startWrite] returned, for a write that applied nothing.
-     *
-     * @param held the declaration [startWrite] returned.
-     */
-    internal fun restore(held: SwingModifier) {
-        applied = held
+        records.insert(record)
     }
 
     /** Whether a declaration has been applied: a state created only to hold a style has not. */
@@ -1465,9 +1397,6 @@ public class SwingModifierState internal constructor() {
 
     /** Whether a declaration applied or a failed one awaits its retry; a state holding only a style has neither. */
     internal val hasApplication: Boolean get() = hasApplied || !finished
-
-    /** Whether a chain entering this state attaches whole: no node is installed and no declaration has applied. */
-    internal val attachesWholeChain: Boolean get() = records == null && !hasApplied
 
     /**
      * Records application keys before diffing and reports whether they changed.
@@ -1503,32 +1432,61 @@ public class SwingModifierState internal constructor() {
     /** [applied], or [SwingModifier] where the last write threw. */
     internal val declared: SwingModifier get() = if (applied is UnfinishedPass) SwingModifier else applied
 
-    /**
-     * Whether the nodes last handed to a [DeclaredNodesListener] were any. Every pass that finishes hands over the
-     * [records] it changed and the layout nodes the style declares, so outside a pass that threw the nodes in effect
-     * are the ones last handed.
-     */
-    internal val handedNodes: Boolean get() = (applied as? UnfinishedPass)?.handedNodes ?: hasPositionalRecords
+    /** Whether the listener last received nodes. An unfinished pass retains the last handoff. */
+    internal var handedNodes: Boolean
+        get() = (applied as? UnfinishedPass)?.handedNodes ?: hasPositionalRecords
+        set(value) {
+            if (!finished) applied = if (value) UnfinishedPass.Handed else UnfinishedPass.NoneHanded
+        }
 
     /** Whether the modifier declares positional records or its style has attached layout nodes. */
     private val hasPositionalRecords: Boolean
         get() {
-            if (positionalCount != 0) return true
+            if ((records?.positionalCount ?: 0) != 0) return true
             var holds = false
             forEachStyle { if (it.holdsLayoutNodes) holds = true }
             return holds
         }
 
     /**
-     * Marks the records as holding no declaration until [applied] is written again, and returns what [applied] held.
-     * A write that throws leaves the mark in place.
+     * Passes the previous declaration to [write], or null if a write was unfinished.
+     * Adopts a non-null result and restores the entry value for a null result.
+     * Returns whether nodes were handed before the write. A throw leaves the write unfinished.
      */
-    internal fun startWrite(): SwingModifier {
+    internal inline fun writeModifier(write: (before: SwingModifier?) -> SwingModifier?): Boolean {
+        val held = beginWrite()
+        val marker = unfinishedPass
+        val modifier = write(if (held === marker) null else held)
+        endWrite(held, modifier)
+        return marker.handedNodes
+    }
+
+    /**
+     * Marks the write unfinished unless one already is.
+     * Returns the declaration held before, or the marker if a write was unfinished.
+     */
+    internal fun beginWrite(): SwingModifier {
         val held = applied
         if (held !is UnfinishedPass) {
             applied = if (hasPositionalRecords) UnfinishedPass.Handed else UnfinishedPass.NoneHanded
         }
         return held
+    }
+
+    /** The marker [beginWrite] left in effect. */
+    internal val unfinishedPass: UnfinishedPass get() = applied as UnfinishedPass
+
+    /** Adopts [modifier] or, for null, puts [held] back. */
+    internal fun endWrite(
+        held: SwingModifier,
+        modifier: SwingModifier?,
+    ) {
+        if (modifier == null) {
+            applied = held
+        } else {
+            applied = modifier
+            hasApplied = true
+        }
     }
 
     private var propertyCaptures: PropertyCaptures? = null
@@ -1559,23 +1517,11 @@ public class SwingModifierState internal constructor() {
      */
     private var declaredKeys: List<Any?>? = null
 
-    /**
-     * Every standing record in the order the records come apart: the property records in the reverse of the order
-     * the modifier declared them last, then the additive component records from the end - the order
-     * [applyModifierDiff] unwinds a departed record of each kind in - then the parent-layout records.
-     */
+    /** The outer modifier's standing records in reverse declaration order. */
     internal fun standingInUnwindOrder(): List<NodeRecord<*, *>> {
         val unwinding = ArrayList<NodeRecord<*, *>>()
-        val records = records ?: return unwinding
-        val reversed = records.asReversed()
-        reversed.fastForEach { record ->
-            if (record.isStandingFor(ComponentNodeType, null) && record.key != null) unwinding.add(record)
-        }
-        reversed.fastForEach { record ->
-            if (record.isStandingFor(ComponentNodeType, null) && record.key == null) unwinding.add(record)
-        }
-        records.fastForEach { record ->
-            if (record.isStandingFor(ParentLayoutNodeType, null)) unwinding.add(record)
+        records?.fastForEachReversed { record ->
+            if (record.isStandingFor(null, null)) unwinding.add(record)
         }
         return unwinding
     }
@@ -1591,8 +1537,8 @@ public class SwingModifierState internal constructor() {
      * @param diagnostics where a failing callback is reported, or `null` for none.
      */
     internal fun unwindComponentNodes(diagnostics: SwingCompositionDiagnostics?): Boolean {
-        val unwinding = standingInUnwindOrder().filter { it.nodeType === ComponentNodeType }
-        val removed = unwinding.any { it.key == null }
+        val unwinding = standingInUnwindOrder().fastFilter { it.nodeType === ComponentNodeType }
+        val removed = unwinding.fastAny { it.key == null }
         try {
             unwinding.detachAll(diagnostics)
         } finally {
@@ -1618,63 +1564,57 @@ public class SwingModifierState internal constructor() {
         node: SwingModifier.ComponentNode<*>,
         overwritten: Set<String>? = null,
     ) {
-        val holder = node.holder
-        val diagnostics = holder?.owner?.diagnostics
-        val handed = handedNodes
-        val held = startWrite()
+        val holder = checkNotNull(node.holder) { "Node is not attached" }
+        val diagnostics = holder.owner?.diagnostics
         var needsDeclaredNodes = false
-        val footprint = overwritten?.let { PropertyFootprint(it) }
-        if (!rewritePropertySlotsFrom(
-                node.component,
-                diagnostics,
-                onInvalidates = { needsDeclaredNodes = true },
-                footprint = footprint,
-            ) { it.node === node }
-        ) {
-            val rewritten = records?.fastFirstOrNull { it.key == null && it.node === node }
-            if (rewritten != null) {
-                if (rewritten.refresh(node.component, diagnostics, mode = WriteMode.ReuseEqual)) {
-                    needsDeclaredNodes = true
-                }
-            } else {
-                // A node a style's slot holds is stored in the modifier's records with that style as its declaring
-                // node, so when no record above holds it, the lookup below rewrites each style's slots and only the
-                // style holding it matches.
-                forEachStyle(holder) { style ->
-                    style.rewriteSlotsFrom(
+        val handed =
+            writeModifier {
+                val footprint = overwritten?.let(::PropertyFootprint)
+                val batch = holder.owner?.updateBatch
+                val ordered = if (batch?.diffingState === this) batch.diffingRecords else null
+                if (!rewritePropertySlotsFrom(
+                        node.component,
+                        diagnostics,
                         onInvalidates = { needsDeclaredNodes = true },
-                        footprint = footprint,
+                        scope = RewriteScope(footprint, ordered),
                     ) { record -> record.node === node }
+                ) {
+                    // A style's element declarations belong to that style, so only its own records can match.
+                    forEachStyle(holder) { style ->
+                        style.rewriteSlotsFrom(
+                            onInvalidates = { needsDeclaredNodes = true },
+                            footprint = footprint,
+                        ) { record -> record.node === node }
+                    }
                 }
+                null
             }
-        }
-        applied = held
-        if (holder != null && needsDeclaredNodes) {
+        if (needsDeclaredNodes) {
             holder.notifyDeclaredNodes(chainChanged = true, handedNodes = handed)
         }
     }
 
     /**
      * Updates the first property record selected by [from] and every later property record in declared order.
-     * Later declarations take precedence over earlier writes, as in [diffKeyedElements]. Returns whether
+     * Later declarations take precedence over earlier writes, as in [RecordReconciliation]. Returns whether
      * [from] selected a record.
      *
      * @param target the component the records write to.
      * @param diagnostics where a failing write is reported, or `null` for none.
      * @param onInvalidates called for each record whose update automatically invalidates its consumer.
-     * @param footprint the property names written so far, or `null` to update every later record.
+     * @param scope which later records are updated, and in which order.
      * @param from selects the first record to update.
      */
     internal fun rewritePropertySlotsFrom(
         target: Component,
         diagnostics: SwingCompositionDiagnostics?,
         onInvalidates: () -> Unit = {},
-        footprint: PropertyFootprint? = null,
+        scope: RewriteScope = RewriteScope.All,
         from: (ComponentNodeRecord<*, *>) -> Boolean,
     ): Boolean =
-        rewriteRecordsFrom(records, RewriteScope(null), { record, mode ->
+        rewriteRecordsFrom(records, null, { record, mode ->
             if (record.refresh(target, diagnostics, mode)) onInvalidates()
-        }, from, footprint)
+        }, from, scope)
 }
 
 /**
@@ -1739,90 +1679,90 @@ internal fun SwingNodeUpdater<out Component>.applyModifier(modifier: SwingModifi
 
 /**
  * @param modifier the modifier to diff onto this node's chain.
- * @param needsDeclaredNodes whether a record written in place before this diff holds a node the holder's
- *   [DeclaredNodesListener] needs; the diff reuses that record and hands the nodes over.
- * @param diffLayoutChange the layout declaration change from nodes the linear diff already updated.
  */
-internal fun SwingNodeHolder<*>.applyModifierDiff(
-    modifier: SwingModifier,
-    needsDeclaredNodes: Boolean = false,
-    diffLayoutChange: ModifierChanges = ModifierChanges.None,
-) {
-    // A holder with no installed chain marks it whole before any attachment callback runs.
-    val attachesWholeChain = modifierState?.attachesWholeChain != false
+internal fun SwingNodeHolder<*>.applyModifierDiff(modifier: SwingModifier) {
     val state = modifierState ?: SwingModifierState().also { modifierState = it }
-    // A holder whose last write threw has records holding no declaration: every record is written again, and the
-    // nodes it attached are handed over.
-    val mode = if (state.startWrite() !is UnfinishedPass) WriteMode.ReuseEqual else WriteMode.RewriteEqual
-    val handedNodes = state.handedNodes
-    val initialChange = (mode === WriteMode.RewriteEqual) or needsDeclaredNodes
-
-    val incoming = partitionModifier(modifier, state)
-    val multipleStyles = state.firstStyle?.nextStyle != null || incoming.styleCount > 1
-    val previousStyleLayout = if (multipleStyles) declaration.parentLayoutElements else null
-
-    val chainChanged =
-        reconcileModifierChain(state, incoming, mode, attachesWholeChain, diffLayoutChange) || initialChange
-
-    state.adopt(modifier)
-    if (previousStyleLayout != null && previousStyleLayout != declaration.parentLayoutElements) declaration.reapply()
+    var chainChanged = false
+    val handedNodes =
+        state.writeModifier { before ->
+            val mode = if (before == null) WriteMode.RewriteEqual else WriteMode.ReuseEqual
+            val incoming = partitionModifier(modifier, state)
+            chainChanged = reconcileModifierChain(state, incoming, mode)
+            modifier
+        }
     notifyDeclaredNodes(chainChanged, handedNodes)
+}
+
+/** Unwinds every component node where the incoming keys differ, answering whether the declared chain changed. */
+private fun SwingNodeHolder<*>.unwindOnKeyChange(
+    state: SwingModifierState,
+    incoming: ModifierPartition,
+): Boolean {
+    if (!state.takeKeys(incoming.keys)) return false
+    var heldStyleLayout = false
+    state.forEachStyle(this) { if (it.holdsLayoutNodes) heldStyleLayout = true }
+    return state.unwindComponentNodes(owner?.diagnostics) || heldStyleLayout
 }
 
 private fun SwingNodeHolder<*>.reconcileModifierChain(
     state: SwingModifierState,
     incoming: ModifierPartition,
     mode: WriteMode,
-    wholeChain: Boolean,
-    diffLayoutChange: ModifierChanges,
 ): Boolean {
-    // Read off the owner rather than held: the node is attached to its composition before its update
-    // block runs, so the owner answers for every write this pass makes.
-    val diagnostics = owner?.diagnostics
     val reconcilesStyles = state.firstStyle != null || incoming.styleCount != 0
     // A holder with no owner has no batch to publish the declaration on; a visit mid-pass walks its stored chain.
     val batch = owner?.updateBatch
     val outerState = batch?.diffingState
-    val outerDeclaration = batch?.diffingDeclaration
+    val outerRecords = batch?.diffingRecords
+    val outerLayout = declaration.modifierLayoutPass
     batch?.diffingState = state
-    batch?.diffingDeclaration = null
-    var marked: MarkedChain? = null
+    batch?.diffingRecords = null
     var chainChanged = false
-    var attachesWholeChain = wholeChain
-    try {
-        // A modifier tied to other keys than the ones applied last has its component nodes applied from
-        // scratch rather than diffed: every component record comes apart, putting back what it captured, and the
-        // chain below attaches them afresh. The layout nodes stay installed and are diffed. See [key] for what that is
-        // worth.
-        if (state.takeKeys(incoming.keys)) {
-            var heldStyleLayout = false
-            state.forEachStyle(this) { if (it.holdsLayoutNodes) heldStyleLayout = true }
-            if (state.unwindComponentNodes(diagnostics) || heldStyleLayout) chainChanged = true
-            attachesWholeChain = true
-        }
-        // Published only now, so a node the unwind above detaches visits the order last applied.
-        batch?.diffingDeclaration = incoming.positional
-        // Every node attaching whole is marked before the first onAttach runs; a node entering an installed chain
-        // is marked and run on its own, by the diffs, which find the nodes a whole attach ran installed on their
-        // own elements. The layout nodes go first, so the declaration the parent reads is published before any
-        // component node runs - and, by a pass that throws partway, with the layout nodes installed then.
-        val marksNodes = attachesWholeChain && (incoming.keyed.isNotEmpty() || incoming.positional.isNotEmpty())
-        marked = if (marksNodes) MarkedChain.mark(this, state, incoming) else null
-        if (applyLayoutNodes(state, incoming, marked, mode, diffLayoutChange)) chainChanged = true
-        if (applyComponentSlots(state, incoming, marked, mode)) chainChanged = true
-        if (state.records?.order?.commitPositional(incoming.positionalFamilies) == true) chainChanged = true
-    } finally {
-        // A node this whole attach marked but whose own onAttach never ran - because an earlier node's did and
-        // threw - is attached with no record holding it, the same leak an onAttach that itself throws would leave;
-        // see [MarkedChain.detachOrphaned].
-        try {
-            marked?.detachOrphaned(state)
-        } finally {
+    var reconciled: RecordReconciliation? = null
+    var completed = false
+    runEveryStep(
+        {
+            declaration.duringLayoutPass {
+                declaration.modifierLayoutPass = null
+                val resolved = incoming.resolved()
+                checkOnePlacement(resolved.slot, resolved.declarations)
+                checkDeclaredPlacement(resolved.slot, resolved.declarations)
+                declaration.checkParentElementsAccepted(resolved.declarations)
+                chainChanged = unwindOnKeyChange(state, incoming)
+                val pass = RecordReconciliation(state.records, null, incoming.reconciliationElements)
+                reconciled = pass
+                batch?.diffingRecords = pass.previousOrder
+                pass.detachDeparted(this)
+                val marked = pass.prepare(this)
+                declaredSlot = resolved.slot?.declared()
+                val ordered = incoming.inDeclarationOrder(resolved)
+                if (!declaration.own.matches(ordered, resolved)) {
+                    declaration.modifierLayoutPass =
+                        ModifierLayoutPass(declaration, resolved, ordered, pass.layoutRecords())
+                }
+                batch?.diffingRecords = marked.records
+                runEveryStep(
+                    {
+                        val changes = pass.apply(this, mode, marked)
+                        chainChanged = chainChanged || pass.declaredOrderChanged || changes.needsDeclaredNodes
+                    },
+                    { pass.commit(state.records) },
+                    { marked.detachOrphaned() },
+                )
+            }
+            completed = true
+        },
+        {
+            declaration.modifierLayoutPass = outerLayout
             if (reconcilesStyles) state.finishStyleReconciliation()
             batch?.diffingState = outerState
-            batch?.diffingDeclaration = outerDeclaration
-        }
-    }
+            batch?.diffingRecords = outerRecords
+            val declaredNodesChanged = chainChanged || reconciled?.departedDeclaredNodes == true
+            if (!completed && state.handedNodes && declaredNodesChanged) {
+                notifyDeclaredNodes(chainChanged = true, handedNodes = true)
+            }
+        },
+    )
 
     return chainChanged
 }
@@ -1839,7 +1779,7 @@ private fun SwingNodeHolder<*>.partitionModifier(
     // accumulator, so the walk carries its destinations rather than capturing them. It is sized for the records
     // installed, which a modifier changing its values rather than its shape declares again.
     val installed = state.records?.size ?: 0
-    val incoming = ModifierPartition(installed - state.positionalCount, state.positionalCount, holder = this)
+    val incoming = ModifierPartition(installed, holder = this)
     modifier.foldIn(incoming) { partition, element ->
         partition.take(element)
         partition
@@ -1848,260 +1788,66 @@ private fun SwingNodeHolder<*>.partitionModifier(
     // reaches it too.
     if (incoming.styleCount == 0) incoming.take(UnstyledComponent)
 
-    // A placement says where the node is attached rather than what its component looks like, so the walk
-    // routes it here rather than into a slot, which is what keeps it away from the element diff it has no
-    // node for. The walk has resolved parent declarations, folded their parent data, and retained the
-    // non-data declarations a measuring parent interprets. A modifier declaring a slot with any parent
-    // declaration is refused here.
-    //
-    // Writing it here puts it on the node before the applier reads it: an inserted node runs its update
-    // changes between the applier's top-down and bottom-up passes, and the bottom-up pass is the one
-    // that attaches the component. A modifier declaring no placement leaves nothing to take off and resets
-    // the node to none; applyComponentLayout gates on equality, so an unchanged declaration writes nothing.
-    // The declared host region is recorded rather than filled: the applier alone installs a component
-    // into a region, and it moves one whose modifier declares a region other than the one it is in.
-    val slot = incoming.slot
-    val parentDeclarations = incoming.parentDeclarations
-    checkOnePlacement(slot, parentDeclarations)
-    checkDeclaredPlacement(slot, parentDeclarations)
-    declaration.checkParentElementsAccepted(parentDeclarations)
-    declaredSlot = slot?.declared()
     return incoming
 }
 
-/**
- * Updates the layout nodes of [incoming] and publishes the declaration the parent reads, even if an update throws.
- * Returns whether a node joined, left or needs handing over.
- */
-private fun SwingNodeHolder<*>.applyLayoutNodes(
-    state: SwingModifierState,
-    incoming: ModifierPartition,
-    marked: MarkedChain?,
-    mode: WriteMode,
-    diffLayoutChange: ModifierChanges,
-): Boolean {
-    val diagnostics = owner?.diagnostics
-    // Publish the remaining layout nodes even if their update throws.
-    var chainChanged = false
-    var layoutChange = ModifierChanges.NodesAddedOrRemoved + ModifierChanges.ParentLayoutUpdated
-    try {
-        // Nodes a whole attach just updated hold their elements whatever the last pass left, and joined the chain.
-        val attached = marked?.runLayoutLifecycles(state, diagnostics) == true
-        var changes =
-            updateModifierNodes(
-                this,
-                state,
-                incoming,
-                ParentLayoutNodeType,
-                if (attached) WriteMode.ReuseEqual else mode,
-            )
-        if (attached) changes += ModifierChanges.NodesAddedOrRemoved
-        layoutChange = changes
-        chainChanged = changes.needsDeclaredNodes
-    } finally {
-        layoutChange += diffLayoutChange
-        declaration.applyComponentLayout(incoming.resolved(), incoming.parentLayoutElements, layoutChange)
-    }
-    return chainChanged
-}
-
-/**
- * Runs the component nodes [marked] attaches, or diffs the keyed records of [partition] where none does, then diffs
- * the additive component records. Returns whether a record joined or left the chain, or was written with a new element
- * that automatically invalidates its consumer. A record standing
- * from before this pass reuses an equal element only where [mode] permits it.
- */
-private fun SwingNodeHolder<*>.applyComponentSlots(
-    state: SwingModifierState,
-    partition: ModifierPartition,
-    marked: MarkedChain?,
-    mode: WriteMode,
-): Boolean {
-    val diagnostics = owner?.diagnostics
-    val needsDeclaredNodes =
-        if (marked == null) {
-            diffKeyedElements(partition.keyed, mode)
-        } else {
-            marked.runComponentLifecycles(state, diagnostics)
-        }
-    // A whole attach leaves no component record standing from before this pass.
-    val changes =
-        updateModifierNodes(
-            this,
-            state,
-            partition,
-            ComponentNodeType,
-            if (marked != null) {
-                WriteMode.ReuseEqual
-            } else {
-                mode
-            },
-        )
-    return needsDeclaredNodes || changes.needsDeclaredNodes
-}
-
-/**
- * The nodes of a chain [mark] or [markAttached] marked attached, whose `onAttach` has yet to run.
- *
- * A record is standing before its node's `onAttach` runs and is withdrawn again if `onAttach` throws, so a pass that
- * throws partway leaves the nodes whose `onAttach` did not run withdrawn, as the diff does. The keyed nodes are
- * installed in the order of [ModifierPartition.keyed].
- *
- * [mark] may itself leave a node marked attached whose `onAttach` never got a turn: one it created before an
- * element declared after it failed to be created, or one behind a family whose own `onAttach` threw before this
- * one's had a chance to run. Neither is standing in the records by the time the throw reaches the caller, so nothing
- * else would ever detach them - [mark] unwinds the first kind itself, and [detachOrphaned] the second.
- */
-internal class MarkedChain(
-    private val keyed: List<ComponentNodeRecord<*, *>>,
-    private val components: List<ComponentNodeRecord<*, *>>,
-    private val layoutNodes: List<ParentLayoutNodeRecord>,
+/** Nodes marked attached together, before any of their attachment callbacks run. */
+internal class MarkedChain private constructor(
+    val records: List<NodeRecord<*, *>?>,
+    private val added: List<NodeRecord<*, *>>,
 ) {
-    /**
-     * Runs each parent-layout node - its `onAttach` and its element's `update` - in turn. Returns whether any
-     * joined the chain.
-     */
-    fun runLayoutLifecycles(
-        state: SwingModifierState,
-        diagnostics: SwingCompositionDiagnostics?,
-    ): Boolean {
-        layoutNodes.fastForEach { it.runAttachLifecycle(state, diagnostics) }
-        return layoutNodes.isNotEmpty()
-    }
-
-    /**
-     * Runs each component node in turn, keyed slots first, as the diff attaches them. Returns whether a keyed node's
-     * update automatically invalidates its consumer or a component node joined the chain.
-     */
-    fun runComponentLifecycles(
-        state: SwingModifierState,
-        diagnostics: SwingCompositionDiagnostics?,
-    ): Boolean {
-        var autoInvalidates = false
-        keyed.fastForEach { if (it.runAttachLifecycle(state, diagnostics)) autoInvalidates = true }
-        val ordered = ArrayList<NodeRecord<*, *>>(keyed.size)
-        keyed.fastForEach { if (it.isStanding) ordered.add(it) }
-        state.records?.order?.replace(null, ComponentNodeType, ordered)
-        components.fastForEach { if (it.runAttachLifecycle(state, diagnostics)) autoInvalidates = true }
-        return autoInvalidates || components.isNotEmpty()
-    }
-
-    /** Marks every node attached to [holder], without running any `onAttach`. */
-    fun markAttached(holder: SwingNodeHolder<*>) {
-        keyed.fastForEach { it.node.attach(holder) }
-        components.fastForEach { it.node.attach(holder) }
-        layoutNodes.fastForEach { it.node.attach(holder) }
-    }
-
-    /**
-     * Detaches every node this marked that never joined [state]: one whose `onAttach` never got a turn because an
-     * earlier node's threw first. A node whose own `onAttach` ran - whether it went on to join [state] or threw
-     * and was already detached by [NodeRecord.runAttachLifecycle] - is untouched here; only one still attached and
-     * absent from [SwingModifierState.records] is reached, and it runs no
-     * `onDetach`, since none of its own lifecycle ran either. Every orphan is detached even when detaching one
-     * throws; the first failure propagates, with the later ones suppressed on it.
-     */
-    fun detachOrphaned(state: SwingModifierState) {
-        val records = ArrayList<NodeRecord<*, *>>(keyed.size + components.size + layoutNodes.size)
-        records += keyed
-        records += components
-        records += layoutNodes
+    /** Detaches nodes whose lifecycle never ran, without calling their onDetach. */
+    fun detachOrphaned() {
         var failure: Throwable? = null
-        records.fastForEach { record -> failure = collectFailure(failure) { record.detachIfOrphaned(state) } }
+        added.fastForEachReversed { record ->
+            if (record.isAttached && !record.isStanding) {
+                failure = collectFailure(failure) { record.node.detach() }
+            }
+        }
         failure?.let { throw it }
     }
 
-    private fun NodeRecord<*, *>.detachIfOrphaned(state: SwingModifierState) {
-        if (!isAttached) return
-        var standing = false
-        state.records?.fastForEach { if (it === this) standing = true }
-        if (!standing) node.detach()
-    }
-
     companion object {
-        private fun markKeyed(
-            holder: SwingNodeHolder<*>,
-            partition: ModifierPartition,
-            records: MutableList<ComponentNodeRecord<*, *>>?,
-        ) {
-            partition.keyed.fastForEach { element ->
-                checkNotNull(records).add(ComponentNodeRecord.mark(element, holder, element.key))
-            }
-        }
-
-        private fun markComponents(
-            holder: SwingNodeHolder<*>,
-            elements: List<SwingModifier.Element>,
-            records: MutableList<ComponentNodeRecord<*, *>>?,
-        ) {
-            if (records == null) return
-            elements.fastForEach { element ->
-                if (element is SwingModifier.NodeElement<*, *>) records.add(ComponentNodeRecord.mark(element, holder))
-            }
-        }
-
-        private fun markLayout(
-            holder: SwingNodeHolder<*>,
-            elements: List<SwingModifier.Element>,
-            records: MutableList<ParentLayoutNodeRecord>?,
-        ) {
-            if (records == null) return
-            elements.fastForEach { element ->
-                if (element is ParentLayoutNodeElement<*>) records.add(ParentLayoutNodeRecord.mark(element, holder))
-            }
-        }
-
-        /**
-         * Creates and marks attached a node for every component element of [partition], and for every parent-layout
-         * element where [state] holds no parent-layout record, for a holder attaching its chain whole, without
-         * running any `onAttach`. A node created here is unwound the same way if creating a later element fails,
-         * so a throw partway through never hands the caller a chain holding a leaked node.
-         *
-         * @param holder the holder whose component the nodes target.
-         * @param state the modifier state whose parent-layout records decide whether layout nodes are created.
-         * @param partition the elements to create nodes for.
-         */
+        /** Checks the whole chain before creating and marking any new node. */
         fun mark(
             holder: SwingNodeHolder<*>,
-            state: SwingModifierState,
-            partition: ModifierPartition,
+            elements: List<SwingModifier.Element>,
+            matched: List<NodeRecord<*, *>?>,
+            declaringNode: SwingModifier.Node?,
         ): MarkedChain {
-            val keyedElements = partition.keyed
-            keyedElements.fastForEach { checkedTarget(it, holder.component) }
-            val elements = partition.positional
-            var componentCount = 0
-            elements.fastForEach {
-                if (it is SwingModifier.NodeElement<*, *>) {
-                    checkedTarget(it, holder.component)
-                    componentCount++
+            elements.fastForEach { element ->
+                if (element is StyleElement<*, *>) requireKindTarget(element.kind, holder.component)
+                if (element is SwingModifier.NodeElement<*, *>) checkedTarget(element, holder.component)
+            }
+            val needsNodes =
+                elements.indices.any { index ->
+                    matched[index] == null && elements[index].hasModifierNode
                 }
-            }
-            val layoutNodeCount = elements.size - componentCount
-            // A key change leaves the parent-layout records standing, and the diff pairs them with their elements.
-            val marksLayoutNodes = layoutNodeCount != 0 && state.positionalCount == 0
-            val keyed = if (keyedElements.isEmpty()) null else ArrayList<ComponentNodeRecord<*, *>>(keyedElements.size)
-            val components = if (componentCount == 0) null else ArrayList<ComponentNodeRecord<*, *>>(componentCount)
-            val layoutNodes = if (marksLayoutNodes) ArrayList<ParentLayoutNodeRecord>(layoutNodeCount) else null
-            // Re-throws every exception after detaching all nodes created during the mark pass, so any error
-            // during node instantiation is unwound cleanly.
+            if (!needsNodes) return MarkedChain(matched, emptyList())
+            val marked = ArrayList<NodeRecord<*, *>?>(elements.size)
+            val added = ArrayList<NodeRecord<*, *>>()
+            var completed = false
             try {
-                markKeyed(holder, partition, keyed)
-                markComponents(holder, elements, components)
-                markLayout(holder, elements, layoutNodes)
-            } catch (
-                @Suppress("TooGenericExceptionCaught") failure: Throwable,
-            ) {
-                // Every node created above is attach()ed but has not run its onAttach, so unwinding it undoes
-                // exactly that mark: no onDetach runs for a node whose onAttach never did.
-                keyed?.fastForEach { it.node.detach() }
-                components?.fastForEach { it.node.detach() }
-                layoutNodes?.fastForEach { it.node.detach() }
-                throw failure
+                elements.fastForEachIndexed { index, element ->
+                    val record =
+                        matched[index] ?: if (element.hasModifierNode) {
+                            NodeRecord.mark(element, holder, declaringNode).also { added.add(it) }
+                        } else {
+                            null
+                        }
+                    marked.add(record)
+                }
+                completed = true
+            } finally {
+                if (!completed) added.fastForEachReversed { it.node.detach() }
             }
-            return MarkedChain(keyed.orEmpty(), components.orEmpty(), layoutNodes.orEmpty())
+            return MarkedChain(marked, added)
         }
     }
 }
+
+private val SwingModifier.Element.hasModifierNode: Boolean
+    get() = this is SwingModifier.NodeElement<*, *> || (this is ParentLayoutNodeElement<*> && !isLayoutOnlyElement)
 
 /**
  * Detaches every node of the modifier, both the component nodes and the layout nodes its parent interprets,
@@ -2124,11 +1870,12 @@ internal fun SwingNodeHolder<*>.resetModifierState(reset: Boolean = false) {
     val handedNodes = state?.handedNodes == true
     val unwinding = state?.standingInUnwindOrder().orEmpty()
     try {
-        runEveryStep(
-            { if (reset) unwinding.fastForEach { it.node.reset() } },
-            { unwinding.detachAll(diagnostics) },
-            { declaration.withdrawLayoutNodes()?.let { if (reset) it.revalidate() } },
-        )
+        declaration.duringLayoutPass(withdrawLayout = !reset) {
+            runEveryStep(
+                { if (reset) unwinding.fastForEachReversed { it.node.reset() } },
+                { unwinding.detachAll(diagnostics) },
+            )
+        }
     } finally {
         state?.records?.clear()
         notifyDeclaredNodes(chainChanged = true, handedNodes)

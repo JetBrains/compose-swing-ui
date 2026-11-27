@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.modifier
 
-import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
 import org.jetbrains.compose.swing.core.collectFailure
 import org.jetbrains.compose.swing.node.runReportingUncaught
 import org.jetbrains.compose.swing.util.fastFirstOrNull
@@ -259,12 +258,36 @@ internal class PropertyRewrites {
     }
 }
 
-internal fun SwingModifierState.reassertPropertySlotsFrom(
-    target: Component,
-    diagnostics: SwingCompositionDiagnostics?,
-    except: SwingModifier.Node?,
-    from: (ComponentNodeRecord<*, *>) -> Boolean,
-): Boolean =
-    rewriteRecordsFrom(records, RewriteScope(null, except), { record, _ ->
-        record.refresh(target, diagnostics, WriteMode.RewriteEqual)
-    }, from)
+/** Restores values an earlier modifier declaration still owns after a style releases a property. */
+internal fun SwingModifierState.reassertPropertiesBefore(
+    style: SwingModifier.ComponentNode<*>,
+    names: Set<String>,
+) = reassertProperties(style, names, following = false)
+
+/** Restores values a later modifier declaration still owns after a style's release of a property failed. */
+internal fun SwingModifierState.reassertPropertiesAfter(
+    style: SwingModifier.ComponentNode<*>,
+    names: Set<String>,
+) = reassertProperties(style, names, following = true)
+
+private fun SwingModifierState.reassertProperties(
+    style: SwingModifier.ComponentNode<*>,
+    names: Set<String>,
+    following: Boolean,
+) {
+    val records = records ?: return
+    val owner = style.holder?.owner
+    val batch = owner?.updateBatch
+    val ordered = batch?.takeIf { it.diffingState === this }?.diffingRecords
+    val footprint = PropertyFootprint(names)
+    var passed = false
+    (ordered ?: records.standing(ComponentNodeType, null)).fastForEach { record ->
+        if (record is ComponentNodeRecord<*, *> && record.isStandingFor(ComponentNodeType, null)) {
+            if (record.node === style) {
+                passed = true
+            } else if (passed == following && footprint.overlaps(records, record)) {
+                record.refresh(style.component, owner?.diagnostics, WriteMode.RewriteEqual)
+            }
+        }
+    }
+}

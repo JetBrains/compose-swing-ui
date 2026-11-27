@@ -48,7 +48,7 @@ internal class InsetNode(
 }
 
 /** The measuring manager [InsetProtocol] accepts. */
-internal class InsetLayout : RecordingMeasurementLayout(FlowLayout())
+internal open class InsetLayout : RecordingMeasurementLayout(FlowLayout())
 
 /** A declaration every measuring parent interprets. */
 internal data object MeasuredAnywhere : ParentLayoutElement {

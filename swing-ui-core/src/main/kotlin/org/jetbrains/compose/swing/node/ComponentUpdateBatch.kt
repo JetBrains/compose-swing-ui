@@ -2,8 +2,7 @@
 package org.jetbrains.compose.swing.node
 
 import org.jetbrains.compose.swing.core.beginSection
-import org.jetbrains.compose.swing.modifier.ModifierPartition
-import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.NodeRecord
 import org.jetbrains.compose.swing.modifier.SwingModifierState
 import org.jetbrains.compose.swing.util.fastForEach
 import java.awt.Container
@@ -63,20 +62,11 @@ internal class ComponentUpdateBatch {
      */
     internal val changedGroups = ChangedGroups()
 
-    /**
-     * The modifier state whose chain a modifier pass is diffing against [diffingDeclaration], `null` while no pass
-     * runs. A pass restores the values it found when it ends, whichever way it ends.
-     */
+    /** The modifier state whose chain is being applied, or `null` outside a modifier pass. */
     var diffingState: SwingModifierState? = null
 
-    /**
-     * The [ModifierPartition.positional] the pass diffing [diffingState] is applying, from the point the standing
-     * records are matched to it until the [order][org.jetbrains.compose.swing.modifier.NodeRecords.DeclarationOrder]
-     * commits them. Meanwhile each family of [SwingModifierState.records] holds the records this declares in
-     * its order, followed by any it does not declare until they leave, and the two families are not interleaved
-     * as this declares them.
-     */
-    var diffingDeclaration: List<SwingModifier.Element>? = null
+    /** The records at their incoming declaration positions while [diffingState] is applying them. */
+    var diffingRecords: List<NodeRecord<*, *>?>? = null
 
     /**
      * Opens the section, first discarding what an earlier batch left behind. Called from the applier's
@@ -198,8 +188,8 @@ internal class ComponentUpdateBatch {
      * again the styles those held in turn, and closes the section whichever way that goes - a batch that ends by
      * throwing still leaves no section open.
      *
-     * The host of a group whose declaration changed settles in [GroupDeclarationEffect] instead, once the group's
-     * components have taken that declaration.
+     * The batch refreshes local consumers before [GroupDeclarationEffect] publishes changed group declarations
+     * and settles their hosts.
      *
      * Called from the applier's `onEndChanges`, which is the only place a batch ends.
      */
@@ -259,7 +249,7 @@ internal class ChangedGroups {
         Collections.newSetFromMap(IdentityHashMap())
     }
 
-    /** The members of [hosts], allocated when the first group is recorded. Empty whenever [hosts] is. */
+    /** The members of [hostList], allocated when the first group is recorded. Empty whenever [hostList] is. */
     private val recordedHosts: MutableSet<SwingNodeHolder<*>> by lazy(LazyThreadSafetyMode.NONE) {
         Collections.newSetFromMap(IdentityHashMap())
     }
@@ -268,7 +258,10 @@ internal class ChangedGroups {
     fun record(group: VirtualNodeHolder) {
         if (!recordedGroups.add(group)) return
         pending += group
-        val host = group.componentHost
+        includeHost(group.componentHost)
+    }
+
+    private fun includeHost(host: SwingNodeHolder<*>) {
         if (recordedHosts.add(host)) hostList += host
     }
 

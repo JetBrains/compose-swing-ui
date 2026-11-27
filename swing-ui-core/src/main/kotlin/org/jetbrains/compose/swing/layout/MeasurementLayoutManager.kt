@@ -15,8 +15,9 @@ import java.awt.LayoutManager2
  * retain whatever per-child state belongs to the component. `elements` are in modifier declaration
  * order, outermost first, after those of every
  * [VirtualSwingNode][org.jetbrains.compose.swing.node.VirtualSwingNode] between the child and this parent,
- * outermost group first. Every [ParentLayoutNode] among them is attached: the runtime calls again as one
- * detaches, before it runs another node of the child's modifier.
+ * outermost group first. Every [ParentLayoutNode] among them is attached. During a modifier pass, the
+ * runtime publishes pending declarations and layout-node updates before the next component node
+ * attaches or updates, or at the end of the pass.
  *
  * A layout manager that does not implement this interface receives ordinary `LayoutManager2` parent-data
  * registration and cannot accept remaining parent-layout elements.
