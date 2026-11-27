@@ -4,7 +4,22 @@ package org.jetbrains.compose.swing.rules.core.modifier
 import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
+import org.jetbrains.compose.swing.rules.core.node.isReceiver
 import org.jetbrains.compose.swing.rules.psi.isLibraryCompanionValue
+import org.jetbrains.kotlin.analysis.api.KaSession
+import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.projectStructure.KaModuleProvider
+import org.jetbrains.kotlin.analysis.api.projectStructure.KaSourceModule
+import org.jetbrains.kotlin.analysis.api.resolution.KaCallableMemberCall
+import org.jetbrains.kotlin.analysis.api.resolution.KaImplicitReceiverValue
+import org.jetbrains.kotlin.analysis.api.resolution.KaReceiverValue
+import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
+import org.jetbrains.kotlin.analysis.api.resolution.symbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaNamedFunctionSymbol
+import org.jetbrains.kotlin.name.CallableId
+import org.jetbrains.kotlin.name.ClassId
+import org.jetbrains.kotlin.name.FqName
+import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -27,6 +42,7 @@ import org.jetbrains.kotlin.psi.KtVisitorVoid
 import org.jetbrains.kotlin.psi.KtWhenExpression
 import org.jetbrains.kotlin.psi.psiUtil.anyDescendantOfType
 import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
+import org.jetbrains.kotlin.psi.psiUtil.getStrictParentOfType
 import org.jetbrains.kotlin.psi.psiUtil.parents
 
 /**
@@ -166,9 +182,11 @@ internal object SwingModifierUnreferencedReceiver : ComposeSwingRule {
  * `this.then(this.then(Element))`, and everything the caller had declared before that point appears twice
  * on the resulting chain.
  *
- * Nothing short of resolving types tells such a call apart from a bare function call that carries no
- * receiver at all - the two read alike. Only a call whose callee is declared, elsewhere in the same file,
- * as an extension on `SwingModifier` is reported here.
+ * A factory inside a lambda handed to a function that is not inline runs later, when the lambda is
+ * invoked, and is not reported.
+ *
+ * With type information, the factory and `then` must resolve to calls on the same modifier receiver.
+ * Without it, a direct call to a modifier factory declared in the same file can still be recognized.
  */
 internal object SwingModifierThen : ComposeSwingRule {
     override val id: String = "SwingModifierThen"
@@ -177,22 +195,38 @@ internal object SwingModifierThen : ComposeSwingRule {
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = false
 
+    private val modifierClass = ClassId.topLevel(FqName(SWING_MODIFIER_FQN))
+    private val thenId = CallableId(modifierClass, Name.identifier("then"))
+
     override fun createVisitor(
         reporter: ComposeSwingRuleReporter,
         config: ComposeSwingRuleConfig,
     ): KtVisitorVoid =
         object : KtVisitorVoid() {
             override fun visitCallExpression(expression: KtCallExpression) {
-                reportChainedTwice(expression.argumentChainedTwiceByThen())
+                if (expression.calleeExpression?.text != "then") return
+                val argument = expression.valueArguments.singleOrNull()?.getArgumentExpression() ?: return
+                checkThen(expression, argument) { expression.argumentChainedTwiceByThen() }
             }
 
             override fun visitBinaryExpression(expression: KtBinaryExpression) {
-                reportChainedTwice(expression.argumentChainedTwiceByThen())
+                if (expression.operationReference.getReferencedName() != "then") return
+                val argument = expression.right ?: return
+                checkThen(expression, argument) { expression.argumentChainedTwiceByThen() }
             }
 
-            private fun reportChainedTwice(chainedTwice: KtCallExpression?) {
-                if (chainedTwice == null) return
-                reporter.report(chainedTwice, swingModifierThenMessage(chainedTwice.text))
+            private inline fun checkThen(
+                expression: KtExpression,
+                argument: KtExpression,
+                withoutTypes: () -> KtCallExpression?,
+            ) {
+                val module = expression.project.getService(KaModuleProvider::class.java)
+                val hasSource = expression.containingKtFile.virtualFile != null
+                if (hasSource && module?.getModule(expression, null) is KaSourceModule) {
+                    analyze(expression) { reportResolvedFactories(expression, argument, reporter) }
+                } else {
+                    withoutTypes()?.let { reporter.report(it, swingModifierThenMessage(it.text)) }
+                }
             }
 
             /** The bare factory argument when this `then` call demonstrably targets the chain. */
@@ -264,6 +298,47 @@ internal object SwingModifierThen : ComposeSwingRule {
                 return candidates.singleOrNull()?.receiverTypeReference.declaresSwingModifier()
             }
         }
+
+    private fun KaSession.reportResolvedFactories(
+        expression: KtExpression,
+        argument: KtExpression,
+        reporter: ComposeSwingRuleReporter,
+    ) {
+        val call = expression.resolveToCall()?.successfulFunctionCallOrNull() ?: return
+        val symbol = call.symbol
+        val isModifierThen = symbol.callableId == thenId || symbol.allOverriddenSymbols.any { it.callableId == thenId }
+        val member: KaCallableMemberCall<*, *> = call
+        val receiver = member.partiallyAppliedSymbol.dispatchReceiver
+        if (!isModifierThen || receiver == null) return
+        for (factory in argument.collectDescendantsOfType<KtCallExpression>()) {
+            if (!runsLater(factory, argument) && reusesReceiver(factory, receiver)) {
+                reporter.report(factory, swingModifierThenMessage(factory.text))
+            }
+        }
+    }
+
+    /** Whether a lambda between [factory] and [argument] is handed to a function that is not inline. */
+    private fun KaSession.runsLater(
+        factory: KtCallExpression,
+        argument: KtExpression,
+    ): Boolean =
+        factory.parents.takeWhile { it !== argument }.filterIsInstance<KtLambdaExpression>().any { lambda ->
+            val owner = lambda.getStrictParentOfType<KtCallExpression>()
+            val symbol = owner?.resolveToCall()?.successfulFunctionCallOrNull()?.symbol
+            (symbol as? KaNamedFunctionSymbol)?.isInline != true
+        }
+
+    private fun KaSession.reusesReceiver(
+        factory: KtCallExpression,
+        receiver: KaReceiverValue,
+    ): Boolean {
+        val call: KaCallableMemberCall<*, *> = factory.resolveToCall()?.successfulFunctionCallOrNull() ?: return false
+        val applied = call.partiallyAppliedSymbol
+        val implicit = (applied.extensionReceiver ?: applied.dispatchReceiver) as? KaImplicitReceiverValue
+        return implicit != null &&
+            isReceiver(receiver, implicit.symbol) &&
+            factory.expressionType?.isSubtypeOf(modifierClass) == true
+    }
 }
 
 private fun swingModifierUnreferencedReceiverMessage(name: String?): String =

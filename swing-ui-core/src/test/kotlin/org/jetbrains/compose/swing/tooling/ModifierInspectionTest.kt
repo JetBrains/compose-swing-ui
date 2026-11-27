@@ -453,7 +453,7 @@ class ModifierInspectionTest {
     fun oneInstalledDeclarationIsReportedUnderOneIdentityAcrossItsWritesAndItsRestore() = runSwingTest {
         val diagnostics = RecordingDiagnostics()
         var propertyValue by mutableStateOf<String?>("first")
-        mounted(diagnostics, { Label("target", modifier = testProperty(propertyValue)) }) {
+        mounted(diagnostics, { Label("target", modifier = SwingModifier.testProperty(propertyValue)) }) {
             propertyValue = "second"
             awaitUntil("the rebound value is written") { diagnostics.declared.size == 2 }
             propertyValue = "third"
@@ -471,7 +471,7 @@ class ModifierInspectionTest {
     fun aReboundModifierElementKeepsTheIdentityAndReportsTheElementCurrentAtEachWrite() = runSwingTest {
         val diagnostics = RecordingDiagnostics()
         var propertyValue by mutableStateOf<String?>("first")
-        mounted(diagnostics, { Label("target", modifier = testProperty(propertyValue)) }) {
+        mounted(diagnostics, { Label("target", modifier = SwingModifier.testProperty(propertyValue)) }) {
             propertyValue = "second"
             awaitUntil("the rebound value is written") { diagnostics.declared.size == 2 }
 
@@ -588,8 +588,8 @@ private suspend fun mounted(
     }
 }
 
-private fun testProperty(value: String?): SwingModifier =
-    if (value == null) SwingModifier else SwingModifier.clientProperty("testKey", value)
+private fun SwingModifier.testProperty(value: String?): SwingModifier =
+    if (value == null) this else clientProperty("testKey", value)
 
 /** Records every declaration the composition reports, with the element each write was made for. */
 private class RecordingDiagnostics : SwingCompositionDiagnostics {

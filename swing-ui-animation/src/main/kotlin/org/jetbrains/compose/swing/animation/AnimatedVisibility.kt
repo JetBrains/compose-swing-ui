@@ -513,7 +513,10 @@ private inline fun EnterExitContainer(
                 modifierState,
                 label = "Built-in",
             )
-        val veil = transform.veil(contentBox = true)
+        val veil =
+            transform.veilBlock?.let {
+                VeilModifierElement(it, if (transform.veilMatchesParentSize) null else transform.layout)
+            } ?: SwingModifier
         containerModifier =
             modifier
                 .then(if (transform.veilMatchesParentSize) veil else SwingModifier)

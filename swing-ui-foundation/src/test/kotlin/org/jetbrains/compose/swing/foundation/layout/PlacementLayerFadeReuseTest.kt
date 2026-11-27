@@ -142,7 +142,8 @@ class PlacementLayerFadeReuseTest {
         effect: FadeEffect,
     ) = runComposeSwingTest {
         val fixture = FadeFixture()
-        val tap = showFade(fixture, effect)
+        val tap = TapElement()
+        showFade(tap, fixture, effect)
         if (scaled) {
             fixture.scaleX = 0.5f
             awaitIdle()
@@ -279,7 +280,8 @@ class PlacementLayerFadeReuseTest {
     ) = runComposeSwingTest {
         val fixture = FadeFixture()
         val effect = if (containerLayer) FadeEffect.ContainerLayer else FadeEffect.ModifierLayer
-        val tap = showFade(fixture, effect)
+        val tap = TapElement()
+        showFade(tap, fixture, effect)
         fadeTo(fixture, 0.8f)
 
         fixture.bumpPlain()
@@ -301,43 +303,43 @@ class PlacementLayerFadeReuseTest {
             var graphicsTaken = 0
             var paints = 0
             val effect = if (containerLayer) FadeEffect.ContainerLayer else FadeEffect.ModifierLayer
-            val tap =
-                showFade(fixture, effect) {
-                    SwingNode(
-                        factory = {
-                            val viewport =
-                                object : JViewport() {
-                                    override fun getGraphics(): Graphics? {
-                                        graphicsTaken++
-                                        return super.getGraphics()
-                                    }
+            val tap = TapElement()
+            showFade(tap, fixture, effect) {
+                SwingNode(
+                    factory = {
+                        val viewport =
+                            object : JViewport() {
+                                override fun getGraphics(): Graphics? {
+                                    graphicsTaken++
+                                    return super.getGraphics()
                                 }
-                            val view =
-                                object : JComponent() {
-                                    init {
-                                        isOpaque = true
-                                        preferredSize = Dimension(FADE_SIDE, FADE_SIDE * 3)
-                                    }
-
-                                    override fun paintComponent(g: Graphics) {
-                                        paints++
-                                        g.color = Color.RED
-                                        g.fillRect(0, 0, width, height)
-                                        g.color = Color.BLUE
-                                        g.fillRect(0, FADE_SIDE / 2, width, FADE_SIDE / 2)
-                                    }
-                                }
-                            viewport.view = view
-                            JScrollPane().apply {
-                                this.viewport = viewport
-                                border = null
-                                verticalScrollBarPolicy = JScrollPane.VERTICAL_SCROLLBAR_NEVER
-                                horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
                             }
-                        },
-                        modifier = SwingModifier.styleable { preferredSize(FADE_SIDE, FADE_SIDE) },
-                    )
-                }
+                        val view =
+                            object : JComponent() {
+                                init {
+                                    isOpaque = true
+                                    preferredSize = Dimension(FADE_SIDE, FADE_SIDE * 3)
+                                }
+
+                                override fun paintComponent(g: Graphics) {
+                                    paints++
+                                    g.color = Color.RED
+                                    g.fillRect(0, 0, width, height)
+                                    g.color = Color.BLUE
+                                    g.fillRect(0, FADE_SIDE / 2, width, FADE_SIDE / 2)
+                                }
+                            }
+                        viewport.view = view
+                        JScrollPane().apply {
+                            this.viewport = viewport
+                            border = null
+                            verticalScrollBarPolicy = JScrollPane.VERTICAL_SCROLLBAR_NEVER
+                            horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
+                        }
+                    },
+                    modifier = SwingModifier.styleable { preferredSize(FADE_SIDE, FADE_SIDE) },
+                )
+            }
             val viewport =
                 onWindowWithTitle(WINDOW_TITLE)
                     .onNode(SwingMatcher.isOfType<JScrollPane>())
@@ -384,29 +386,29 @@ class PlacementLayerFadeReuseTest {
         runComposeSwingTest {
             val fixture = FadeFixture()
             val desktopSide = FADE_SIDE * 3
-            val tap =
-                showFade(fixture, FadeEffect.ModifierLayer, side = desktopSide) {
-                    SwingNode(
-                        factory = {
-                            val desktop =
-                                JDesktopPane().apply {
-                                    isOpaque = true
-                                    background = Color.WHITE
-                                    putClientProperty("JDesktopPane.dragMode", "faster")
-                                }
-                            val internal =
-                                JInternalFrame().apply {
-                                    isOpaque = true
-                                    contentPane.background = Color.BLUE
-                                    setBounds(0, 0, FADE_SIDE, FADE_SIDE)
-                                    isVisible = true
-                                }
-                            desktop.add(internal)
-                            desktop
-                        },
-                        modifier = SwingModifier.styleable { preferredSize(desktopSide, desktopSide) },
-                    )
-                }
+            val tap = TapElement()
+            showFade(tap, fixture, FadeEffect.ModifierLayer, side = desktopSide) {
+                SwingNode(
+                    factory = {
+                        val desktop =
+                            JDesktopPane().apply {
+                                isOpaque = true
+                                background = Color.WHITE
+                                putClientProperty("JDesktopPane.dragMode", "faster")
+                            }
+                        val internal =
+                            JInternalFrame().apply {
+                                isOpaque = true
+                                contentPane.background = Color.BLUE
+                                setBounds(0, 0, FADE_SIDE, FADE_SIDE)
+                                isVisible = true
+                            }
+                        desktop.add(internal)
+                        desktop
+                    },
+                    modifier = SwingModifier.styleable { preferredSize(desktopSide, desktopSide) },
+                )
+            }
             val desktop =
                 onWindowWithTitle(WINDOW_TITLE)
                     .onNode(SwingMatcher.isOfType<JDesktopPane>())
@@ -486,15 +488,14 @@ class PlacementLayerFadeReuseTest {
     }
 
     private suspend fun ComposeSwingTest.showFade(
+        tap: TapElement,
         fixture: FadeFixture,
         effect: FadeEffect,
         side: Int = FADE_SIDE,
         child: (@Composable () -> Unit)? = null,
-    ): TapElement {
-        val tap = TapElement()
+    ) {
         showWindow { FadeContent(fixture, effect, tap = tap, side = side, child = child) }
         waitUntil(timeout = 10.seconds) { tap.created.isNotEmpty() && tap.node.paints > 0 }
-        return tap
     }
 
     private suspend fun ComposeSwingTest.assertShownMatchesFresh(

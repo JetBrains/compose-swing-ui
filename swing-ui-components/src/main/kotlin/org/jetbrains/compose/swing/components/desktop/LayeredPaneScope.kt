@@ -56,7 +56,7 @@ public sealed interface LayeredPaneScope {
  * own chain, so the scope carries nothing of its own and one instance serves every pane.
  */
 internal object LayeredPaneScopeImpl : LayeredPaneScope {
-    override fun SwingModifier.layer(layer: Int): SwingModifier = this.then(layerDepth(layer)).layoutConstraint(layer)
+    override fun SwingModifier.layer(layer: Int): SwingModifier = property(LayerProperty, layer).layoutConstraint(layer)
 }
 
 /**
@@ -69,8 +69,6 @@ internal object LayeredPaneScopeImpl : LayeredPaneScope {
  * restore that returns a child to the default layer once its chain stops declaring one. It writes nothing
  * while the component has no pane to be moved within, which is where the constraint itself answers.
  */
-private fun layerDepth(layer: Int): SwingModifier = SwingModifier.property(LayerProperty, layer)
-
 private val LayerProperty =
     ComponentPropertyDescriptor<Component, Int>(
         name = "layer",

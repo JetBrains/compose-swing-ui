@@ -18,6 +18,8 @@
  * and the Modifier.Node attach/detach/reset lifecycle checks, are upstream's.
  */
 
+// The modifier-returning members here are not factories chaining onto a SwingModifier receiver.
+@file:Suppress("SwingModifierFactoryExtensionFunction")
 @file:JvmMultifileClass
 @file:JvmName("SwingModifierKt")
 

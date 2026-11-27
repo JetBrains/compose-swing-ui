@@ -17,6 +17,8 @@
  * ui; see this module's META-INF/NOTICE for the synced version.
  */
 
+// Materialization takes an existing modifier chain as input and expands its composed elements before application.
+@file:Suppress("SwingModifierFactoryExtensionFunction")
 @file:JvmMultifileClass
 @file:JvmName("SwingModifierKt")
 

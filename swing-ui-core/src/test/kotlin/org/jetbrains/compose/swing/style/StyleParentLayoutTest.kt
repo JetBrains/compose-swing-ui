@@ -63,7 +63,15 @@ class StyleParentLayoutTest {
                 }
             }
         }
-        onNodeWithText("nested").assertProperty(2) { layout.insetOf(this).amount }
+        onNodeWithText(
+            "nested",
+        ).assertProperty(2) {
+            layout
+                .elementsOf(this)
+                .filterIsInstance<InsetNode>()
+                .single()
+                .amount
+        }
     }
 
     @ParameterizedTest
@@ -105,13 +113,27 @@ class StyleParentLayoutTest {
             }
         }
         awaitIdle()
-        onNodeWithText("moved").assertProperty(1) { firstLayout.insetOf(this).amount }
+        onNodeWithText(
+            "moved",
+        ).assertProperty(1) {
+            firstLayout
+                .elementsOf(this)
+                .filterIsInstance<InsetNode>()
+                .single()
+                .amount
+        }
         writes.clear()
 
         inFirst = false
         awaitIdle()
 
-        onNodeWithText("moved").assertProperty(next) { secondLayout.insetOf(this).amount }
+        onNodeWithText("moved").assertProperty(next) {
+            secondLayout
+                .elementsOf(this)
+                .filterIsInstance<InsetNode>()
+                .single()
+                .amount
+        }
         assertEquals(listOf(next), writes)
     }
 
@@ -146,14 +168,32 @@ class StyleParentLayoutTest {
             SwingNode(factory = { JPanel(layout) }) { StyledLabel("styled", amount) }
         }
         var declared: InsetNode? = null
-        onNodeWithText("styled").assertProperty(1) { layout.insetOf(this).also { declared = it }.amount }
+        onNodeWithText("styled").assertProperty(1) {
+            layout
+                .elementsOf(this)
+                .filterIsInstance<InsetNode>()
+                .single()
+                .also {
+                    declared =
+                        it
+                }.amount
+        }
         val declarations = layout.declarations.size
 
         amount = 3
         awaitIdle()
 
         var rewritten: InsetNode? = null
-        onNodeWithText("styled").assertProperty(3) { layout.insetOf(this).also { rewritten = it }.amount }
+        onNodeWithText("styled").assertProperty(3) {
+            layout
+                .elementsOf(this)
+                .filterIsInstance<InsetNode>()
+                .single()
+                .also {
+                    rewritten =
+                        it
+                }.amount
+        }
         assertSame(declared, rewritten, "the node is kept")
         assertEquals(declarations + 1, layout.declarations.size, "the parent is declared to again")
     }
@@ -176,14 +216,14 @@ class StyleParentLayoutTest {
             }
         }
         val label = onNodeWithText("styled").fetch<JLabel>()
-        val declared = layout.insetOf(label)
+        val declared = layout.elementsOf(label).filterIsInstance<InsetNode>().single()
         assertEquals(1, declared.amount)
         val declarations = layout.declarations.size
 
         amount = 3
         assertSame(failure, assertFailsWith<IllegalArgumentException> { awaitIdle() })
 
-        val current = layout.insetOf(label)
+        val current = layout.elementsOf(label).filterIsInstance<InsetNode>().single()
         assertSame(declared, current)
         assertEquals(3, current.amount)
         assertEquals(declarations + 1, layout.declarations.size, "the parent is declared after the failed write")
@@ -258,14 +298,25 @@ class StyleParentLayoutTest {
         onNodeWithText("styled")
             .assertProperty(2) { layout.elementsOf(this).size }
             .assertProperty(MeasuredAnywhere) { layout.elementsOf(this).first() }
-            .assertProperty(7) { layout.insetOf(this).amount }
+            .assertProperty(7) {
+                layout
+                    .elementsOf(this)
+                    .filterIsInstance<InsetNode>()
+                    .single()
+                    .amount
+            }
 
         amount = null
         awaitIdle()
 
         onNodeWithText("styled")
-            .assertProperty(5) { layout.insetOf(this).amount }
-            .assertProperty(MeasuredAnywhere) { layout.elementsOf(this).last() }
+            .assertProperty(5) {
+                layout
+                    .elementsOf(this)
+                    .filterIsInstance<InsetNode>()
+                    .single()
+                    .amount
+            }.assertProperty(MeasuredAnywhere) { layout.elementsOf(this).last() }
     }
 
     @Test
@@ -388,7 +439,16 @@ class StyleParentLayoutTest {
             }
         }
         var node: InsetNode? = null
-        onNodeWithText("styled").assertProperty(1) { layout.insetOf(this).also { node = it }.amount }
+        onNodeWithText("styled").assertProperty(1) {
+            layout
+                .elementsOf(this)
+                .filterIsInstance<InsetNode>()
+                .single()
+                .also {
+                    node =
+                        it
+                }.amount
+        }
         onNodeOfType<DeclaredLayoutLabel>().assertProperty(1) { declared.size }
 
         present = false
@@ -404,7 +464,13 @@ class StyleParentLayoutTest {
         present = true
         awaitIdle()
 
-        onNodeWithText("styled").assertProperty(1, "it declares again") { layout.insetOf(this).amount }
+        onNodeWithText("styled").assertProperty(1, "it declares again") {
+            layout
+                .elementsOf(this)
+                .filterIsInstance<InsetNode>()
+                .single()
+                .amount
+        }
     }
 
     @Test

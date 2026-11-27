@@ -40,7 +40,7 @@ class LayoutModifierNodeTest {
             setContent {
                 Row {
                     if (present) {
-                        Panel(modifier = SwingModifier then frameCountingLayoutModifier { frames++ }) {}
+                        Panel(modifier = SwingModifier.frameCountingLayoutModifier { frames++ }) {}
                     }
                 }
             }
@@ -79,7 +79,8 @@ class LayoutModifierNodeTest {
                     remember {
                         movableContentOf {
                             Panel(
-                                modifier = frameCountingLayoutModifier(onAttach = { attaches++ }) { frames++ },
+                                modifier =
+                                    SwingModifier.frameCountingLayoutModifier(onAttach = { attaches++ }) { frames++ },
                             ) {}
                         }
                     }
@@ -300,10 +301,10 @@ private class MeasureCountingNode(
     ): Placeable? = measurable.intrinsicPlaceable(width, height)
 }
 
-private fun frameCountingLayoutModifier(
+private fun SwingModifier.frameCountingLayoutModifier(
     onAttach: () -> Unit = {},
     onFrame: () -> Unit,
-): SwingModifier = SwingModifier then FrameCountingLayoutModifierElement(onAttach, onFrame)
+): SwingModifier = then(FrameCountingLayoutModifierElement(onAttach, onFrame))
 
 private class FrameCountingLayoutModifierElement(
     private val onAttach: () -> Unit,

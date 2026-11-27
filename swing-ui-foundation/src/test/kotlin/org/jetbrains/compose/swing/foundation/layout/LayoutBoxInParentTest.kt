@@ -77,7 +77,7 @@ internal class LayoutBoxInParentTest {
                     content = {
                         Label(
                             "child",
-                            SwingModifier.testTag(CHILD).then(reading.reader()),
+                            SwingModifier.testTag(CHILD).reader(reading),
                             style = { preferredSize(30, 20) },
                         )
                     },
@@ -100,7 +100,7 @@ internal class LayoutBoxInParentTest {
                 val paintsBefore = reading.paints
                 onNodeWithTag(STAGE).captureToImage()
                 assertTrue(reading.paints > paintsBefore, "step $step: the container painted and its draw node read")
-                reading.node()
+                checkNotNull(reading.attached) { "no reading node is attached" }
                 onNodeWithTag(CHILD).assertProperty(
                     stage,
                     "step $step: the child stays in the Foundation container",
@@ -121,13 +121,13 @@ internal class LayoutBoxInParentTest {
                 Stage(reading) {
                     Label(
                         "child",
-                        SwingModifier.testTag(CHILD).then(reading.reader()),
+                        SwingModifier.testTag(CHILD).reader(reading),
                         style = { preferredSize(30, 20) },
                     )
                 }
             }
             val child = onNodeWithTag(CHILD).fetch<JComponent>()
-            val node = reading.node()
+            val node = checkNotNull(reading.attached) { "no reading node is attached" }
             assertEquals(child.bounds, node.layoutBoxInParent(), "under the container")
 
             val stock = JPanel()
@@ -145,7 +145,7 @@ internal class LayoutBoxInParentTest {
                 Box(SwingModifier.testTag(STAGE).decoration(reading.element)) {
                     Label(
                         "child",
-                        SwingModifier.testTag(CHILD).then(reading.reader()),
+                        SwingModifier.testTag(CHILD).reader(reading),
                         style = {
                             preferredSize(40, 30)
                             paintOutsets(PaintOutsets.FullInsets)
@@ -155,14 +155,14 @@ internal class LayoutBoxInParentTest {
                 }
             }
             val stage = onNodeWithTag(STAGE).fetch<ConstrainedPanel>()
-            val placed = reading.node().layoutBoxInParent()
+            val placed = checkNotNull(reading.attached) { "no reading node is attached" }.layoutBoxInParent()
             assertEquals(Rectangle(0, 0, 24, 14), placed, "as placed")
 
             repeat(2) { stage.alignmentLines }
 
             assertEquals(
                 placed,
-                reading.node().layoutBoxInParent(),
+                checkNotNull(reading.attached) { "no reading node is attached" }.layoutBoxInParent(),
                 "a placement run to read alignment lines places nothing",
             )
         }
@@ -180,7 +180,7 @@ internal class LayoutBoxInParentTest {
                             content = {
                                 Label(
                                     "child",
-                                    SwingModifier.testTag(CHILD).then(reading.reader()),
+                                    SwingModifier.testTag(CHILD).reader(reading),
                                     style = {
                                         preferredSize(40, 30)
                                         paintOutsets(PaintOutsets.FullInsets)
@@ -208,7 +208,7 @@ internal class LayoutBoxInParentTest {
                     },
                 )
             }
-            val placed = reading.node().layoutBoxInParent()
+            val placed = checkNotNull(reading.attached) { "no reading node is attached" }.layoutBoxInParent()
             assertEquals(Rectangle(8, 8, 24, 14), placed, "as placed")
 
             innerTick = 1
@@ -216,7 +216,11 @@ internal class LayoutBoxInParentTest {
             outerTick = 1
             awaitIdle()
 
-            assertEquals(placed, reading.node().layoutBoxInParent(), "the parent only read the lines of a placed box")
+            assertEquals(
+                placed,
+                checkNotNull(reading.attached) { "no reading node is attached" }.layoutBoxInParent(),
+                "the parent only read the lines of a placed box",
+            )
         }
 
     // The stage has no shadow, which would grow a repaint request by its reach and hide one that is too small.
@@ -233,7 +237,7 @@ internal class LayoutBoxInParentTest {
         var value by mutableStateOf(PaintOutsets(from))
         setContent {
             Stage(reading, shadowed = false) {
-                val child = SwingModifier.testTag(CHILD).then(reading.reader())
+                val child = SwingModifier.testTag(CHILD).reader(reading)
                 val childStyle =
                     SwingStyle<SwingComponentStyleScope> {
                         preferredSize(40, 30)
@@ -262,7 +266,7 @@ internal class LayoutBoxInParentTest {
         }
         assertEquals(
             expected,
-            reading.node().layoutBoxInParent(),
+            checkNotNull(reading.attached) { "no reading node is attached" }.layoutBoxInParent(),
         )
         assertTrue(
             Rectangle(child.size) in asked.dirtyRegionsOf(child),
@@ -281,7 +285,7 @@ internal class LayoutBoxInParentTest {
                     content = {
                         Label(
                             "child",
-                            SwingModifier.testTag(CHILD).then(reading.reader()),
+                            SwingModifier.testTag(CHILD).reader(reading),
                             style = {
                                 emptyBorder(8)
                                 paintOutsets(PaintOutsets.FullInsets)
@@ -331,7 +335,7 @@ internal class LayoutBoxInParentTest {
                         content = {
                             Label(
                                 "child",
-                                SwingModifier.testTag(CHILD).then(reading.reader()),
+                                SwingModifier.testTag(CHILD).reader(reading),
                                 style = {
                                     emptyBorder(8)
                                     paintOutsets(PaintOutsets.FullInsets)
@@ -384,12 +388,14 @@ internal class LayoutBoxInParentTest {
                 Stage(reading) {
                     Label(
                         "child",
-                        SwingModifier.testTag(CHILD).then(if (declared) reading.reader() else SwingModifier),
+                        SwingModifier
+                            .testTag(CHILD)
+                            .then(if (declared) SwingModifier.reader(reading) else SwingModifier),
                         style = { preferredSize(30, 20) },
                     )
                 }
             }
-            val node = reading.node()
+            val node = checkNotNull(reading.attached) { "no reading node is attached" }
             assertEquals(Rectangle(59, 44, 30, 20), node.layoutBoxInParent(), "attached")
 
             declared = false
@@ -406,7 +412,7 @@ internal class LayoutBoxInParentTest {
                 Stage(reading) {
                     Label(
                         "child",
-                        SwingModifier.testTag(CHILD).then(reading.reader(readsWhilePlacing = true)),
+                        SwingModifier.testTag(CHILD).reader(reading, readsWhilePlacing = true),
                         style = { preferredSize(30, 20) },
                     )
                 }
@@ -414,7 +420,7 @@ internal class LayoutBoxInParentTest {
 
             onNodeWithTag(STAGE).captureToImage()
 
-            val reads = reading.node().placementReads
+            val reads = checkNotNull(reading.attached) { "no reading node is attached" }.placementReads
             assertTrue(reads.isNotEmpty(), "the node placed its content")
             reads.forEach { assertIs<IllegalStateException>(it.exceptionOrNull(), "a read made while placing: $it") }
         }
@@ -509,7 +515,7 @@ private fun SwingModifier.child(
     reading: BoxReading,
     style: SwingStyle<SwingComponentStyleScope> = SwingStyle,
 ): SwingModifier {
-    val reader = reading.reader()
+    val reader = SwingModifier.reader(reading)
     val beforeShadow = if (case.readerAfterOutsets) SwingModifier else reader
     val afterOutsets = if (case.readerAfterOutsets) reader else SwingModifier
     return this
@@ -560,11 +566,6 @@ private class BoxReading {
     var paints = 0
     var attached: BoxReaderNode? = null
 
-    fun node(): BoxReaderNode = checkNotNull(attached) { "no reading node is attached" }
-
-    fun reader(readsWhilePlacing: Boolean = false): SwingModifier =
-        SwingModifier then BoxReaderElement(this, readsWhilePlacing)
-
     val element: SwingModifier.NodeElement<Container, ReadingNode> =
         object : SwingModifier.NodeElement<Container, ReadingNode>() {
             override val additive: Boolean get() = true
@@ -580,6 +581,11 @@ private class BoxReading {
             override fun hashCode(): Int = System.identityHashCode(this)
         }
 }
+
+private fun SwingModifier.reader(
+    reading: BoxReading,
+    readsWhilePlacing: Boolean = false,
+): SwingModifier = then(BoxReaderElement(reading, readsWhilePlacing))
 
 private class ReadingNode(
     private val reading: BoxReading,

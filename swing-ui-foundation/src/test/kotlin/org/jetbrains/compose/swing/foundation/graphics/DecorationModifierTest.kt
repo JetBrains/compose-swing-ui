@@ -306,7 +306,7 @@ class DecorationModifierTest {
                         Button(
                             text = "press",
                             onClick = {},
-                            modifier = decorated { SwingModifier.then(sibling).cut() },
+                            modifier = SwingModifier.then(sibling).cut(),
                         )
                     }
                 }
@@ -350,7 +350,7 @@ class DecorationModifierTest {
     fun aDecorationElementDescribesItselfByTheDecoratorItDeclares() {
         val decorator = Fill(Color.RED)
 
-        val declared = decorated { SwingModifier.decoration(decorator) }.lastElement()
+        val declared = SwingModifier.decoration(decorator).lastElement()
 
         assertEquals(
             "decoration" to mapOf("decorator" to decorator),

@@ -127,7 +127,7 @@ class RepaintedRegionsTest {
             served(panel) {
                 applier.pass(host) {
                     down(moving)
-                    moving.applyModifierDiff(regionModifier(REGIONS[2]))
+                    moving.applyModifierDiff(SwingModifier.regionModifier(REGIONS[2]))
                     up()
                 }
             }
@@ -253,7 +253,9 @@ class RepaintedRegionsTest {
     private fun regionBlock(
         color: Color,
         region: String,
-    ): SwingNodeHolder<*> = CreatedNodeHolder(block(color, x = 0)).apply { applyModifierDiff(regionModifier(region)) }
+    ): SwingNodeHolder<*> = CreatedNodeHolder(block(color, x = 0)).apply {
+        applyModifierDiff(SwingModifier.regionModifier(region))
+    }
 
     /** A 300x20 menu bar holding three menus, and the applier over it. */
     private fun barOfMenus(): Pair<JMenuBar, MenuApplier> {
@@ -283,9 +285,9 @@ private const val ORDERED_REGION: String = "item"
  * Fills [region] the way a `SlotAttachment` built on `Container.add` and `Container.remove` does, placing
  * the block at the region's own place in the row.
  */
-private fun regionModifier(region: String): SwingModifier {
+private fun SwingModifier.regionModifier(region: String): SwingModifier {
     val x = REGIONS.indexOf(region) * 40
-    return SwingModifier.slot(
+    return slot(
         RawParentProtocol,
         region,
         SlotAttachment<Container> { host, component, _ ->

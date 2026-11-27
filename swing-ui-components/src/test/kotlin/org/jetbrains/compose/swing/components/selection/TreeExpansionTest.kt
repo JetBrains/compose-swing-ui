@@ -29,8 +29,8 @@ private data class Entry(
     val children: List<Entry> = emptyList(),
 )
 
-private fun anyExpansionListener(into: MutableList<TreePath>): SwingModifier =
-    SwingModifier.treeExpansionListener(onTreeExpanded = { into += it.path }, onTreeCollapsed = { into += it.path })
+private fun SwingModifier.anyExpansionListener(into: MutableList<TreePath>): SwingModifier =
+    treeExpansionListener(onTreeExpanded = { into += it.path }, onTreeCollapsed = { into += it.path })
 
 /**
  * Expansion is the user's, or held by a [TreeState]: [Tree] reports the expansion the user reaches, applies
@@ -252,7 +252,7 @@ class TreeExpansionTest {
             Tree(
                 root = sample.copy(name = label),
                 children = { it.children },
-                modifier = anyExpansionListener(events),
+                modifier = SwingModifier.anyExpansionListener(events),
                 label = { it.name },
             )
         }
@@ -289,7 +289,7 @@ class TreeExpansionTest {
             Tree(
                 root = sample.copy(name = label),
                 children = { it.children },
-                modifier = anyExpansionListener(events),
+                modifier = SwingModifier.anyExpansionListener(events),
                 label = { it.name },
             )
         }

@@ -175,6 +175,7 @@ class VirtualSwingNodeDeclarationChangeTest {
     @ValueSource(strings = ["key", "additive", "protocol", "inheritable"])
     fun updatingRetainedLayoutNodesResolvesTheirCurrentMetadata(property: String) = runComposeSwingTest {
         val alternate = parentProtocolOf<Container>("alternate measuring parent") { it is MeasuringHost }
+        val changeResolution = resolutionChange(property, alternate)
         var version by mutableIntStateOf(0)
         var styled by mutableStateOf(false)
         var removed by mutableStateOf(false)
@@ -192,7 +193,7 @@ class VirtualSwingNodeDeclarationChangeTest {
                                     } else if (version == 0) {
                                         middle
                                     } else {
-                                        middle.withChangedResolution(property, alternate)
+                                        changeResolution(middle)
                                     }
                                 ) then
                                 NodeMark("last-$version", key = 3) then
@@ -622,7 +623,7 @@ private fun OwnedStyledHost(
     content: @Composable () -> Unit,
 ) {
     CompositionLocalProvider(LocalMark provides style) {
-        Panel(modifier = providedMarkStyle(property)) {
+        Panel(modifier = SwingModifier.providedMarkStyle(property)) {
             LayoutMeasuringHost(layout, content)
         }
     }
@@ -1150,14 +1151,15 @@ internal object VirtualSwingNodeChangeCases {
     }
 }
 
-private fun NodeMark.withChangedResolution(
+/** Changes the one property of a mark's resolution that [property] names. */
+private fun resolutionChange(
     property: String,
     alternate: ParentProtocol<Container>,
-): NodeMark = when (property) {
-    "key" -> copy(key = 4)
-    "additive" -> copy(additive = true)
-    "protocol" -> copy(parentProtocol = alternate)
-    else -> copy(inheritable = true)
+): (NodeMark) -> NodeMark = when (property) {
+    "key" -> { mark -> mark.copy(key = 4) }
+    "additive" -> { mark -> mark.copy(additive = true) }
+    "protocol" -> { mark -> mark.copy(parentProtocol = alternate) }
+    else -> { mark -> mark.copy(inheritable = true) }
 }
 
 /** Declares `NodeMark(value)`, a layout node. */

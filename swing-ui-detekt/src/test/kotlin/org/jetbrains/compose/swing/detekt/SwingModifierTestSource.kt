@@ -1,6 +1,9 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
+import dev.detekt.api.Config
+import dev.detekt.api.Finding
+
 private const val LIBRARY_SWING_MODIFIER_IMPORT =
     "import org.jetbrains.compose.swing.modifier.SwingModifier"
 
@@ -23,3 +26,54 @@ private fun String.importsSwingModifierName(): Boolean {
     val importedName = alias.ifEmpty { path.substringAfterLast('.') }
     return path == "org.jetbrains.compose.swing.modifier.SwingModifier" || importedName == "SwingModifier"
 }
+
+/**
+ * Lints [source] with the factory rule [ruleId], resolving types against the stubs below.
+ */
+internal fun lintFactoryRule(
+    ruleId: String,
+    source: String,
+): List<Finding> =
+    ComposeSwingRuleLint.lint(
+        ruleId,
+        sourceWithLibrarySwingModifierImport(source),
+        Config.empty,
+        """
+        package org.jetbrains.compose.swing.modifier
+
+        interface SwingModifier {
+            interface Element : SwingModifier
+
+            companion object : SwingModifier
+        }
+        """.trimIndent(),
+        """
+        package org.jetbrains.compose.swing.layout
+
+        interface ParentDataModifier : org.jetbrains.compose.swing.modifier.SwingModifier.Element
+        """.trimIndent(),
+        """
+        package consumer
+
+        interface SwingModifier {
+            companion object : SwingModifier
+        }
+        """.trimIndent(),
+        """
+        package sample
+
+        import org.jetbrains.compose.swing.layout.ParentDataModifier
+        import org.jetbrains.compose.swing.modifier.SwingModifier
+
+        class Highlight : SwingModifier.Element
+
+        class PadElement : SwingModifier.Element
+
+        class Placement : ParentDataModifier
+        """.trimIndent(),
+        """
+        package sample.elements
+
+        class Highlight : org.jetbrains.compose.swing.modifier.SwingModifier.Element
+        """.trimIndent(),
+    )

@@ -215,14 +215,16 @@ class PartialRepaintReachTest {
             Stream.of(
                 Arguments.of("decoration", { modifier: SwingModifier -> modifier.decoration(Unmoving) }),
                 Arguments.of("node", { modifier: SwingModifier -> modifier.then(UnmovingStep()) }),
-                Arguments.of("drawBehind", ::mirroredBehind),
+                Arguments.of(
+                    "drawBehind",
+                    { modifier: SwingModifier ->
+                        modifier.drawBehind {
+                            graphics.translate(width, 0)
+                            graphics.scale(-1.0, 1.0)
+                        }
+                    },
+                ),
             )
-
-        private fun mirroredBehind(modifier: SwingModifier): SwingModifier =
-            modifier.drawBehind {
-                graphics.translate(width, 0)
-                graphics.scale(-1.0, 1.0)
-            }
 
         @JvmStatic
         fun steps(): Stream<Arguments> =

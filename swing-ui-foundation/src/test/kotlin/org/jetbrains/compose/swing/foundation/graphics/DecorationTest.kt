@@ -203,7 +203,7 @@ class DecorationTest {
             setContent {
                 SwingNode(
                     factory = { ContentPanel { graphics, width, height -> outer(graphics, width, height) } },
-                    modifier = contentModifier("outer", SIZE, listOf(PaintsTwice)),
+                    modifier = SwingModifier.contentModifier("outer", SIZE, listOf(PaintsTwice)),
                 )
                 SwingNode(
                     factory = {
@@ -212,7 +212,7 @@ class DecorationTest {
                             graphics.fill(Color.BLUE, 0, 0, width, height)
                         }
                     },
-                    modifier = contentModifier("inner", SIZE / 2, listOf(PaintsTwice)),
+                    modifier = SwingModifier.contentModifier("inner", SIZE / 2, listOf(PaintsTwice)),
                 )
             }
             val inner = onNodeWithTag("inner").fetch<JComponent>()
@@ -326,13 +326,13 @@ class DecorationTest {
      * The modifier of a transparent [side] by [side] component tagged [tag] declaring [decorators], the first
      * outermost.
      */
-    private fun contentModifier(
+    private fun SwingModifier.contentModifier(
         tag: String,
         side: Int,
         decorators: List<Decorator>,
     ): SwingModifier =
         decorators
-            .fold(SwingModifier.testTag(tag)) { modifier, decorator ->
+            .fold(testTag(tag)) { modifier, decorator ->
                 modifier.then(DecoratorElement(decorator))
             }.styleable {
                 opaque(false)
@@ -354,7 +354,7 @@ class DecorationTest {
             decorations.forEachIndexed { index, decorators ->
                 SwingNode(
                     factory = { ContentPanel(content) },
-                    modifier = contentModifier("painted $index", SIZE, decorators),
+                    modifier = SwingModifier.contentModifier("painted $index", SIZE, decorators),
                 )
             }
         }

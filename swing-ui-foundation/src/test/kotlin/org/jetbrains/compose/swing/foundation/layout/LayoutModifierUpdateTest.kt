@@ -124,10 +124,12 @@ class LayoutModifierUpdateTest {
             var orientation by mutableStateOf(ComponentOrientation.LEFT_TO_RIGHT)
             setContent {
                 Column {
-                    Box(modifier = boxModifier(UPDATED_TAG, BOX_EXTENT, orientation)) {
+                    Box(modifier = SwingModifier.boxModifier(UPDATED_TAG, BOX_EXTENT, orientation)) {
                         SizedChild(0, SwingModifier.padding(start = 5))
                     }
-                    Box(modifier = boxModifier(FRESH_TAG, BOX_EXTENT, ComponentOrientation.RIGHT_TO_LEFT)) {
+                    Box(
+                        modifier = SwingModifier.boxModifier(FRESH_TAG, BOX_EXTENT, ComponentOrientation.RIGHT_TO_LEFT),
+                    ) {
                         SizedChild(0, SwingModifier.padding(start = 5))
                     }
                 }
@@ -462,10 +464,10 @@ class LayoutModifierUpdateTest {
         var declaresSecond by mutableStateOf(false)
         setContent {
             Column {
-                Box(modifier = boxModifier(UPDATED_TAG, boxExtent, orientation)) {
+                Box(modifier = SwingModifier.boxModifier(UPDATED_TAG, boxExtent, orientation)) {
                     child(if (declaresSecond) second() else first())
                 }
-                Box(modifier = boxModifier(FRESH_TAG, boxExtent, orientation)) { child(second()) }
+                Box(modifier = SwingModifier.boxModifier(FRESH_TAG, boxExtent, orientation)) { child(second()) }
             }
         }
         val before = childBoundsOf(UPDATED_TAG)
@@ -566,11 +568,11 @@ class LayoutModifierUpdateTest {
         )
     }
 
-    private fun boxModifier(
+    private fun SwingModifier.boxModifier(
         tag: String,
         extent: Int,
         orientation: ComponentOrientation,
-    ): SwingModifier = SwingModifier.testTag(tag).styleable(containerStyle(extent, extent, orientation))
+    ): SwingModifier = testTag(tag).styleable(containerStyle(extent, extent, orientation))
 
     private fun ComposeSwingTest.childBoundsOf(tag: String): Rectangle =
         onNodeWithTag(tag).fetch<Container>().getComponent(0).bounds

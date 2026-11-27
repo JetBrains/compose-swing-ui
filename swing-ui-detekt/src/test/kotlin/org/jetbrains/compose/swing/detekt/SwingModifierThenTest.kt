@@ -1,13 +1,93 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
+import dev.detekt.test.FakeLanguageVersionSettings
 import dev.detekt.test.lint
+import dev.detekt.test.utils.KotlinAnalysisApiEngine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class SwingModifierThenTest {
     private fun lint(source: String) =
         composeSwingRule("SwingModifierThen").lint(sourceWithLibrarySwingModifierImport(source))
+
+    @Test
+    fun `resolved factories report only calls that reuse the receiver of then`() {
+        val chain =
+            """
+            package org.jetbrains.compose.swing.modifier
+
+            interface SwingModifier {
+                infix fun then(other: SwingModifier): SwingModifier
+                companion object : SwingModifier {
+                    override fun then(other: SwingModifier) = other
+                }
+            }
+
+            fun SwingModifier.padded(size: Int): SwingModifier = this
+            fun padded(): SwingModifier = SwingModifier
+            """.trimIndent()
+        val source =
+            """
+            import org.jetbrains.compose.swing.modifier.SwingModifier
+            import org.jetbrains.compose.swing.modifier.padded as pad
+
+            fun SwingModifier.example(selected: Boolean) {
+                this then pad(1)
+                then(pad(2))
+                this.then(if (selected) pad(3) else SwingModifier)
+                this.then(with(1) { pad(4) })
+
+                pad(5)
+                this then SwingModifier.pad(6)
+                this.then(with(SwingModifier) { pad(7) })
+                this then pad()
+                SwingModifier then pad(8)
+            }
+            """.trimIndent()
+
+        KotlinAnalysisApiEngine().use { engine ->
+            val file = engine.compile(source, dependencyCodes = listOf(chain))
+            val findings = composeSwingRule("SwingModifierThen").visitFile(file, FakeLanguageVersionSettings())
+            assertEquals(listOf("pad(1)", "pad(2)", "pad(3)", "pad(4)"), findings.map { it.entity.ktElement.text })
+        }
+    }
+
+    @Test
+    fun `resolved factories inside a stored lambda argument of then are not reported`() {
+        val chain =
+            """
+            package org.jetbrains.compose.swing.modifier
+
+            interface SwingModifier {
+                infix fun then(other: SwingModifier): SwingModifier
+                companion object : SwingModifier {
+                    override fun then(other: SwingModifier) = other
+                }
+            }
+
+            fun SwingModifier.padded(size: Int): SwingModifier = this
+            fun SwingModifier.listener(onClick: () -> Unit): SwingModifier = this
+            fun log(value: SwingModifier) = Unit
+            """.trimIndent()
+        val source =
+            """
+            import org.jetbrains.compose.swing.modifier.SwingModifier
+            import org.jetbrains.compose.swing.modifier.listener
+            import org.jetbrains.compose.swing.modifier.log
+            import org.jetbrains.compose.swing.modifier.padded
+
+            fun SwingModifier.example() {
+                this.then(SwingModifier.listener(onClick = { log(padded(8)) }))
+            }
+            """.trimIndent()
+
+        KotlinAnalysisApiEngine().use { engine ->
+            val file = engine.compile(source, dependencyCodes = listOf(chain))
+            val findings = composeSwingRule("SwingModifierThen").visitFile(file, FakeLanguageVersionSettings())
+            assertEquals(emptyList(), findings.map { it.entity.ktElement.text })
+        }
+    }
 
     @Test
     fun `reports a factory taking its receiver implicitly inside then`() {

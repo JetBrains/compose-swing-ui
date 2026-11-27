@@ -240,7 +240,7 @@ private fun ComposeSwingTest.setUpFixture(
                 RecordingLostInPaintTest.LostPath.Shadow -> {
                     SwingNode(
                         factory = { DecoratedPanel().apply { isOpaque = false } },
-                        modifier = shadowed().testTag("subject").drawBehind(content.draw),
+                        modifier = SwingModifier.shadowed().testTag("subject").drawBehind(content.draw),
                     )
                 }
 
@@ -284,4 +284,4 @@ private fun ComposeSwingTest.setUpFixture(
 }
 
 context(scope: ConstrainedScope)
-private fun shadowed(): SwingModifier = SwingModifier.shadow(10, Color(0, 0, 0, 150), 2, 4).size(160, 100)
+private fun SwingModifier.shadowed(): SwingModifier = shadow(10, Color(0, 0, 0, 150), 2, 4).size(160, 100)

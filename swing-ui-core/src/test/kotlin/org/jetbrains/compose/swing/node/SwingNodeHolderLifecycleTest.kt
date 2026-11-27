@@ -50,7 +50,7 @@ class SwingNodeHolderLifecycleTest {
         )
 
     /** A chain carrying one counted listener. Every call builds the same registration. */
-    private fun listenerModifier(): SwingModifier = SwingModifier.listener(markerInstance, counted)
+    private fun SwingModifier.countedListener(): SwingModifier = listener(markerInstance, counted)
 
     @Test
     fun onRelease_runsReleaseBlockOnceAndDetachesListeners() {
@@ -58,7 +58,7 @@ class SwingNodeHolderLifecycleTest {
         val releaseCount = IntArray(1)
         holder.releaseBlock = { releaseCount[0]++ }
 
-        holder.applyModifierDiff(listenerModifier())
+        holder.applyModifierDiff(SwingModifier.countedListener())
         assertEquals(1, attach[0], "applying the modifier must attach exactly one listener")
 
         holder.onRelease()
@@ -78,12 +78,12 @@ class SwingNodeHolderLifecycleTest {
         val holder = CreatedNodeHolder(JButton("b")).attachedTo(TestCompositionOwner())
 
         // First composition: applying the modifier attaches exactly one listener.
-        holder.applyModifierDiff(listenerModifier())
+        holder.applyModifierDiff(SwingModifier.countedListener())
         assertEquals(1, attach[0], "the first apply must attach exactly one listener")
 
         // Re-applying the same listener position while attached is a no-op (install-guard holds):
         // still exactly one listener.
-        holder.applyModifierDiff(listenerModifier())
+        holder.applyModifierDiff(SwingModifier.countedListener())
         assertEquals(1, attach[0], "re-applying the same listener while attached must not re-attach")
 
         // Slot reuse.
@@ -92,7 +92,7 @@ class SwingNodeHolderLifecycleTest {
 
         // Next apply after reuse MUST re-attach a fresh listener (the core regression check: this can
         // only advance if reuse cleared the cached diff so the install-guard no longer holds).
-        holder.applyModifierDiff(listenerModifier())
+        holder.applyModifierDiff(SwingModifier.countedListener())
         assertEquals(2, attach[0], "a reused holder must re-attach exactly one fresh listener")
     }
 
@@ -137,7 +137,7 @@ class SwingNodeHolderLifecycleTest {
     fun onDeactivate_detachesAndClearsStateSoLaterActivationReattaches() {
         val holder = CreatedNodeHolder(JButton("b")).attachedTo(TestCompositionOwner())
 
-        holder.applyModifierDiff(listenerModifier())
+        holder.applyModifierDiff(SwingModifier.countedListener())
         assertEquals(1, attach[0], "applying the modifier must attach exactly one listener")
 
         // Deactivation (movableContent parked the node).
@@ -146,7 +146,7 @@ class SwingNodeHolderLifecycleTest {
 
         // A later apply on the same holder must find its diff state clean, whatever calls it: the
         // observable proof that onDeactivate cleared it rather than leaving the install-guard tripped.
-        holder.applyModifierDiff(listenerModifier())
+        holder.applyModifierDiff(SwingModifier.countedListener())
         assertEquals(2, attach[0], "a later apply on a deactivated holder must re-attach exactly one fresh listener")
     }
 
@@ -202,7 +202,7 @@ class SwingNodeHolderLifecycleTest {
         val holder = CreatedNodeHolder(JButton("b")).attachedTo(TestCompositionOwner())
 
         repeat(4) {
-            holder.applyModifierDiff(listenerModifier())
+            holder.applyModifierDiff(SwingModifier.countedListener())
             holder.onReuse()
         }
 
@@ -218,7 +218,7 @@ class SwingNodeHolderLifecycleTest {
         holder.onReuse()
 
         // Subsequent apply still attaches exactly one listener and detaches none.
-        holder.applyModifierDiff(listenerModifier())
+        holder.applyModifierDiff(SwingModifier.countedListener())
         assertEquals(1, attach[0], "apply after a no-op reuse must still attach exactly one listener")
         assertEquals(0, detach[0], "apply after a no-op reuse must not detach anything")
     }

@@ -7,8 +7,12 @@ import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
 import org.jetbrains.compose.swing.rules.psi.declaresLibraryType
 import org.jetbrains.compose.swing.rules.psi.hasVisibleNamesake
 import org.jetbrains.compose.swing.rules.psi.isLibraryCompanionValue
-import org.jetbrains.compose.swing.rules.psi.isReachableFromOutside
 import org.jetbrains.compose.swing.rules.psi.resolvesImportedName
+import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
+import org.jetbrains.kotlin.analysis.api.types.KaClassType
+import org.jetbrains.kotlin.name.ClassId
+import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtCallableDeclaration
 import org.jetbrains.kotlin.psi.KtClassOrObject
@@ -34,16 +38,16 @@ import org.jetbrains.kotlin.psi.psiUtil.unwrapNullability
  * return type to the element it builds makes callers depend on the concrete type, and so makes the element
  * part of the API.
  *
- * Only a declaration already declared as an extension on the chain is a factory candidate here:
- * nothing short of resolving types tells a plain declaration's return type apart from any other type
- * with the same name, so a declaration is checked only once its receiver already marks it as one.
+ * A factory declared as an extension on `SwingModifier` is reported when its return type, declared or inferred, is a
+ * subtype of `SwingModifier` rather than `SwingModifier` itself. A nullable return type is a lookup of an element in
+ * a chain, which cannot be chained further, so it is not reported.
  */
 internal object SwingModifierFactoryReturnType : ComposeSwingRule {
     override val id: String = "SwingModifierFactoryReturnType"
     override val description: String = "A `SwingModifier` factory should declare `SwingModifier` as its return type"
     override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Warning
     override val activeByDefault: Boolean = true
-    override val requiresAnalysisApi: Boolean = false
+    override val requiresAnalysisApi: Boolean = true
 
     override fun createVisitor(
         reporter: ComposeSwingRuleReporter,
@@ -59,14 +63,13 @@ internal object SwingModifierFactoryReturnType : ComposeSwingRule {
             }
 
             private fun reportIfReturnTypeIsNotTheChain(declaration: KtCallableDeclaration) {
-                if (!declaration.receiverTypeReference.declaresSwingModifier() ||
-                    !declaration.isReachableFromOutside()
-                ) {
-                    return
-                }
+                val candidate = declaration.factoryCandidate() ?: return
+                if (!candidate.receiverIsChain || candidate.returnsChain) return
                 val returnType = declaration.typeReference
-                if (returnType == null || returnType.declaresSwingModifier()) return
-                reporter.report(returnType, factoryReturnTypeMessage(declaration.name, returnType.text))
+                reporter.report(
+                    returnType ?: declaration.nameIdentifier ?: declaration,
+                    factoryReturnTypeMessage(declaration.name, returnType?.text ?: candidate.returnTypeName),
+                )
             }
         }
 
@@ -85,16 +88,16 @@ internal object SwingModifierFactoryReturnType : ComposeSwingRule {
  * A factory is declared as an extension on `SwingModifier` so that calls chain fluently. A factory that
  * is not an extension has to be joined onto the chain by hand with `then`.
  *
- * Only a declaration already declared to return the chain itself is a factory candidate here: nothing
- * short of resolving types tells a plain declaration's return type apart from any other type with the
- * same name, so a declaration is checked only once its own return type already marks it as one.
+ * A function, or a top-level property with a getter, returning `SwingModifier` or a subtype whose receiver is not
+ * `SwingModifier` is reported, whatever its visibility and whatever its return type is. A property with an
+ * initializer holds a modifier instead of building one and is not a factory.
  */
 internal object SwingModifierFactoryExtensionFunction : ComposeSwingRule {
     override val id: String = "SwingModifierFactoryExtensionFunction"
     override val description: String = "A `SwingModifier` factory should be an extension on `SwingModifier`"
     override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Warning
     override val activeByDefault: Boolean = true
-    override val requiresAnalysisApi: Boolean = false
+    override val requiresAnalysisApi: Boolean = true
 
     override fun createVisitor(
         reporter: ComposeSwingRuleReporter,
@@ -102,26 +105,19 @@ internal object SwingModifierFactoryExtensionFunction : ComposeSwingRule {
     ): KtVisitorVoid =
         object : KtVisitorVoid() {
             override fun visitNamedFunction(function: KtNamedFunction) {
-                reportIfNotAnExtension(function)
+                if (function.isLocal || function.isMemberOfTheChain()) return
+                reportIfNotExtension(function)
             }
 
             override fun visitProperty(property: KtProperty) {
-                if (property.isFactoryCandidate()) {
-                    reportIfNotAnExtension(property)
-                }
+                if (property.isFactoryCandidate()) reportIfNotExtension(property)
             }
 
-            private fun reportIfNotAnExtension(declaration: KtCallableDeclaration) {
-                val returnType = declaration.typeReference
-                if (returnType == null || !returnType.declaresSwingModifier() ||
-                    !declaration.isReachableFromOutside()
-                ) {
-                    return
+            private fun reportIfNotExtension(declaration: KtCallableDeclaration) {
+                val candidate = declaration.factoryCandidate() ?: return
+                if (!candidate.receiverIsChain) {
+                    reporter.report(declaration, factoryNotExtensionMessage(declaration.name))
                 }
-                if (declaration.receiverTypeReference.declaresSwingModifier() || declaration.isMemberOfTheChain()) {
-                    return
-                }
-                reporter.report(declaration, factoryNotExtensionMessage(declaration.name))
             }
         }
 
@@ -132,6 +128,38 @@ internal object SwingModifierFactoryExtensionFunction : ComposeSwingRule {
             "Declare it as an extension on `$SWING_MODIFIER` and build the result on `this`. " +
             "If the factory has another receiver now, take that value as a parameter."
 }
+
+/** What the factory gate learned of a declaration that passed it: its receiver and what it returns. */
+internal class FactoryCandidate(
+    val receiverIsChain: Boolean,
+    val returnsChain: Boolean,
+    val returnTypeName: String,
+)
+
+private val swingModifierId = ClassId.topLevel(FqName(SWING_MODIFIER_FQN))
+private val parentDataModifierId = ClassId.topLevel(FqName("org.jetbrains.compose.swing.layout.ParentDataModifier"))
+
+/**
+ * The candidate [this] makes, or null when its resolved return type is not a `SwingModifier`
+ * or is a `ParentDataModifier`, or it does not resolve.
+ */
+internal fun KtCallableDeclaration.factoryCandidate(): FactoryCandidate? =
+    runCatching {
+        analyze(this) {
+            val declared = this@factoryCandidate.symbol as? KaCallableSymbol
+            val returned = declared?.returnType?.fullyExpandedType as? KaClassType
+            val receiver = declared?.receiverParameter?.returnType?.fullyExpandedType as? KaClassType
+            returned
+                ?.takeIf { it.isSubtypeOf(swingModifierId) && !it.isSubtypeOf(parentDataModifierId) }
+                ?.let {
+                    FactoryCandidate(
+                        receiverIsChain = receiver?.classId == swingModifierId,
+                        returnsChain = it.classId == swingModifierId || it.isMarkedNullable,
+                        returnTypeName = it.classId.shortClassName.asString(),
+                    )
+                }
+        }
+    }.getOrNull()
 
 /**
  * Whether [this] names the library chain in a form this PSI-only rule can identify reliably.
@@ -154,7 +182,9 @@ internal const val SWING_MODIFIER_FQN: String = "$SWING_MODIFIER_PACKAGE.$SWING_
  * extension receiver would say the same thing twice.
  */
 internal fun KtCallableDeclaration.isMemberOfTheChain(): Boolean =
-    parents.filterIsInstance<KtClassOrObject>().any { it.name == SWING_MODIFIER } || isImplementingSomething()
+    parents.filterIsInstance<KtClassOrObject>().any {
+        it.name == SWING_MODIFIER && containingKtFile.packageFqName.asString() == SWING_MODIFIER_PACKAGE
+    } || isImplementingSomething()
 
 /**
  * Whether [this] property is a factory candidate: a top-level `val` with a getter, the shape a property

@@ -67,33 +67,9 @@ public fun TextStyleScope.caretUpdatePolicy(
     @CaretUpdatePolicy policy: Int,
 ): Unit = CaretUpdatePolicyProperty.provide(policy)
 
-/** The element that sets the caret's blink rate to [rate]. */
-internal fun caretBlinkRateElement(rate: Int): SwingModifier.Element =
-    CaretPropertyElement(
-        name = "caretBlinkRate",
-        value = rate,
-        overwritten = CaretBlinkRateDescriptor,
-        // Every declaration of one value passes the same lambda instance: equality and the key compare it
-        // by identity.
-        write = Caret::writeBlinkRate,
-    )
-
-/** The element that sets the caret's update policy to [policy]. */
-internal fun caretUpdatePolicyElement(
-    @CaretUpdatePolicy policy: Int,
-): SwingModifier.Element =
-    CaretPropertyElement(
-        name = "caretUpdatePolicy",
-        value = policy,
-        overwritten = CaretUpdatePolicyDescriptor,
-        // Every declaration of one value passes the same lambda instance: equality and the key compare it
-        // by identity.
-        write = Caret::writeUpdatePolicy,
-    )
-
 internal val CaretProperty = stylePropertyOf { caret: Caret -> CaretElement(caret) }
-internal val CaretBlinkRateProperty = stylePropertyOf(::caretBlinkRateElement)
-internal val CaretUpdatePolicyProperty = stylePropertyOf(::caretUpdatePolicyElement)
+internal val CaretBlinkRateProperty = stylePropertyOf(::CaretBlinkRateElement)
+internal val CaretUpdatePolicyProperty = stylePropertyOf(::CaretUpdatePolicyElement)
 
 /** The blink rate of the caret the component carries, which is the one a replacement caret is given. */
 private val CaretBlinkRateDescriptor =
@@ -151,7 +127,7 @@ private fun Caret.asDefaultCaret(): DefaultCaret {
  * that took a different caret while the declaration stood would otherwise be left carrying the declared
  * value with nothing declaring it, the restore having gone to a caret it had already let go of.
  */
-private class CaretPropertyElement(
+internal open class CaretPropertyElement(
     override val name: String,
     private val value: Int,
     private val overwritten: ComponentPropertyDescriptor<JTextComponent, Int?>,
@@ -187,6 +163,30 @@ private class CaretPropertyElement(
         }
     }
 }
+
+/** The element that sets the caret's blink rate to [rate]. */
+internal class CaretBlinkRateElement(
+    rate: Int,
+) : CaretPropertyElement(
+        name = "caretBlinkRate",
+        value = rate,
+        overwritten = CaretBlinkRateDescriptor,
+        // Every declaration of one value passes the same lambda instance: equality and the key compare it
+        // by identity.
+        write = Caret::writeBlinkRate,
+    )
+
+/** The element that sets the caret's update policy to [policy]. */
+internal class CaretUpdatePolicyElement(
+    @CaretUpdatePolicy policy: Int,
+) : CaretPropertyElement(
+        name = "caretUpdatePolicy",
+        value = policy,
+        overwritten = CaretUpdatePolicyDescriptor,
+        // Every declaration of one value passes the same lambda instance: equality and the key compare it
+        // by identity.
+        write = Caret::writeUpdatePolicy,
+    )
 
 /**
  * Installs the declared caret on the component and puts back the one it replaced when the element

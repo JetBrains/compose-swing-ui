@@ -304,7 +304,7 @@ class DrawModifierNodeTest {
             setContent {
                 DecoratedFlowPanel(
                     modifier =
-                        decorated {
+                        run {
                             val drawStep =
                                 if (useDrawWithContent) {
                                     SwingModifier.drawWithContent {

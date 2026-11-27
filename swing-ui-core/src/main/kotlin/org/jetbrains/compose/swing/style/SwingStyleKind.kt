@@ -4,6 +4,7 @@
 
 package org.jetbrains.compose.swing.style
 
+import org.jetbrains.compose.swing.modifier.SwingModifier
 import java.awt.Component
 
 /**
@@ -44,19 +45,19 @@ public class SwingStyleKind<S : ComponentStyleScope, in T> internal constructor(
     private var unstyled: StyleElement<S, *>? = null
 
     /**
-     * Creates the declaration, reusing the stateless empty declaration when possible.
+     * Follows this modifier with the declaration.
      *
      * @param style the caller's style.
      * @param state the current scope input.
      */
-    internal fun element(
+    internal fun SwingModifier.thenStyle(
         style: SwingStyle<S>,
         state: T,
-    ): StyleElement<S, *> {
+    ): SwingModifier {
         if (style !== SwingStyle || state !== Unit) {
-            return StyleElement(this, style, state)
+            return this then StyleElement(this@SwingStyleKind, style, state)
         }
-        return unstyled ?: StyleElement(this, style, state).also { unstyled = it }
+        return this then (unstyled ?: StyleElement(this@SwingStyleKind, style, state).also { unstyled = it })
     }
 }
 

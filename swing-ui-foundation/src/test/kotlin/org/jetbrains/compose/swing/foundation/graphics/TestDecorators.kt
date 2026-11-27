@@ -21,9 +21,6 @@ import java.awt.Insets
 import java.awt.geom.RoundRectangle2D
 import java.awt.image.BufferedImage
 
-/** Runs [modifier], for a decoration declared on a component written outside a `Row`, `Column` or `Box`. */
-internal fun decorated(modifier: () -> SwingModifier): SwingModifier = modifier()
-
 internal fun SwingModifier.fill(color: Color): SwingModifier = decoration(Fill(color))
 
 internal fun SwingModifier.spill(outsets: Insets): SwingModifier = decoration(Spill(outsets))

@@ -76,7 +76,7 @@ private fun caretBlinkRateOverlapProperty(
 ): CustomOverlapProperty = customOverlapProperty(
     listOf(0, 123, 456),
     { it.caret.blinkRate },
-    ::caretBlinkRateElement,
+    ::CaretBlinkRateElement,
     swap,
 ) {
     caretBlinkRate(it)
@@ -89,7 +89,7 @@ private fun caretUpdatePolicyOverlapProperty(
 ): CustomOverlapProperty = customOverlapProperty(
     listOf(DefaultCaret.NEVER_UPDATE, DefaultCaret.UPDATE_WHEN_ON_EDT, DefaultCaret.ALWAYS_UPDATE),
     { (it.caret as DefaultCaret).updatePolicy },
-    ::caretUpdatePolicyElement,
+    ::CaretUpdatePolicyElement,
     swap,
 ) {
     caretUpdatePolicy(it)

@@ -967,7 +967,7 @@ fun FocusSearchButton(requester: FocusRequester, modifier: SwingModifier = Swing
 
 ### SwingModifierFactoryExtensionFunction
 
-A modifier factory should extend the chain the caller already built. A standalone factory starts a fresh chain and makes the caller combine it manually. The rule checks publicly reachable factories that declare a `SwingModifier` return type. Declare an extension and append its behavior to the receiver.
+A modifier factory should extend the chain the caller already built. A standalone factory starts a fresh chain and makes the caller combine it manually. The rule reports a factory that returns a `SwingModifier` and is not an extension on it. Declare an extension and append its behavior to the receiver.
 
 <table>
 <tbody>
@@ -977,7 +977,7 @@ A modifier factory should extend the chain the caller already built. A standalon
 
 ```kotlin
 // Callers must append this result to any modifier chain they already have.
-fun previewOnHoverOrFocus(showPreview: () -> Unit): SwingModifier =
+fun previewOnHoverOrFocus(showPreview: () -> Unit) =
     SwingModifier.onHover(onEnter = showPreview).onFocus(onGained = showPreview)
 ```
 
@@ -1017,7 +1017,7 @@ val SwingModifier.primaryAction: SwingModifier get() = defaultButton().focusTrav
 
 ### SwingModifierFactoryReturnType
 
-Expose the resulting chain as `SwingModifier` so you can change the concrete modifier type without breaking callers. The rule checks publicly reachable extensions on `SwingModifier` that declare a different return type. Keep the implementation private and return `SwingModifier`.
+Expose the resulting chain as `SwingModifier` so you can change the concrete modifier type without breaking callers. The rule reports a factory whose return type is a non-null subtype more specific than `SwingModifier`. Keep the implementation private and return `SwingModifier`.
 
 <table>
 <tbody>

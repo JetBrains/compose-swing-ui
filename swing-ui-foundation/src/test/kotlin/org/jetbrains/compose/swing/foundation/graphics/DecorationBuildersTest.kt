@@ -259,8 +259,8 @@ class DecorationBuildersTest {
         )
         assertNotEquals(BorderStroke(2, Color.RED), BorderStroke(2, Color.BLUE), "a different brush")
         assertEquals(
-            decorated { SwingModifier.border(2, Color.BLUE, CircleShape) },
-            decorated { SwingModifier.border(BorderStroke(2, Color.BLUE), CircleShape) },
+            SwingModifier.border(2, Color.BLUE, CircleShape),
+            SwingModifier.border(BorderStroke(2, Color.BLUE), CircleShape),
             "A border declared from a stroke is the border declared from its width and brush.",
         )
     }

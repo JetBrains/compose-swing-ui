@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// createEnterExitModifier stays an extension on the Transition that drives the effect, as upstream declares it.
+@file:Suppress("SwingModifierFactoryExtensionFunction")
+
 package org.jetbrains.compose.swing.animation
 
 import androidx.compose.runtime.Composable
@@ -623,7 +626,7 @@ internal fun Transition<EnterExitState>.createEnterExitModifier(
     label: String,
 ): SwingModifier {
     val transform = createEnterExitTransform(state, label)
-    val veil = transform.veil(contentBox = false)
+    val veil = transform.veilBlock?.let { VeilModifierElement(it, null) } ?: SwingModifier
     return SwingModifier
         .then(if (transform.veilMatchesParentSize) veil else SwingModifier)
         .then(if (transform.clipsToSize) ClipToAnimatedSizeElement else SwingModifier)
@@ -637,19 +640,10 @@ internal fun Transition<EnterExitState>.createEnterExitModifier(
  */
 internal class EnterExitTransform(
     val layout: EnterExitTransitionLayout,
-    private val veilBlock: VeilBlockForEnterExit?,
+    val veilBlock: VeilBlockForEnterExit?,
     val veilMatchesParentSize: Boolean,
     val clipsToSize: Boolean,
-) {
-    /**
-     * The veil, filled over the component's bounds, or over the content's placed box when [contentBox] is `true` and
-     * the veil does not match the parent's size.
-     */
-    fun veil(contentBox: Boolean): SwingModifier =
-        veilBlock?.let {
-            VeilModifierElement(it, if (contentBox && !veilMatchesParentSize) layout else null)
-        } ?: SwingModifier
-}
+)
 
 // Upstream's createModifier body; every branch is one effect the transition may or may not carry.
 @Suppress("CyclomaticComplexMethod")
@@ -1316,7 +1310,7 @@ internal class VeilBlockForEnterExit(
     fun color(): Color? = mutableTransformState.combinedVeil(transitionValue = veilColor?.value)
 }
 
-private class VeilModifierElement(
+internal class VeilModifierElement(
     val block: VeilBlockForEnterExit,
     val contentBox: EnterExitTransitionLayout?,
 ) : SwingModifier.NodeElement<JComponent, VeilModifierNode>() {
@@ -1344,7 +1338,7 @@ private class VeilModifierElement(
  * Fills the veil after the content, reading its color at paint. With `matchParentSize` it covers the component's
  * own bounds, not its parent's.
  */
-private class VeilModifierNode(
+internal class VeilModifierNode(
     var block: VeilBlockForEnterExit,
     var contentBox: EnterExitTransitionLayout?,
 ) : DrawModifierNode<JComponent>() {

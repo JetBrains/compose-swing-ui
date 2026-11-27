@@ -465,10 +465,10 @@ class DecorationModifiersTest {
     fun eachBuiltInDecorationDescribesItselfByTheValuesItDeclares() {
         val brush = Brush.of(Color.BLUE)
 
-        val clip = decorated { SwingModifier.clip(CircleShape, antialias = true) }.lastElement()
-        val blur = decorated { SwingModifier.blur(4) }.lastElement()
-        val shadow = decorated { SwingModifier.shadow(4, Color.BLACK, offsetX = 1, offsetY = 2) }.lastElement()
-        val border = decorated { SwingModifier.border(2, brush, CircleShape) }.lastElement()
+        val clip = SwingModifier.clip(CircleShape, antialias = true).lastElement()
+        val blur = SwingModifier.blur(4).lastElement()
+        val shadow = SwingModifier.shadow(4, Color.BLACK, offsetX = 1, offsetY = 2).lastElement()
+        val border = SwingModifier.border(2, brush, CircleShape).lastElement()
 
         assertEquals(
             "clip" to mapOf("shape" to CircleShape, "antialias" to true),

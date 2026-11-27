@@ -31,8 +31,11 @@ public fun SwingModifier.styleable(style: SwingStyle<ContainerStyleScope>): Swin
  * it. It holds a slot only while an ancestor provides nested styles.
  */
 internal val UnstyledComponent: StyleElement<*, *> =
-    nestingStyleKind<ComponentStyleScope, Unit>({ base, _ -> object : ComponentStyleScope by base {} }, SwingStyle)
-        .element(SwingStyle, Unit)
+    StyleElement(
+        nestingStyleKind<ComponentStyleScope, Unit>({ base, _ -> object : ComponentStyleScope by base {} }, SwingStyle),
+        SwingStyle,
+        Unit,
+    )
 
 internal val ContainerKind =
     SwingStyleKind<ContainerStyleScope, Unit>(
@@ -70,7 +73,7 @@ internal fun requireKindTarget(
 public fun <S : ComponentStyleScope> SwingModifier.styleable(
     kind: SwingStyleKind<S, Unit>,
     style: SwingStyle<S>,
-): SwingModifier = this then kind.element(style, Unit)
+): SwingModifier = with(kind) { thenStyle(style, Unit) }
 
 /**
  * Applies [kind]'s default style followed by [style] to this component.
@@ -91,4 +94,4 @@ public fun <S : ComponentStyleScope, T> SwingModifier.styleable(
     kind: SwingStyleKind<S, T>,
     state: T,
     style: SwingStyle<S>,
-): SwingModifier = this then kind.element(style, state)
+): SwingModifier = with(kind) { thenStyle(style, state) }

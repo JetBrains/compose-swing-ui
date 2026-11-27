@@ -66,9 +66,9 @@ class PaintOutsetsUnderSwingParentTest {
                 val placed = mutableMapOf<String, Rectangle>()
                 setContent {
                     SwingNode(factory = { layout.panel() }, modifier = SwingModifier.testTag("stock")) {
-                        Box(modifier = sized(BOX) { placed[BOX] = it }.styleable(everySize))
+                        Box(modifier = SwingModifier.sized(BOX) { placed[BOX] = it }.styleable(everySize))
                         Canvas(
-                            modifier = sized(CANVAS) { placed[CANVAS] = it }.styleable(everySize),
+                            modifier = SwingModifier.sized(CANVAS) { placed[CANVAS] = it }.styleable(everySize),
                         ) {
                             drawRect(Color.BLUE)
                         }
@@ -256,12 +256,11 @@ class PaintOutsetsUnderSwingParentTest {
         operator fun Dimension.plus(other: Dimension): Dimension = Dimension(width + other.width, height + other.height)
 
         /** A component tagged [tag] with a shadow over a fill. */
-        fun sized(
+        fun SwingModifier.sized(
             tag: String,
             onPlaced: (Rectangle) -> Unit,
         ): SwingModifier =
-            SwingModifier
-                .testTag(tag)
+            testTag(tag)
                 .onPlaced(onPlaced)
                 .shadow(RADIUS, Color.BLACK)
                 .background(Brush.of(Color.BLUE))

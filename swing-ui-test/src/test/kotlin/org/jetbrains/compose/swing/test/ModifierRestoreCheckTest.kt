@@ -38,7 +38,7 @@ class ModifierRestoreCheckTest {
 
     @Test
     fun aPropertyLeftWhereADeclarationWroteItIsReported() {
-        val slot = declaration(label, element())
+        val slot = declaration(label, StandInElement())
         check.declaring(slot) { label.name = "written" }
         check.restoring(slot) { }
 
@@ -48,7 +48,7 @@ class ModifierRestoreCheckTest {
 
     @Test
     fun aPropertyPutBackWhereTheChainFoundItIsNotReported() {
-        val slot = declaration(label, element())
+        val slot = declaration(label, StandInElement())
         check.declaring(slot) { label.name = "written" }
         check.restoring(slot) { label.name = null }
 
@@ -57,9 +57,9 @@ class ModifierRestoreCheckTest {
 
     @Test
     fun aLeftoverIsReportedByTheLastSlotToLeave() {
-        val first = declaration(label, element())
+        val first = declaration(label, StandInElement())
         check.declaring(first) { label.name = "first" }
-        val second = declaration(label, element())
+        val second = declaration(label, StandInElement())
         check.declaring(second) { label.name = "second" }
 
         check.restoring(first) { }
@@ -74,16 +74,16 @@ class ModifierRestoreCheckTest {
     fun aNewDeclarationIsComparedWithTheValueFoundAfterThePreviousOneLeft() {
         // Another property remains declared, so the component stays watched while the name's
         // record is dropped and recreated by the second declaration.
-        check.declaring(declaration(label, element())) { label.isEnabled = false }
+        check.declaring(declaration(label, StandInElement())) { label.isEnabled = false }
 
-        val first = declaration(label, element())
+        val first = declaration(label, StandInElement())
         check.declaring(first) { label.name = "first" }
         check.restoring(first) { label.name = null }
         // An external write after the first declaration leaves becomes the second declaration's
         // initial value.
         label.name = "elsewhere"
 
-        val second = declaration(label, element())
+        val second = declaration(label, StandInElement())
         check.declaring(second) { label.name = "second" }
         check.restoring(second) { }
 
@@ -93,7 +93,7 @@ class ModifierRestoreCheckTest {
 
     @Test
     fun everyPropertyLeftByOneWriteIsReported() {
-        val slot = declaration(label, element())
+        val slot = declaration(label, StandInElement())
         check.declaring(slot) {
             label.name = "written"
             label.isEnabled = false
@@ -107,7 +107,7 @@ class ModifierRestoreCheckTest {
 
     @Test
     fun anAccessibleNameLeftWhereADeclarationWroteItIsReported() {
-        val slot = declaration(label, element())
+        val slot = declaration(label, StandInElement())
         check.declaring(slot) { label.accessibleContext.accessibleName = "written" }
         check.restoring(slot) { }
 
@@ -117,11 +117,11 @@ class ModifierRestoreCheckTest {
 
     @Test
     fun aSlotDeclaresThePropertyItNamesEvenWhereItsWriteMovedNothing() {
-        val leaving = declaration(label, element())
+        val leaving = declaration(label, StandInElement())
         check.declaring(leaving) { label.name = "shared" }
         // The second declaration names the property even though the reads before and after its
         // write see the same value.
-        val standing = declaration(label, element(name = "name"))
+        val standing = declaration(label, StandInElement(name = "name"))
         check.declaring(standing) { label.name = "shared" }
 
         check.restoring(leaving) { }
@@ -136,12 +136,12 @@ class ModifierRestoreCheckTest {
     fun aPropertyASlotHoldsWithoutMovingIsNotOwedByASlotLeavingBesideIt() {
         label.name = "found"
         // The coarse declaration names the property even though its write leaves the value unchanged.
-        val holding = declaration(label, element(heldProperties = setOf("name")))
+        val holding = declaration(label, StandInElement(heldProperties = setOf("name")))
         check.declaring(holding) { label.name = "found" }
         // Something outside the modifier moves the name after the modifier has taken its record of it.
         label.name = "elsewhere"
 
-        val moving = declaration(label, element(name = "name"))
+        val moving = declaration(label, StandInElement(name = "name"))
         check.declaring(moving) { label.name = "moved" }
         // Restoration uses the value found by the first declaration, including when that
         // declaration did not change it.
@@ -155,9 +155,9 @@ class ModifierRestoreCheckTest {
 
     @Test
     fun aPropertyASlotThatPutsNothingBackStillDeclaresIsNotYetOwed() {
-        val leaving = declaration(label, element())
+        val leaving = declaration(label, StandInElement())
         check.declaring(leaving) { label.name = "leaving" }
-        val standing = declaration(label, element(restores = RestorePolicy.None))
+        val standing = declaration(label, StandInElement(restores = RestorePolicy.None))
         check.declaring(standing) { label.name = "standing" }
 
         // The remaining declaration is reapplied after restoration, so its value remains until
@@ -171,7 +171,7 @@ class ModifierRestoreCheckTest {
     fun anElementThatPutsBackNoDerivedPropertyIsHeldToTheOneItNames() {
         val report = mockk<(Throwable) -> Unit>(relaxed = true)
         val restoreCheck = ModifierRestoreCheck(report)
-        val slot = declaration(label, element(name = "name", restores = RestorePolicy.DeclaredPropertyOnly))
+        val slot = declaration(label, StandInElement(name = "name", restores = RestorePolicy.DeclaredPropertyOnly))
         restoreCheck.declaring(slot) {
             label.name = "written"
             // DeclaredPropertyOnly excludes changes to properties other than the declared name.
@@ -190,7 +190,7 @@ class ModifierRestoreCheckTest {
         val throwing = ThrowingLabel()
         throwing.throwing = true
 
-        check.declaring(declaration(throwing, element())) { }
+        check.declaring(declaration(throwing, StandInElement())) { }
 
         val failure = assertNotNull(reported.singleOrNull(), "one declaration, one report: $reported")
         assertContains(failure.message.orEmpty(), "threw")
@@ -198,7 +198,7 @@ class ModifierRestoreCheckTest {
 
     @Test
     fun anElementThatPutsNothingBackIsNotHeldToIt() {
-        val slot = declaration(label, element(restores = RestorePolicy.None))
+        val slot = declaration(label, StandInElement(restores = RestorePolicy.None))
         check.declaring(slot) { label.name = "installed" }
         check.restoring(slot) { }
 
@@ -208,7 +208,7 @@ class ModifierRestoreCheckTest {
     @Test
     fun aSlotOwesNothingForAPropertyItsWriteLeftAsItFoundIt() {
         label.name = "standing"
-        val slot = declaration(label, element())
+        val slot = declaration(label, StandInElement())
         check.declaring(slot) { label.name = "standing" }
         // Something outside the modifier moves the name the slot never wrote; its removal owes nothing for it.
         label.name = "elsewhere"
@@ -220,7 +220,7 @@ class ModifierRestoreCheckTest {
     @Test
     fun aPropertyTheComponentsOwnStateMovedIsNotOwedByTheDepartingSlot() {
         val panel = OutsetPanel()
-        val slot = declaration(panel, element())
+        val slot = declaration(panel, StandInElement())
         check.declaring(slot) { panel.border = EmptyBorder(2, 2, 2, 2) }
         panel.outset = 3
         check.restoring(slot) { panel.border = null }
@@ -231,11 +231,11 @@ class ModifierRestoreCheckTest {
     @Test
     fun aPropertyMovedElsewhereBeforeAnotherSlotWritesIsNotOwedByTheDepartingSlot() {
         val panel = OutsetPanel()
-        val slot = declaration(panel, element())
+        val slot = declaration(panel, StandInElement())
         check.declaring(slot) { panel.border = EmptyBorder(2, 2, 2, 2) }
         panel.outset = 3
         // The move is seen ahead of this write, not ahead of the restore that follows it.
-        check.declaring(declaration(panel, element())) { panel.isEnabled = false }
+        check.declaring(declaration(panel, StandInElement())) { panel.isEnabled = false }
         check.restoring(slot) { panel.border = null }
 
         assertTrue(reported.isEmpty(), "the insets the panel's own state moved are not the slot's: $reported")
@@ -246,7 +246,7 @@ class ModifierRestoreCheckTest {
         val report = mockk<(Throwable) -> Unit>(relaxed = true)
         val restoreCheck = ModifierRestoreCheck(report)
         val panel = OutsetPanel()
-        val slot = declaration(panel, element())
+        val slot = declaration(panel, StandInElement())
         restoreCheck.declaring(slot) { panel.border = EmptyBorder(2, 2, 2, 2) }
         restoreCheck.restoring(slot) { }
 
@@ -258,7 +258,7 @@ class ModifierRestoreCheckTest {
     @Test
     fun aMissedRestoreOfAPropertyMovedElsewhereGoesUnreported() {
         val panel = OutsetPanel()
-        val slot = declaration(panel, element())
+        val slot = declaration(panel, StandInElement())
         check.declaring(slot) { panel.border = EmptyBorder(2, 2, 2, 2) }
         panel.outset = 3
         check.restoring(slot) { }
@@ -271,13 +271,13 @@ class ModifierRestoreCheckTest {
     fun aPropertyMovedElsewhereIsOwedAgainOnceItsRecordIsDropped() {
         val panel = OutsetPanel()
         // Another property remains declared, so the panel stays watched between the two declarations.
-        check.declaring(declaration(panel, element())) { panel.isEnabled = false }
-        val first = declaration(panel, element())
+        check.declaring(declaration(panel, StandInElement())) { panel.isEnabled = false }
+        val first = declaration(panel, StandInElement())
         check.declaring(first) { panel.border = EmptyBorder(2, 2, 2, 2) }
         panel.outset = 3
         check.restoring(first) { panel.border = null }
 
-        val second = declaration(panel, element())
+        val second = declaration(panel, StandInElement())
         check.declaring(second) { panel.border = EmptyBorder(2, 2, 2, 2) }
         check.restoring(second) { }
 
@@ -289,7 +289,7 @@ class ModifierRestoreCheckTest {
     fun aPropertyALaterWriteOfASlotIsTheFirstToLandOnIsStillOwed() {
         val report = mockk<(Throwable) -> Unit>(relaxed = true)
         val restoreCheck = ModifierRestoreCheck(report)
-        val slot = declaration(label, element())
+        val slot = declaration(label, StandInElement())
         restoreCheck.declaring(slot) { label.isEnabled = false }
         restoreCheck.declaring(slot) { label.name = "written" }
         restoreCheck.restoring(slot) { label.isEnabled = true }
@@ -306,7 +306,7 @@ class ModifierRestoreCheckTest {
         val throwing = ThrowingLabel()
         throwing.name = "standing"
         throwing.throwing = true
-        val slot = declaration(throwing, element())
+        val slot = declaration(throwing, StandInElement())
         restoreCheck.declaring(slot) { }
         throwing.throwing = false
 
@@ -324,7 +324,7 @@ class ModifierRestoreCheckTest {
         val restoreCheck = ModifierRestoreCheck(report)
         val pane = JTabbedPane()
         val original = pane.background
-        val slot = declaration(pane, element())
+        val slot = declaration(pane, StandInElement())
         restoreCheck.declaring(slot) { pane.background = Color.MAGENTA }
         // The tab declares no color, so the pane answers its color with the one the slot declared.
         pane.addTab("tab", JLabel())
@@ -447,7 +447,7 @@ class ModifierRestoreCheckTest {
         val report = mockk<(Throwable) -> Unit>(relaxed = true)
         val restoreCheck = ModifierRestoreCheck(report)
         val pane = JTabbedPane().apply { addTab("tab", JLabel()) }
-        val slot = declaration(pane, element())
+        val slot = declaration(pane, StandInElement())
         restoreCheck.declaring(slot) { pane.setBackgroundAt(0, pane.background) }
         restoreCheck.restoring(slot) { }
 
@@ -459,7 +459,7 @@ class ModifierRestoreCheckTest {
         val report = mockk<(Throwable) -> Unit>(relaxed = true)
         val restoreCheck = ModifierRestoreCheck(report)
         val pane = JTabbedPane()
-        val slot = declaration(pane, element())
+        val slot = declaration(pane, StandInElement())
         restoreCheck.declaring(slot) { pane.addTab("written", JLabel()) }
         restoreCheck.restoring(slot) { }
 
@@ -477,10 +477,10 @@ class ModifierRestoreCheckTest {
             val label = JLabel("target")
             val report = mockk<(Throwable) -> Unit>(relaxed = true)
             val restoreCheck = ModifierRestoreCheck(report)
-            var current = element(policies.first)
-            val slot = declaration(label, element()).also { every { it.modifier } answers { current } }
+            var current = StandInElement(policies.first)
+            val slot = declaration(label, StandInElement()).also { every { it.modifier } answers { current } }
             restoreCheck.declaring(slot) { label.name = "written" }
-            current = element(policies.second)
+            current = StandInElement(policies.second)
             restoreCheck.declaring(slot) { label.name = "written" }
             restoreCheck.restoring(slot) { }
 
@@ -492,10 +492,10 @@ class ModifierRestoreCheckTest {
     fun aDeclarationIsHeldToTheElementItHadBeforeItsRestoreRan() {
         val report = mockk<(Throwable) -> Unit>(relaxed = true)
         val restoreCheck = ModifierRestoreCheck(report)
-        var current = element(RestorePolicy.EverythingWritten)
-        val slot = declaration(label, element()).also { every { it.modifier } answers { current } }
+        var current = StandInElement(RestorePolicy.EverythingWritten)
+        val slot = declaration(label, StandInElement()).also { every { it.modifier } answers { current } }
         restoreCheck.declaring(slot) { label.name = "written" }
-        restoreCheck.restoring(slot) { current = element(RestorePolicy.None) }
+        restoreCheck.restoring(slot) { current = StandInElement(RestorePolicy.None) }
 
         val failures = mutableListOf<Throwable>()
         verify(exactly = 1) { report(capture(failures)) }
@@ -512,7 +512,7 @@ class ModifierRestoreCheckTest {
     ) = dynamicTest(name) {
         val report = mockk<(Throwable) -> Unit>(relaxed = true)
         val restoreCheck = ModifierRestoreCheck(report)
-        val slot = declaration(component, element(heldProperties = heldProperties))
+        val slot = declaration(component, StandInElement(heldProperties = heldProperties))
         component.changes { write ->
             restoreCheck.declaring(slot) { component.write() }
         }
@@ -522,12 +522,6 @@ class ModifierRestoreCheckTest {
         verify(exactly = 1) { report(capture(failures)) }
         assertContains(failures.single().message.orEmpty(), expected)
     }
-
-    private fun element(
-        restores: RestorePolicy = RestorePolicy.EverythingWritten,
-        name: String = "standIn",
-        heldProperties: Set<String> = setOf(name),
-    ) = StandInElement(restores, name, heldProperties)
 }
 
 /**
@@ -561,9 +555,9 @@ private class ThrowingLabel : JLabel("target") {
 
 /** An element standing for whichever declaration a case drives the check with. */
 private class StandInElement(
-    override val restores: RestorePolicy,
-    override val name: String,
-    override val heldProperties: Set<String>,
+    override val restores: RestorePolicy = RestorePolicy.EverythingWritten,
+    override val name: String = "standIn",
+    override val heldProperties: Set<String> = setOf(name),
 ) : SwingModifier.NodeElement<Component, SwingModifier.ComponentNode<Component>>() {
     override val targetType: Class<Component> get() = Component::class.java
 

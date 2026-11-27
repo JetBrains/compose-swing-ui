@@ -250,11 +250,6 @@ class CallbackRegistrationTest {
         val equal: Boolean,
     )
 
-    private fun declare(
-        callbacks: ListenerCallbacks,
-        registration: CallbackRegistration<JButton, ListenerCallbacks, PropertyChangeListener> = byBoth,
-    ) = SwingModifier.listener(JButton::class, callbacks, registration)
-
     private fun identityRegistration(vararg properties: KProperty1<ListenerCallbacks, Function<*>?>) =
         CallbackRegistration.byCallbackIdentity<JButton, ListenerCallbacks, PropertyChangeListener>(
             buildListener,
@@ -270,34 +265,34 @@ class CallbackRegistrationTest {
             listOf(
                 EqualityCase(
                     "payloads holding the same references",
-                    declare(ListenerCallbacks(reference)),
-                    declare(ListenerCallbacks(reference)),
+                    SwingModifier.listener(JButton::class, ListenerCallbacks(reference), byBoth),
+                    SwingModifier.listener(JButton::class, ListenerCallbacks(reference), byBoth),
                     equal = true,
                 ),
                 EqualityCase(
                     "a payload holding another reference to the same receiver",
-                    declare(ListenerCallbacks(reference)),
-                    declare(ListenerCallbacks(recorder::record)),
+                    SwingModifier.listener(JButton::class, ListenerCallbacks(reference), byBoth),
+                    SwingModifier.listener(JButton::class, ListenerCallbacks(recorder::record), byBoth),
                     equal = false,
                 ),
                 EqualityCase(
                     "payloads both holding an absent callback",
-                    declare(ListenerCallbacks(reference, null)),
-                    declare(ListenerCallbacks(reference, null)),
+                    SwingModifier.listener(JButton::class, ListenerCallbacks(reference, null), byBoth),
+                    SwingModifier.listener(JButton::class, ListenerCallbacks(reference, null), byBoth),
                     equal = true,
                 ),
                 EqualityCase(
                     "an absent callback against a present one",
-                    declare(ListenerCallbacks(reference, null)),
-                    declare(ListenerCallbacks(reference, reference)),
+                    SwingModifier.listener(JButton::class, ListenerCallbacks(reference, null), byBoth),
+                    SwingModifier.listener(JButton::class, ListenerCallbacks(reference, reference), byBoth),
                     equal = false,
                 ),
                 EqualityCase("registrations reading different properties", byBoth, byFirst, equal = false),
                 EqualityCase("registrations reading different single properties", byFirst, bySecond, equal = false),
                 EqualityCase(
                     "declarations of the same payload by registrations reading different properties",
-                    declare(ListenerCallbacks(reference), byBoth),
-                    declare(ListenerCallbacks(reference), byFirst),
+                    SwingModifier.listener(JButton::class, ListenerCallbacks(reference), byBoth),
+                    SwingModifier.listener(JButton::class, ListenerCallbacks(reference), byFirst),
                     equal = false,
                 ),
                 EqualityCase(

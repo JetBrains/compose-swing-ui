@@ -10,6 +10,8 @@ import org.jetbrains.compose.swing.layout.ParentSlotElement
 import org.jetbrains.compose.swing.layout.requireInheritableIsNotAdditive
 import org.jetbrains.compose.swing.modifier.layout.SlotElement
 import org.jetbrains.compose.swing.node.SwingNodeHolder
+import org.jetbrains.compose.swing.style.ComponentStyleScope
+import org.jetbrains.compose.swing.style.OrderedStyleElement
 import org.jetbrains.compose.swing.style.StyleElement
 import org.jetbrains.compose.swing.style.collectsNothingUnder
 import org.jetbrains.compose.swing.style.requireKindTarget
@@ -145,7 +147,17 @@ internal class ModifierPartition(
             skipStyle()
             return
         }
-        val element = if (given is StyleElement<*, *>) given.atOrdinal(styleCount++) else given
+        if (given is StyleElement<*, *>) takeStyleAt(given, styleCount++) else takeKeyedOrPositional(given)
+    }
+
+    private fun <S : ComponentStyleScope, T> takeStyleAt(
+        given: StyleElement<S, T>,
+        ordinal: Int,
+    ) = takeKeyedOrPositional(
+        if (ordinal == 0) given else OrderedStyleElement(given.kind, given.style, given.state, ordinal),
+    )
+
+    private fun takeKeyedOrPositional(element: SwingModifier.NodeElement<*, *>) {
         if (element.isPositionalElement) {
             positionalElements.add(element)
             positionalFamilyList.add(ComponentNodeType)

@@ -10,7 +10,6 @@ import org.jetbrains.compose.swing.layout.parentProtocolOf
 import org.jetbrains.compose.swing.modifier.DeclaredNodesListener
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.SwingComponentNode
-import java.awt.Component
 import java.awt.Container
 import java.awt.FlowLayout
 import javax.swing.JLabel
@@ -49,10 +48,7 @@ internal class InsetNode(
 }
 
 /** The measuring manager [InsetProtocol] accepts. */
-internal class InsetLayout : RecordingMeasurementLayout(FlowLayout()) {
-    /** The inset node declared for [component]. */
-    fun insetOf(component: Component): InsetNode = elementsOf(component).filterIsInstance<InsetNode>().single()
-}
+internal class InsetLayout : RecordingMeasurementLayout(FlowLayout())
 
 /** A declaration every measuring parent interprets. */
 internal data object MeasuredAnywhere : ParentLayoutElement {

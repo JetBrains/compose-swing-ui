@@ -171,8 +171,8 @@ internal class NodeMarkNode(
 internal val LocalMark = staticCompositionLocalOf { "none" }
 
 /** The modifier of [StyledHost]'s panel: a nested style declaring [property] with the value of [LocalMark]. */
-internal fun providedMarkStyle(property: SwingStyleProperty<String>): SwingModifier =
-    SwingModifier.styleable(PlainProbeContainer) {
+internal fun SwingModifier.providedMarkStyle(property: SwingStyleProperty<String>): SwingModifier =
+    styleable(PlainProbeContainer) {
         provideNestedStyle(Probes) { property.provide(LocalMark.currentValue) }
     }
 
@@ -184,7 +184,7 @@ internal fun providedMarkStyle(property: SwingStyleProperty<String>): SwingModif
 internal fun StyledHost(
     style: String,
     property: SwingStyleProperty<String>,
-    modifier: SwingModifier = providedMarkStyle(property),
+    modifier: SwingModifier = SwingModifier.providedMarkStyle(property),
     protocolName: String = "",
     content: @Composable () -> Unit,
 ) {

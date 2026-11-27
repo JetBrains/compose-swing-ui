@@ -63,9 +63,6 @@ internal open class StyleElement<S : ComponentStyleScope, T>(
     val style: SwingStyle<S>,
     val state: T,
 ) : SwingModifier.NodeElement<Component, StyleNode>() {
-    internal fun atOrdinal(ordinal: Int): StyleElement<S, T> =
-        if (ordinal == 0) this else OrderedStyleElement(kind, style, state, ordinal)
-
     /** Whether this is the component's first style declaration, the one that applies [AllComponents]. */
     internal open val isFirstOfComponent: Boolean get() = true
 
@@ -125,7 +122,11 @@ internal open class StyleElement<S : ComponentStyleScope, T>(
         31 * (31 * System.identityHashCode(kind) + style.hashCode()) + System.identityHashCode(state)
 }
 
-private class OrderedStyleElement<S : ComponentStyleScope, T>(
+/**
+ * A style declaration after the first on the same component. Each declaration applies in order without replacing
+ * the others. Only the component's first declaration applies [AllComponents].
+ */
+internal class OrderedStyleElement<S : ComponentStyleScope, T>(
     kind: SwingStyleKind<S, T>,
     style: SwingStyle<S>,
     state: T,
@@ -218,7 +219,11 @@ internal class StyleNode(
             if (declaredLayout.isEmpty()) return declaredLayout
             return declaredLayout.mapNotNull {
                 if (it is ParentLayoutNodeElement<*>) {
-                    retainedLayoutNode(it)
+                    holder
+                        ?.modifierState
+                        ?.records
+                        ?.get(ParentLayoutNodeType, this, it.key)
+                        ?.node
                 } else {
                     it
                 }
@@ -230,7 +235,12 @@ internal class StyleNode(
         get() =
             declaredLayout.mapNotNull { element ->
                 if (element !is ParentLayoutNodeElement<*>) return@mapNotNull null
-                retainedLayoutNode(element)?.takeIf { it.isAttached }
+                holder
+                    ?.modifierState
+                    ?.records
+                    ?.get(ParentLayoutNodeType, this, element.key)
+                    ?.node
+                    ?.takeIf { it.isAttached }
             }
 
     override var holdsLayoutNodes: Boolean = false
@@ -689,14 +699,6 @@ private fun StyleNode.applyCollected(
     updateProvidedStyles(element, collected?.scope, provides)
     return invalidates
 }
-
-/** The shared store's retained parent-layout node for [element], if any. */
-private fun StyleNode.retainedLayoutNode(element: ParentLayoutNodeElement<*>): ParentLayoutNode? =
-    holder
-        ?.modifierState
-        ?.records
-        ?.get(ParentLayoutNodeType, this, element.key)
-        ?.node
 
 /** Reattaches retained style properties, dropping unattached records after any failed step. */
 private fun StyleNode.attachNodes(
