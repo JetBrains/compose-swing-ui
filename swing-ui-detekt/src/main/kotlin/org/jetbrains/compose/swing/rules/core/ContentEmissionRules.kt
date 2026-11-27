@@ -1,5 +1,5 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
-package org.jetbrains.compose.swing.rules.content
+package org.jetbrains.compose.swing.rules.core
 
 import com.intellij.psi.PsiElement
 import io.nlopez.compose.core.util.hasAnyContextArguments
@@ -9,22 +9,22 @@ import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
 import org.jetbrains.compose.swing.rules.core.modifier.isComposable
+import org.jetbrains.compose.swing.rules.psi.CallReference
+import org.jetbrains.compose.swing.rules.psi.ScopeFunctions
+import org.jetbrains.compose.swing.rules.psi.calleeName
 import org.jetbrains.compose.swing.rules.psi.declaresLibraryType
-import org.jetbrains.compose.swing.rules.psi.importedName
+import org.jetbrains.compose.swing.rules.psi.reference
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
-import org.jetbrains.kotlin.psi.KtClassBody
 import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtExpression
-import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtFunction
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtLoopExpression
-import org.jetbrains.kotlin.psi.KtNamedDeclaration
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtQualifiedExpression
@@ -40,7 +40,7 @@ import org.jetbrains.kotlin.psi.psiUtil.parents
 internal object ContentEmitterReturningValues : ComposeSwingRule {
     override val id: String = "ContentEmitterReturningValues"
     override val description: String = "Composable functions that emit content should not return values"
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Warning
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = false
 
@@ -68,7 +68,7 @@ internal object ContentEmitterReturningValues : ComposeSwingRule {
 internal object MultipleContentEmitters : ComposeSwingRule {
     override val id: String = "MultipleEmitters"
     override val description: String = "Composable functions should not emit multiple pieces of content"
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Warning
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = false
 
@@ -243,59 +243,6 @@ private fun KtCallExpression.matches(
     configured: Set<String>,
 ): Boolean = calleeName in configured || fqName in configured || fqName?.substringAfterLast('.') in configured
 
-private fun KtCallExpression.reference(
-    resolvedFqName: String?,
-    knownCallables: Set<String>,
-): CallReference {
-    val name = calleeName ?: return CallReference(resolvedFqName)
-    val file = containingKtFile
-    val receiver = (parent as? KtQualifiedExpression)?.takeIf { it.selectorExpression == this }?.receiverExpression
-    val local = if (receiver == null) visibleDeclarations(name) else emptyList()
-    val function = local.singleOrNull() as? KtNamedFunction
-
-    return when {
-        resolvedFqName != null -> {
-            CallReference(resolvedFqName, file.functionAt(resolvedFqName, function))
-        }
-
-        receiver != null -> {
-            val qualifiedName = "${receiver.text}.$name"
-            CallReference(qualifiedName, file.functionAt(qualifiedName))
-        }
-
-        local.isNotEmpty() -> {
-            CallReference(function?.fqName?.asString(), function, shadowed = true)
-        }
-
-        else -> {
-            file.topLevelReference(name, knownCallables)
-        }
-    }
-}
-
-private fun KtFile.topLevelReference(
-    name: String,
-    knownCallables: Set<String>,
-): CallReference {
-    val imports =
-        importDirectives
-            .filter { !it.isAllUnder && it.importedName() == name }
-            .mapNotNull { it.importedFqName?.asString() }
-            .distinct()
-    if (imports.isNotEmpty()) {
-        val imported = imports.singleOrNull()
-        return CallReference(imported, imported?.let { functionAt(it) }, shadowed = true)
-    }
-
-    val candidates = declarations.filter { it.name == name }
-    val function = candidates.singleOrNull() as? KtNamedFunction
-    return if (candidates.isNotEmpty()) {
-        CallReference(function?.fqName?.asString(), function, shadowed = true)
-    } else {
-        CallReference(knownCallable(name, knownCallables))
-    }
-}
-
 private fun countExpression(
     expression: KtExpression?,
     call: (KtCallExpression) -> EmissionPaths,
@@ -418,56 +365,6 @@ private data class EmissionPaths(
     }
 }
 
-private data class CallReference(
-    val fqName: String?,
-    val localFunction: KtNamedFunction? = null,
-    val shadowed: Boolean = false,
-) {
-    val isUnresolved: Boolean
-        get() = fqName == null && !shadowed
-}
-
-private val KtCallExpression.calleeName: String?
-    get() = calleeExpression?.text?.removeSurrounding("`")
-
-private fun KtFile.functionAt(
-    fqName: String,
-    local: KtNamedFunction? = null,
-): KtNamedFunction? =
-    local?.takeIf { it.fqName?.asString() == fqName }
-        ?: declarations.filterIsInstance<KtNamedFunction>().singleOrNull { it.fqName?.asString() == fqName }
-
-private fun KtCallExpression.visibleDeclarations(name: String): List<KtNamedDeclaration> {
-    for (scope in parents) {
-        val candidates =
-            when (scope) {
-                is KtBlockExpression -> scope.statements.filter { it.textOffset < textOffset }
-                is KtClassBody -> scope.declarations
-                is KtFunction -> scope.valueParameters + scope
-                else -> continue
-            }
-        val matching = candidates.filterIsInstance<KtNamedDeclaration>().filter { it.name == name }
-        if (matching.isNotEmpty()) return matching
-    }
-    return emptyList()
-}
-
-private fun KtFile.knownCallable(
-    name: String,
-    knownCallables: Set<String>,
-): String? {
-    val samePackage = "${packageFqName.asString()}.$name"
-    if (samePackage in knownCallables) return samePackage
-    val starImports =
-        importDirectives
-            .filter { it.isAllUnder }
-            .mapNotNull { it.importedFqName?.asString() }
-            .map { "$it.$name" }
-            .distinct()
-            .filter { it in knownCallables }
-    return starImports.singleOrNull() ?: "kotlin.$name".takeIf { it in ScopeFunctions }
-}
-
 private fun KtCallExpression.transparentContent(fqName: String?): KtLambdaExpression? {
     if (fqName !in TransparentComposables && fqName !in ScopeFunctions) return null
     val trailing = lambdaArguments.singleOrNull()?.getLambdaExpression()
@@ -551,8 +448,6 @@ private const val SWING_MENU_COMPOSABLE_FQN = "org.jetbrains.compose.swing.annot
 
 private val TransparentComposables =
     setOf("androidx.compose.runtime.CompositionLocalProvider", "androidx.compose.runtime.key", VIRTUAL_SWING_NODE_FQN)
-
-private val ScopeFunctions = setOf("kotlin.also", "kotlin.apply", "kotlin.let", "kotlin.run", "kotlin.with")
 
 private val KnownCallables = AttachedEmitters + SeparateRoots + TransparentComposables + ScopeFunctions
 

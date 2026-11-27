@@ -725,6 +725,8 @@ private data class ClipLayerElement(
     private val relative: Boolean,
     private val width: Int? = null,
 ) : LayoutModifierNodeElement<ClipLayerNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("relative" to relative, "width" to width)
+
     override fun create(): ClipLayerNode = ClipLayerNode(relative, width)
 
     override fun update(node: ClipLayerNode) = Unit

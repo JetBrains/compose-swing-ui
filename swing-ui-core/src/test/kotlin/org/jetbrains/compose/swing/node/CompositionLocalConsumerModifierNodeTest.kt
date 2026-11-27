@@ -66,6 +66,8 @@ private class NameFromLocalElement(
     override val additive: Boolean = false,
     private val onCreate: (NameFromLocalNode) -> Unit = {},
 ) : SwingModifier.NodeElement<Component, NameFromLocalNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("local" to local, "additive" to additive)
+
     override val targetType: Class<Component> get() = Component::class.java
 
     override fun create(): NameFromLocalNode = NameFromLocalNode(local, restores = !additive).also(onCreate)
@@ -101,6 +103,8 @@ private class FixedNameNode : SwingModifier.ComponentNode<Component>() {
 private data class FixedNameElement(
     private val value: String,
 ) : SwingModifier.NodeElement<Component, FixedNameNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("value" to value)
+
     override val targetType: Class<Component> get() = Component::class.java
 
     override fun create(): FixedNameNode = FixedNameNode()

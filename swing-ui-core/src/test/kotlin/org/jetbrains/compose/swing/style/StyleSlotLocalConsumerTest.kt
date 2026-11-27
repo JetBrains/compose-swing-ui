@@ -182,6 +182,8 @@ private object LocalReadingLayoutElement : ParentLayoutNodeElement<LocalReadingL
 private class LocalNameElement(
     private val local: CompositionLocal<String>? = null,
 ) : SwingModifier.NodeElement<Component, LocalNameElement.Node>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("local" to local)
+
     override val targetType: Class<Component> get() = Component::class.java
 
     override val restores: RestorePolicy get() = RestorePolicy.None

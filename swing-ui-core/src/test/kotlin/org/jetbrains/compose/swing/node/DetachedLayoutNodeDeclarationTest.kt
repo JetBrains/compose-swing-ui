@@ -350,6 +350,8 @@ private class WatchedLayoutNodeElement(
     private val value: String,
     private val watch: () -> Unit,
 ) : ParentLayoutNodeElement<WatchedLayoutNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("value" to value)
+
     override val parentProtocol: ParentProtocol<*> get() = TestMeasurementParentProtocol
 
     /** Keyed by value, so two declared together hold two slots. */

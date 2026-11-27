@@ -20,7 +20,7 @@ class ComposeSwingRuleCatalogTest {
             "ComposableAnnotationNaming" to emptyMap(),
             "ComposableNaming" to mapOf("allowedComposableFunctionNames" to "[]"),
             "ComposableNestingDepth" to emitters + ("composableNestingDepthThreshold" to "3"),
-            "ComposableParamOrder" to modifiers + lambdas,
+            "ComposableParamOrder" to modifiers + lambdas + emitters,
             "CompositionLocalAllowlist" to mapOf("allowedCompositionLocals" to "[]"),
             "CompositionLocalNaming" to emptyMap(),
             "ConditionHoist" to
@@ -67,12 +67,105 @@ class ComposeSwingRuleCatalogTest {
             "UnstableCollections" to emptyMap(),
         )
 
+    private val expectedRulesBySeverity =
+        mapOf(
+            ComposeSwingRule.Severity.Error to
+                listOf(
+                    "ArgumentOutsideDeclaredRange",
+                    "CoroutineCreationDuringComposition",
+                    "FlowOperatorInvokedInComposition",
+                    "InvalidReadOnlyComposable",
+                    "PreviewNeedsComposableAnnotation",
+                    "PreviewSignature",
+                    "ProduceStateDoesNotAssignValue",
+                    "PublicDataClass",
+                    "RememberInComposition",
+                    "RememberMissing",
+                    "RememberReturnType",
+                    "RememberSaveableSaverParameter",
+                    "RestrictedApi",
+                    "RetainRememberObserver",
+                    "RetainUnitType",
+                    "RetainingDoNotRetainType",
+                    "StaleRememberUpdatedStateInRemember",
+                    "StateFlowValueCalledInComposition",
+                    "SwingComponentInComposableSignature",
+                    "SwingModifierThen",
+                    "SwingModifierUnreferencedReceiver",
+                    "SwingNodeFactoryReadsDeclaredValue",
+                    "SwingNodeFactoryReusesComponent",
+                    "SwingNodeUpdateConditionalCall",
+                    "SwingNodeUpdateStoresCallback",
+                    "UnusedAnimatedContentTargetState",
+                    "UnusedTransitionTargetState",
+                ),
+            ComposeSwingRule.Severity.Warning to
+                listOf(
+                    "AutoboxingStateValueProperty",
+                    "ComposableLambdaParameterNaming",
+                    "ComposableLambdaParameterPosition",
+                    "ComposableNaming",
+                    "ComposableParamOrder",
+                    "ComposableSwingModifierFactory",
+                    "CompositionLocalNaming",
+                    "ContentEmitterReturningValues",
+                    "ContentTrailingLambda",
+                    "DefaultsVisibility",
+                    "FrequentlyChangingValue",
+                    "LambdaParameterInRestartableEffect",
+                    "ModifierComposed",
+                    "ModifierMissing",
+                    "ModifierNaming",
+                    "ModifierNotUsedAtRoot",
+                    "ModifierReused",
+                    "ModifierShouldBeForwardedToEveryBranch",
+                    "MultipleEmitters",
+                    "MultipleSwingNodeCalls",
+                    "MutableCollectionMutableState",
+                    "OpaqueUnitKey",
+                    "PreviewPublic",
+                    "RememberContentMissing",
+                    "SwingModifierFactoryExtensionFunction",
+                    "SwingModifierFactoryReturnType",
+                    "SwingModifierWithoutDefault",
+                    "SwingNodeUpdateWritesComponentPart",
+                    "SwingStyleWithoutDefault",
+                    "UnheldColumnComparator",
+                    "UnnecessaryComposable",
+                    "VisibleForTests",
+                ),
+            ComposeSwingRule.Severity.Info to
+                listOf(
+                    "ComposableAnnotationNaming",
+                    "ComposableNestingDepth",
+                    "CompositionLocalAllowlist",
+                    "ConditionHoist",
+                    "ContentSlotReused",
+                    "LambdaParameterEventTrailing",
+                    "MissingNonRestartableComposable",
+                    "MissingReadOnlyComposable",
+                    "ModifierNodeInspectableProperties",
+                    "MultipleSwingModifierParameters",
+                    "MutableParams",
+                    "MutableStateAutoboxing",
+                    "MutableStateParam",
+                    "ParameterNaming",
+                    "PreferImportsOverFqn",
+                    "PreviewAnnotationNaming",
+                    "PreviewNaming",
+                    "StateParam",
+                    "SwingNodeUpdateRepeatsInvalidation",
+                    "UnnecessaryLaunchedEffect",
+                    "UnstableCollections",
+                    "VarsWithoutStateBacking",
+                ),
+        )
+
     @Test
-    fun `catalog declares the seven rule sets`() {
+    fun `catalog declares every rule set`() {
         assertEquals(
             setOf(
                 "compose-swing-core",
-                "compose-swing-content",
                 "compose-swing-components",
                 "compose-swing-animation",
                 "compose-runtime",
@@ -88,6 +181,13 @@ class ComposeSwingRuleCatalogTest {
         val ids = rules.map { (_, rule) -> rule.id }
 
         assertEquals(ids.distinct(), ids)
+    }
+
+    @Test
+    fun `rules declare their expected severities`() {
+        val expected = expectedRulesBySeverity.flatMap { (severity, ids) -> ids.map { it to severity } }.toMap()
+        val actual = rules.associate { (_, rule) -> rule.id to rule.severity }
+        assertEquals(expected, actual)
     }
 
     @Test

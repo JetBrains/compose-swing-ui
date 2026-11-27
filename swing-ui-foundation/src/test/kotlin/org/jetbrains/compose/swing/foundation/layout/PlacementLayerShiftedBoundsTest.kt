@@ -295,6 +295,14 @@ class PlacementLayerShiftedBoundsTest {
         private val scale: Float = 1f,
         private val offsetX: Int = -20,
     ) : LayoutModifierNodeElement<CapturingOffsetLayerNode>() {
+        override val declaredValues: Map<String, Any?> get() =
+            mapOf(
+                "alpha" to alpha,
+                "clip" to clip,
+                "scale" to scale,
+                "offsetX" to offsetX,
+            )
+
         val active = mutableStateOf(true)
 
         lateinit var node: CapturingOffsetLayerNode

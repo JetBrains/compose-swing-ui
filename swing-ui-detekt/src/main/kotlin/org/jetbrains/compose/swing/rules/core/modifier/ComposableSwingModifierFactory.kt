@@ -26,7 +26,7 @@ import org.jetbrains.kotlin.psi.KtVisitorVoid
 internal object ComposableSwingModifierFactory : ComposeSwingRule {
     override val id: String = "ComposableSwingModifierFactory"
     override val description: String = "A `SwingModifier` factory should not be `@Composable`"
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Warning
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = false
 

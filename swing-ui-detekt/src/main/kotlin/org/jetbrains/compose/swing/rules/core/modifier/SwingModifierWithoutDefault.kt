@@ -4,13 +4,12 @@ package org.jetbrains.compose.swing.rules.core.modifier
 import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
+import org.jetbrains.compose.swing.rules.psi.hasComposableAnnotation
+import org.jetbrains.compose.swing.rules.psi.isComposableAnnotation
 import org.jetbrains.compose.swing.rules.psi.isLibraryCompanionValue
 import org.jetbrains.compose.swing.rules.psi.isReachableFromOutside
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtAnnotated
-import org.jetbrains.kotlin.psi.KtAnnotationEntry
 import org.jetbrains.kotlin.psi.KtCallableDeclaration
-import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtModifierListOwner
@@ -20,7 +19,6 @@ import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPsiUtil
 import org.jetbrains.kotlin.psi.KtVisitorVoid
-import org.jetbrains.kotlin.psi.psiUtil.parents
 
 /**
  * Reports a composable whose `SwingModifier` parameter does not default to the empty chain.
@@ -34,7 +32,7 @@ import org.jetbrains.kotlin.psi.psiUtil.parents
 internal object SwingModifierWithoutDefault : ComposeSwingRule {
     override val id: String = "SwingModifierWithoutDefault"
     override val description: String = "A composable's `SwingModifier` parameter should default to the empty modifier"
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Warning
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = false
 
@@ -79,31 +77,6 @@ internal fun KtCallableDeclaration.isComposable(): Boolean =
             hasComposableAnnotation()
         }
     }
-
-internal fun KtAnnotated.hasComposableAnnotation(): Boolean = annotationEntries.any { it.isComposableAnnotation() }
-
-/**
- * Whether [this] is `@Composable`, written by its own name or, unqualified, by an alias the file imports it
- * under. A class declared under the alias's name shadows the import inside the class that declares it, or
- * that declares the companion that does. A top-level class does not: the import wins over it.
- */
-private fun KtAnnotationEntry.isComposableAnnotation(): Boolean {
-    val name = shortName?.asString() ?: return false
-    return name == "Composable" ||
-        (
-            typeReference?.text == name &&
-                containingKtFile.importDirectives.any {
-                    it.aliasName == name && it.importPath?.fqName?.asString() == "androidx.compose.runtime.Composable"
-                } &&
-                !declaresClassNamed(name)
-        )
-}
-
-private fun KtAnnotationEntry.declaresClassNamed(name: String): Boolean =
-    parents
-        .filterIsInstance<KtClassOrObject>()
-        .flatMap { owner -> owner.declarations + owner.companionObjects.flatMap { it.declarations } }
-        .any { it is KtClassOrObject && it.name == name }
 
 /**
  * Whether [this] answers for a signature it did not choose, which a default cannot be added to without

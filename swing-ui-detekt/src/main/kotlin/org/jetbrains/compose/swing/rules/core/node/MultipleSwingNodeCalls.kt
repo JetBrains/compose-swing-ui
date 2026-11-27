@@ -46,7 +46,7 @@ import org.jetbrains.kotlin.psi.KtVisitorVoid
 internal object MultipleSwingNodeCalls : ComposeSwingRule {
     override val id: String = "MultipleSwingNodeCalls"
     override val description: String = "A composable should not build its layout from raw Swing components"
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Warning
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = true
 

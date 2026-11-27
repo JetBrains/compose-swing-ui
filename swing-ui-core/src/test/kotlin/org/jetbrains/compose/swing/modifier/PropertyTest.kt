@@ -525,6 +525,8 @@ private const val CLIENT = "client"
 private class ClientWriter(
     private val value: String,
 ) : SwingModifier.NodeElement<JLabel, ClientWriter.Node>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("value" to value)
+
     override val targetType: Class<JLabel> get() = JLabel::class.java
 
     override val overwrites: List<ComponentPropertyDescriptor<JLabel, *>> get() = listOf(ClientProperty)
@@ -553,6 +555,8 @@ private class ToolTipElement(
     private val value: String,
     private val seen: MutableList<String?>,
 ) : SwingModifier.NodeElement<JLabel, ToolTipElement.Node>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("value" to value, "seen" to seen)
+
     override val targetType: Class<JLabel> get() = JLabel::class.java
 
     override val overwrites: List<ComponentPropertyDescriptor<JLabel, *>> get() = listOf(ToolTipProperty)
@@ -580,6 +584,8 @@ private class ToolTipElement(
 private class ReplayingToolTipElement(
     private val value: String,
 ) : SwingModifier.NodeElement<JLabel, ReplayingToolTipElement.Node>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("value" to value)
+
     override val targetType: Class<JLabel> get() = JLabel::class.java
 
     override val overwrites: List<ComponentPropertyDescriptor<JLabel, *>> get() = listOf(ToolTipProperty)
@@ -605,6 +611,8 @@ private class SharedWriter(
     private val tag: String,
     private val updates: MutableList<String>,
 ) : SwingModifier.NodeElement<JLabel, SharedWriter.Node>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("tag" to tag, "updates" to updates)
+
     override val targetType: Class<JLabel> get() = JLabel::class.java
 
     override val key: Any get() = tag

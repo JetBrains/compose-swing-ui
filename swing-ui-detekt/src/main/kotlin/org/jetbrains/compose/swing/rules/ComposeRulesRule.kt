@@ -20,28 +20,29 @@ import org.jetbrains.kotlin.psi.KtVisitorVoid
 internal open class ComposeRulesRule private constructor(
     final override val id: String,
     final override val description: String,
+    final override val severity: ComposeSwingRule.Severity,
     private val configuredVisitor: (ComposeSwingRuleConfig) -> ComposeKtVisitor,
     final override val activeByDefault: Boolean,
-    final override val requiresAnalysisApi: Boolean,
     private val findingMessage: String?,
 ) : ComposeSwingRule {
     constructor(
         id: String,
         description: String,
+        severity: ComposeSwingRule.Severity,
         visitor: () -> ComposeKtVisitor,
         activeByDefault: Boolean = true,
-        requiresAnalysisApi: Boolean = false,
         findingMessage: String,
-    ) : this(id, description, { _ -> visitor() }, activeByDefault, requiresAnalysisApi, findingMessage)
+    ) : this(id, description, severity, { _ -> visitor() }, activeByDefault, findingMessage)
 
     constructor(
         id: String,
         description: String,
+        severity: ComposeSwingRule.Severity,
         configuredVisitor: (ComposeSwingRuleConfig) -> ComposeKtVisitor,
         activeByDefault: Boolean = true,
-    ) : this(id, description, configuredVisitor, activeByDefault, requiresAnalysisApi = false, findingMessage = null)
+    ) : this(id, description, severity, configuredVisitor, activeByDefault, findingMessage = null)
 
-    final override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val requiresAnalysisApi: Boolean = false
 
     final override fun createVisitor(
         reporter: ComposeSwingRuleReporter,

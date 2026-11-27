@@ -131,6 +131,8 @@ class ComposedModifierTest {
     private class CountingElement(
         private val updates: AtomicInteger,
     ) : SwingModifier.NodeElement<JComponent, CountingElement.Node>() {
+        override val declaredValues: Map<String, Any?> get() = mapOf("updates" to updates)
+
         override val targetType: Class<JComponent> get() = JComponent::class.java
 
         override fun create(): Node = Node()

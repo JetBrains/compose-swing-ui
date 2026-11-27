@@ -243,6 +243,14 @@ private data class AppendParentData(
     override val additive: Boolean = false,
     override val parentProtocol: ParentProtocol<*> = FirstProtocol,
 ) : ParentDataModifier {
+    override val declaredValues: Map<String, Any?> get() =
+        mapOf(
+            "value" to value,
+            "key" to key,
+            "additive" to additive,
+            "parentProtocol" to parentProtocol,
+        )
+
     override fun modifyParentData(parentData: Any?): Any =
         (parentData as? List<*>)?.filterIsInstance<String>().orEmpty() + value
 }

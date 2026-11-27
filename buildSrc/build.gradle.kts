@@ -1,5 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 import dev.detekt.gradle.Detekt
+import dev.detekt.gradle.extensions.FailOnSeverity
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinBaseExtension
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
@@ -40,7 +41,9 @@ detekt {
         rootDir.resolve("../config/detekt/rule-provider-overrides.yml"),
     )
     ignoreFailures.set(false)
-    parallel.set(true)
+    failOnSeverity.set(FailOnSeverity.Info)
+    // Off until KT-88461 is fixed: parallel analysis crashes detekt at random.
+    // parallel.set(true)
 }
 
 // Pin the bytecode target without provisioning a JDK toolchain, so the build runs on any JDK >= 21

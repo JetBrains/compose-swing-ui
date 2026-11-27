@@ -13,7 +13,7 @@ import org.jetbrains.kotlin.psi.KtVisitorVoid
 internal object CompositionLocalNaming : ComposeSwingRule {
     override val id = "CompositionLocalNaming"
     override val description = "CompositionLocal properties should be prefixed with 'Local'"
-    override val severity = ComposeSwingRule.Severity.Error
+    override val severity = ComposeSwingRule.Severity.Warning
     override val activeByDefault = true
     override val requiresAnalysisApi = true
 

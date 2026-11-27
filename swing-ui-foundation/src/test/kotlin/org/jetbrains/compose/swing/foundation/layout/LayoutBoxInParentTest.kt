@@ -595,6 +595,12 @@ private data class BoxReaderElement(
     private val reading: BoxReading,
     private val readsWhilePlacing: Boolean,
 ) : LayoutModifierNodeElement<BoxReaderNode>() {
+    override val declaredValues: Map<String, Any?> get() =
+        mapOf(
+            "reading" to reading,
+            "readsWhilePlacing" to readsWhilePlacing,
+        )
+
     override fun create(): BoxReaderNode = BoxReaderNode(reading, readsWhilePlacing)
 
     override fun update(node: BoxReaderNode) = Unit

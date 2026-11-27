@@ -1010,6 +1010,8 @@ private class Requests(
 private data class RequestingElement(
     private val requests: Requests,
 ) : LayoutModifierNodeElement<RequestingNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("requests" to requests)
+
     override fun create(): RequestingNode = RequestingNode(requests).also { requests.node = it }
 
     override fun update(node: RequestingNode) = Unit
@@ -1055,6 +1057,8 @@ private class RequestingNode(
 private data class RequestingOnEveryMeasureElement(
     private val requests: Requests,
 ) : LayoutModifierNodeElement<RequestingOnEveryMeasureNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("requests" to requests)
+
     override fun create(): RequestingOnEveryMeasureNode = RequestingOnEveryMeasureNode(requests)
 
     override fun update(node: RequestingOnEveryMeasureNode) = Unit

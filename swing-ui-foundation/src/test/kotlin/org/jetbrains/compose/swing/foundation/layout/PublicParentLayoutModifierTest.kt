@@ -362,6 +362,8 @@ class PublicParentLayoutModifierTest {
         private val x: Int,
         private val events: MutableList<String>,
     ) : LayoutModifierNodeElement<OffsetLayoutNode>() {
+        override val declaredValues: Map<String, Any?> get() = mapOf("label" to label, "x" to x, "events" to events)
+
         override fun create(): OffsetLayoutNode = OffsetLayoutNode(label, x, events)
 
         override fun update(node: OffsetLayoutNode) {
@@ -394,6 +396,8 @@ class PublicParentLayoutModifierTest {
     private data class ReportedSizeElement(
         private val size: Int,
     ) : LayoutModifierNodeElement<ReportedSizeNode>() {
+        override val declaredValues: Map<String, Any?> get() = mapOf("size" to size)
+
         override fun create(): ReportedSizeNode = ReportedSizeNode(size)
 
         override fun update(node: ReportedSizeNode) = node.update(size)

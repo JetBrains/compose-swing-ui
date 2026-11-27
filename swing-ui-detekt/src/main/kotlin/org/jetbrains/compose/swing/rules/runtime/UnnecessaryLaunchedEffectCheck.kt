@@ -62,7 +62,7 @@ import org.jetbrains.kotlin.psi.psiUtil.parents
 internal object UnnecessaryLaunchedEffect : ComposeSwingRule {
     override val id: String = "UnnecessaryLaunchedEffect"
     override val description: String = "LaunchedEffect should only be used for work that requires a coroutine."
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Info
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = true
 

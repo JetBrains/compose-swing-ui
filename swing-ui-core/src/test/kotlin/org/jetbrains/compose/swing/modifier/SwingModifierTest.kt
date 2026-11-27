@@ -607,6 +607,8 @@ class SwingModifierTest {
         private val text: String,
         private val onCreate: (Node) -> Unit = {},
     ) : SwingModifier.NodeElement<JComponent, ToolTipElement.Node>() {
+        override val declaredValues: Map<String, Any?> get() = mapOf("text" to text)
+
         override val targetType: Class<JComponent> get() = JComponent::class.java
 
         override fun create(): Node = Node().also(onCreate)

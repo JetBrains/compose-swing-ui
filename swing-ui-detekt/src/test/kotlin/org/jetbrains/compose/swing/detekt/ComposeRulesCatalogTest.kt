@@ -70,6 +70,48 @@ class ComposeRulesCatalogTest {
     }
 
     @Test
+    fun `defaults visibility checks the declaration used by the parameter`() {
+        val source =
+            """
+            package sample
+
+            private object BannerDefaults { const val text = "top" }
+            object Theme { object BannerDefaults { const val text = "theme" } }
+
+            @Composable fun Banner(text: String = Theme.BannerDefaults.text) {}
+            @Composable fun Banner(BannerDefaults: String, size: Int = BannerDefaults.length) {}
+
+            object Other {
+                private object BannerDefaults { const val text = "other" }
+                @Composable fun Banner(text: String = BannerDefaults.text) {}
+            }
+            """.trimIndent()
+        val rule = detektRuleFactory("DefaultsVisibility")(TestConfig())
+
+        val findings = rule.lint(source)
+        assertEquals(
+            listOf(source.indexOf("BannerDefaults", source.indexOf("object Other"))),
+            findings.map { it.entity.location.text.start },
+        )
+    }
+
+    @Test
+    fun `defaults visibility recognizes a qualified reference to the private declaration`() {
+        val source =
+            """
+            package sample
+
+            private object BannerDefaults { const val text = "top" }
+            @Composable fun Banner(text: String = sample.BannerDefaults.text) {}
+            """.trimIndent()
+
+        assertEquals(
+            listOf("BannerDefaults"),
+            detektRuleFactory("DefaultsVisibility")(TestConfig()).lint(source).textsIn(source),
+        )
+    }
+
+    @Test
     fun `counts real Swing emitters and local wrappers at the root`() {
         val source =
             """
@@ -310,6 +352,12 @@ class ComposeRulesCatalogTest {
 
     private val compliantSources =
         mapOf(
+            "DefaultsVisibility" to
+                """
+                internal object ExampleDefaults { val value = 1 }
+                @Composable internal fun Example(value: Int = ExampleDefaults.value) {}
+                @Composable fun Example(label: String) { Render(label, ExampleDefaults.value) }
+                """.trimIndent(),
             "ModifierReused" to
                 """
                 import org.jetbrains.compose.swing.components.Label

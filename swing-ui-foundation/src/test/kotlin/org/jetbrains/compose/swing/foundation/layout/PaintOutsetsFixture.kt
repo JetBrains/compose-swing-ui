@@ -101,6 +101,8 @@ internal class ReachingElement(
     private val reach: () -> Int,
     private val whilePlacing: Boolean = false,
 ) : LayoutModifierNodeElement<ReachingNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("whilePlacing" to whilePlacing)
+
     override fun create(): ReachingNode = ReachingNode(reach, whilePlacing)
 
     override fun update(node: ReachingNode) {

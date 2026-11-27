@@ -10,6 +10,7 @@ import org.jetbrains.compose.swing.detekt.toDetektRule
 import org.jetbrains.compose.swing.rules.runtime.StaleRememberUpdatedStateInRemember
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -133,8 +134,47 @@ class StaleRememberUpdatedStateInRememberCheckSwingTest {
 
     @ParameterizedTest
     @MethodSource("spreadKeysWithUnknownContents")
-    fun `reports a stale read when the spread key array contents are unknown`(body: String) {
-        assertSingleStaleRead(lintExample(body))
+    fun `does not report when the spread keys could contain the source value`(body: String) {
+        assertTrue(lintExample(body).isEmpty())
+    }
+
+    @Test
+    fun `does not report when a write adds the source value to the keys`() {
+        val body =
+            """
+            val latestOnDismiss by rememberUpdatedState(onDismiss)
+            val sourceKeys = arrayOf<Any?>(Unit)
+            sourceKeys[0] = onDismiss
+            val holder = remember(*sourceKeys) { Holder(latestOnDismiss) }
+            """.trimIndent()
+
+        assertTrue(lintExample(body).isEmpty())
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "sourceKeys[0] = sourceKeys[0]",
+            "sourceKeys.set(0, sourceKeys[0])",
+            "sourceKeys[0] = checkNotNull(sourceKeys.firstOrNull())",
+        ],
+    )
+    fun `does not report a write that can preserve the existing key`(statement: String) {
+        assertTrue(lintExample(keyArrayBody(before = statement, after = "")).isEmpty())
+    }
+
+    @Test
+    fun `accepts an immutable alias as the key or the updated source`() {
+        val body =
+            """
+            val alias = onDismiss
+            val latestOnDismiss by rememberUpdatedState(onDismiss)
+            val latestAlias by rememberUpdatedState(alias)
+            val holder = remember(alias) { Holder(latestOnDismiss) }
+            val otherHolder = remember(onDismiss) { Holder(latestAlias) }
+            """.trimIndent()
+
+        assertTrue(lintExample(body).isEmpty())
     }
 
     @ParameterizedTest
@@ -297,6 +337,7 @@ class StaleRememberUpdatedStateInRememberCheckSwingTest {
                 "keys",
                 "sharedKeys",
                 "createKeys()",
+                "arrayOf(*keys, Unit)",
             ).map { keys ->
                 """
                 val latestOnDismiss by rememberUpdatedState(onDismiss)

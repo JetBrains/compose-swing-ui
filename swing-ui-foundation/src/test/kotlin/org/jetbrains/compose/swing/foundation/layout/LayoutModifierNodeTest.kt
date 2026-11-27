@@ -350,6 +350,13 @@ private class ChainLayoutElement(
     private val chain: MutableList<SwingModifier.Node>,
     private val sightings: MutableList<String>,
 ) : LayoutModifierNodeElement<ChainLayoutNode>() {
+    override val declaredValues: Map<String, Any?> get() =
+        mapOf(
+            "label" to label,
+            "chain" to chain,
+            "sightings" to sightings,
+        )
+
     override fun create(): ChainLayoutNode = ChainLayoutNode(label, chain, sightings).also { chain += it }
 
     override fun update(node: ChainLayoutNode) = Unit
@@ -389,6 +396,13 @@ private class ChainComponentElement(
     private val chain: MutableList<SwingModifier.Node>,
     private val sightings: MutableList<String>,
 ) : SwingModifier.NodeElement<Component, ChainComponentNode>() {
+    override val declaredValues: Map<String, Any?> get() =
+        mapOf(
+            "label" to label,
+            "chain" to chain,
+            "sightings" to sightings,
+        )
+
     override val targetType: Class<Component> get() = Component::class.java
 
     override fun create(): ChainComponentNode = ChainComponentNode(label, chain, sightings).also { chain += it }

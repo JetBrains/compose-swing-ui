@@ -26,6 +26,8 @@ internal data class Inset(
     override val key: Any = Inset::class.java,
     val onWrite: (Int) -> Unit = {},
 ) : ParentLayoutNodeElement<InsetNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("amount" to amount, "key" to key)
+
     override val parentProtocol: ParentProtocol<*> get() = InsetProtocol
 
     override val inheritable: Boolean get() = true

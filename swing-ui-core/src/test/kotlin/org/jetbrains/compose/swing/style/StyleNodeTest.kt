@@ -640,6 +640,8 @@ private class ForegroundWriter : SwingModifier.NodeElement<JLabel, ForegroundWri
 private class ForegroundElement(
     private val color: Color,
 ) : SwingModifier.NodeElement<JLabel, ForegroundElement.Node>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("color" to color)
+
     override val targetType: Class<JLabel> get() = JLabel::class.java
 
     override val heldProperties: Set<String> get() = setOf("foreground")

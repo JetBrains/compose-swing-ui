@@ -72,7 +72,12 @@ class ComposeSwingRuleSetProviderTest {
         mapOf(
             "compose-swing-core" to
                 setOf(
+                    "ComposableNestingDepth",
+                    "ComposableParamOrder",
                     "ComposableSwingModifierFactory",
+                    "ConditionHoist",
+                    "ContentEmitterReturningValues",
+                    "LambdaParameterEventTrailing",
                     "ModifierComposed",
                     "ModifierMissing",
                     "ModifierNaming",
@@ -80,6 +85,7 @@ class ComposeSwingRuleSetProviderTest {
                     "ModifierNotUsedAtRoot",
                     "ModifierReused",
                     "ModifierShouldBeForwardedToEveryBranch",
+                    "MultipleEmitters",
                     "MultipleSwingModifierParameters",
                     "MultipleSwingNodeCalls",
                     "PreviewAnnotationNaming",
@@ -100,22 +106,6 @@ class ComposeSwingRuleSetProviderTest {
                     "SwingNodeUpdateStoresCallback",
                     "SwingNodeUpdateWritesComponentPart",
                     "SwingStyleWithoutDefault",
-                ),
-            "compose-swing-content" to
-                setOf(
-                    "ComposableAnnotationNaming",
-                    "ComposableNestingDepth",
-                    "ComposableParamOrder",
-                    "ConditionHoist",
-                    "ContentEmitterReturningValues",
-                    "ContentSlotReused",
-                    "ContentTrailingLambda",
-                    "DefaultsVisibility",
-                    "LambdaParameterEventTrailing",
-                    "MultipleEmitters",
-                    "MutableParams",
-                    "ParameterNaming",
-                    "UnstableCollections",
                 ),
             "compose-swing-components" to
                 setOf(

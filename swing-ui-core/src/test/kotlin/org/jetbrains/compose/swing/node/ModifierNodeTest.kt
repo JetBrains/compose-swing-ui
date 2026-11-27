@@ -797,6 +797,14 @@ private class ChainElement(
     private val sightings: MutableList<String>,
     override val additive: Boolean = false,
 ) : SwingModifier.NodeElement<Component, ChainNode>() {
+    override val declaredValues: Map<String, Any?> get() =
+        mapOf(
+            "label" to label,
+            "chain" to chain,
+            "sightings" to sightings,
+            "additive" to additive,
+        )
+
     override val targetType: Class<Component> get() = Component::class.java
 
     override val key: Any get() = label
@@ -831,6 +839,8 @@ private class ChainNode(
 private class RecordingElement(
     private val events: MutableList<String>,
 ) : SwingModifier.NodeElement<Component, RecordingNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("events" to events)
+
     override val targetType: Class<Component> get() = Component::class.java
 
     override fun create(): RecordingNode = RecordingNode(events)

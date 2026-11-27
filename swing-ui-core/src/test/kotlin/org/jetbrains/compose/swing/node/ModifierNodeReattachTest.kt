@@ -99,6 +99,8 @@ class ModifierNodeReattachTest {
     private class VisitingElement(
         private val node: VisitingNode,
     ) : SwingModifier.NodeElement<JComponent, VisitingNode>() {
+        override val declaredValues: Map<String, Any?> get() = mapOf("node" to node)
+
         override val targetType: Class<JComponent> get() = JComponent::class.java
 
         override val additive: Boolean get() = true

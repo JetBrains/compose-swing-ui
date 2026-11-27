@@ -71,7 +71,7 @@ internal object ModifierNodeInspectableProperties : ComposeSwingRule {
     override val id: String = "ModifierNodeInspectableProperties"
     override val description: String =
         "A modifier element should describe itself with a name or the values it declares."
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Info
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = true
 

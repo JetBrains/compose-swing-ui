@@ -202,6 +202,8 @@ class LayoutNodeLifecycleTest {
 private class MeasuringElement(
     private val sizes: MutableList<String>,
 ) : SwingModifier.NodeElement<Component, MeasuringNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("sizes" to sizes)
+
     override val targetType: Class<Component> get() = Component::class.java
 
     override fun create(): MeasuringNode = MeasuringNode(sizes)

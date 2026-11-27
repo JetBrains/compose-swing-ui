@@ -559,6 +559,14 @@ private class FillingLayoutNodeElement(
     private val layered: Boolean = false,
     private val reused: FillingLayoutNode? = null,
 ) : LayoutModifierNodeElement<FillingLayoutNode>() {
+    override val declaredValues: Map<String, Any?> get() =
+        mapOf(
+            "color" to color,
+            "created" to created,
+            "layered" to layered,
+            "reused" to reused,
+        )
+
     override fun create(): FillingLayoutNode = (reused ?: FillingLayoutNode()).also { created?.node = it }
 
     override fun update(node: FillingLayoutNode) {

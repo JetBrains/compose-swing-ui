@@ -91,7 +91,7 @@ import org.jetbrains.kotlin.psi.psiUtil.startOffset
 internal object SwingNodeUpdateWritesComponentPart : ComposeSwingRule {
     override val id: String = "SwingNodeUpdateWritesComponentPart"
     override val description: String = "A node's `update` should not write the children a component creates itself"
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Warning
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = true
 
@@ -319,8 +319,10 @@ private fun KtBinaryExpression.assigns(target: KtExpression): Boolean =
 
 private fun KtCallExpression.isSetterCall(): Boolean {
     val name = (calleeExpression as? KtNameReferenceExpression)?.getReferencedName() ?: return false
-    return name.startsWith("set") && name.removePrefix("set").firstOrNull()?.isUpperCase() == true
+    return name.isSetterName()
 }
+
+internal fun String.isSetterName(): Boolean = startsWith("set") && getOrNull("set".length)?.isUpperCase() == true
 
 private fun writesComponentPartMessage(
     part: String,

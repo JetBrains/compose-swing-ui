@@ -4,14 +4,15 @@
 package org.jetbrains.compose.swing.rules.runtime
 
 import com.intellij.psi.util.PsiTreeUtil
+import io.nlopez.compose.core.util.findAllChildrenByClass
 import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
 import org.jetbrains.compose.swing.rules.psi.isEagerScopeFunctionLambda
+import org.jetbrains.compose.swing.rules.psi.isResolvedCallToAnyNamed
 import org.jetbrains.compose.swing.rules.psi.isResolvedCallToAnyOf
 import org.jetbrains.compose.swing.rules.psi.isResolvedReadOf
 import org.jetbrains.compose.swing.rules.psi.isSameResolvedValueAs
-import org.jetbrains.compose.swing.rules.psi.resolvedLocalImmutableProperty
 import org.jetbrains.compose.swing.rules.psi.resolvedPropertyInitializer
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.resolution.KaVariableAccessCall
@@ -21,6 +22,7 @@ import org.jetbrains.kotlin.idea.references.mainReference
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtArrayAccessExpression
 import org.jetbrains.kotlin.psi.KtBinaryExpression
+import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
@@ -109,7 +111,7 @@ internal class StaleRememberUpdatedStateInRememberCheck(
                             .resolvedProperty()
                             ?.takeIf { it.name == expression.getReferencedName() && it.isInScopeBefore(call) }
                             ?.toRememberUpdatedStateProperty() ?: return
-                    if (property.isStaleRead(expression) && !property.isKeyedBy(keyExpressions)) {
+                    if (property.isStaleRead(expression) && keyExpressions?.let { property.isKeyedBy(it) } == false) {
                         reporter.report(expression, staleReadMessage(cacheFunction))
                     }
                 }
@@ -143,7 +145,7 @@ internal class StaleRememberUpdatedStateInRememberCheck(
             ?: valueArguments.lastOrNull()?.getArgumentExpression() as? KtLambdaExpression
 
     private fun RememberUpdatedStateProperty.isKeyedBy(keyExpressions: List<KtExpression>): Boolean =
-        keyExpressions.any { keyExpression ->
+        keyExpressions.asSequence().flatMap { it.localValues() }.any { keyExpression ->
             when (readKind) {
                 RememberUpdatedStateReadKind.DelegatedValue -> {
                     (keyExpression as? KtSimpleNameExpression)?.isResolvedReadOf(property) == true
@@ -153,7 +155,14 @@ internal class StaleRememberUpdatedStateInRememberCheck(
                     keyExpression.isStateValueReadOf(property)
                 }
             } ||
-                sourceExpressions.any { sourceExpression -> keyExpression.isSameResolvedValueAs(sourceExpression) }
+                sourceExpressions.any { source -> source.localValues().any { keyExpression.isSameResolvedValueAs(it) } }
+        }
+
+    private fun KtExpression.localValues(): Sequence<KtExpression> =
+        generateSequence(this) { value ->
+            (value as? KtSimpleNameExpression)
+                ?.resolvedPropertyInitializer()
+                ?.takeIf { it.textOffset < value.textOffset }
         }
 
     private fun RememberUpdatedStateProperty.isStaleRead(expression: KtSimpleNameExpression): Boolean =
@@ -162,135 +171,112 @@ internal class StaleRememberUpdatedStateInRememberCheck(
             RememberUpdatedStateReadKind.StateValue -> expression.isStateValueReceiver()
         }
 
-    private fun KtCallExpression.keyExpressions(): List<KtExpression> =
-        if (isResolvedCallToAnyOf(setOf(ComposeFqNames.RememberSaveable))) {
-            rememberSaveableKeyExpressions()
-        } else {
-            rememberOrRetainKeyExpressions()
-        }
-
-    private fun KtCallExpression.rememberOrRetainKeyExpressions(): List<KtExpression> =
-        valueArguments.flatMap { argument ->
-            val expression = argument.getArgumentExpression() ?: return@flatMap emptyList()
-            if (expression is KtLambdaExpression || argument.argumentName() == "calculation") {
+    private fun KtCallExpression.keyExpressions(): List<KtExpression>? {
+        val saveable = isResolvedCallToAnyOf(setOf(ComposeFqNames.RememberSaveable))
+        return valueArguments.flatMap { argument ->
+            val name = argument.argumentName()
+            val expression = argument.getArgumentExpression() ?: return null
+            val keyArgument = if (saveable) name == null || name == "inputs" else name != "calculation"
+            if (expression is KtLambdaExpression || !keyArgument) {
                 emptyList()
+            } else if (argument.getSpreadElement() != null || name.isArrayContainerArgumentName()) {
+                expression.knownArrayContents() ?: return null
             } else {
-                argument.flattenedKeyExpressions()
+                listOf(expression)
             }
         }
-
-    private fun KtCallExpression.rememberSaveableKeyExpressions(): List<KtExpression> =
-        valueArguments.flatMap { argument ->
-            val expression = argument.getArgumentExpression() ?: return@flatMap emptyList()
-            if (expression is KtLambdaExpression) return@flatMap emptyList()
-
-            when (argument.argumentName()) {
-                null, "inputs" -> argument.flattenedKeyExpressions()
-                else -> emptyList()
-            }
-        }
-
-    private fun KtValueArgument.flattenedKeyExpressions(): List<KtExpression> {
-        val expression = getArgumentExpression() ?: return emptyList()
-        return expression.flattenKeyExpression(
-            containingCall = containingCallExpression(),
-            shouldFlattenArrayInitializer = getSpreadElement() != null || argumentName().isArrayContainerArgumentName(),
-        )
     }
 
-    private fun KtValueArgument.containingCallExpression(): KtCallExpression? =
-        generateSequence(parent) { element ->
-            element.parent
-        }.filterIsInstance<KtCallExpression>().firstOrNull()
+    private fun KtExpression.knownArrayContents(): List<KtExpression>? {
+        val reference = this as? KtSimpleNameExpression ?: return arrayLiteralContents()
+        val property = reference.resolvedProperty()?.takeIf { it.isLocal } ?: return null
+        val block = property.parent as? KtBlockExpression ?: return null
+        var contents = property.initializer?.arrayLiteralContents() ?: return null
+        for (statement in block.statements.dropWhile { it != property }.drop(1)) {
+            if (PsiTreeUtil.isAncestor(statement, reference, false)) {
+                val earlierUse = statement.arrayReferences(property).any { it.textOffset < reference.textOffset }
+                return contents.takeUnless { earlierUse }
+            }
+            contents = statement.updatedArrayContents(property, contents) ?: return null
+        }
+        return null
+    }
 
-    private fun KtExpression.flattenKeyExpression(
-        containingCall: KtCallExpression? = null,
-        shouldFlattenArrayInitializer: Boolean = false,
-    ): List<KtExpression> =
-        when {
-            this is KtCallExpression && isArrayOfCall() -> {
-                argumentExpressions()
+    private fun KtExpression.arrayLiteralContents(): List<KtExpression>? {
+        val constructor = ((this as? KtDotQualifiedExpression)?.selectorExpression ?: this) as? KtCallExpression
+        if (constructor?.isResolvedCallToAnyNamed(setOf("kotlin.arrayOf", "kotlin.emptyArray")) != true) return null
+        return constructor.valueArguments.flatMap { argument ->
+            val value = argument.getArgumentExpression() ?: return null
+            if (argument.getSpreadElement() == null) listOf(value) else value.knownArrayContents() ?: return null
+        }
+    }
+
+    private fun KtExpression.arrayReferences(property: KtProperty): Sequence<KtSimpleNameExpression> =
+        findAllChildrenByClass<KtSimpleNameExpression>().filter {
+            it.getReferencedName() == property.name && it.isResolvedReadOf(property)
+        }
+
+    private fun KtExpression.updatedArrayContents(
+        property: KtProperty,
+        keys: List<KtExpression>,
+    ): List<KtExpression>? {
+        val references = arrayReferences(property).take(2).count()
+        if (references == 0) return keys
+        if (references > 1 && (this is KtBinaryExpression || this is KtDotQualifiedExpression)) return null
+        return when (this) {
+            is KtBinaryExpression -> {
+                contentsAfterAssignment(property, keys)
             }
 
-            shouldFlattenArrayInitializer && this is KtSimpleNameExpression -> {
-                resolvedPropertyInitializer()
-                    ?.takeUnless { containingCall != null && isMutatedBefore(containingCall) }
-                    ?.flattenKeyExpression(containingCall = containingCall, shouldFlattenArrayInitializer = true)
-                    ?: listOf(this)
+            is KtDotQualifiedExpression -> {
+                contentsAfterSet(property, keys)
+            }
+
+            is KtCallExpression -> {
+                if (!isResolvedCallToAnyNamed(setOf("kotlin.run"))) return null
+                val body = lambdaArguments.singleOrNull()?.getLambdaExpression()?.bodyExpression ?: return null
+                body.statements.fold(keys) { current, statement ->
+                    statement.updatedArrayContents(property, current) ?: return null
+                }
             }
 
             else -> {
-                listOf(this)
+                null
             }
         }
-
-    private fun KtSimpleNameExpression.isMutatedBefore(containingCall: KtCallExpression): Boolean {
-        val property = resolvedLocalImmutableProperty() ?: return true
-        val scanRoot = property.parent ?: return true
-        var isMutated = false
-        scanRoot.accept(
-            object : KtTreeVisitorVoid() {
-                override fun visitLambdaExpression(lambdaExpression: KtLambdaExpression) {
-                    if (lambdaExpression.isEagerScopeFunctionLambda()) {
-                        super.visitLambdaExpression(lambdaExpression)
-                    }
-                }
-
-                override fun visitNamedFunction(function: KtNamedFunction) {
-                    // Local functions defer writes until invocation.
-                }
-
-                override fun visitCallExpression(expression: KtCallExpression) {
-                    if (expression.textOffset >= containingCall.textOffset) return
-                    if (expression.isSetCallOn(property)) {
-                        isMutated = true
-                        return
-                    }
-                    super.visitCallExpression(expression)
-                }
-
-                override fun visitBinaryExpression(expression: KtBinaryExpression) {
-                    if (expression.textOffset >= containingCall.textOffset) return
-                    if (expression.operationToken == KtTokens.EQ &&
-                        (expression.left as? KtArrayAccessExpression)
-                            ?.arrayExpression
-                            ?.let { arrayExpression -> arrayExpression as? KtSimpleNameExpression }
-                            ?.isReadOfArrayAlias(property) == true
-                    ) {
-                        isMutated = true
-                        return
-                    }
-                    super.visitBinaryExpression(expression)
-                }
-
-                override fun visitDotQualifiedExpression(expression: KtDotQualifiedExpression) {
-                    if (expression.textOffset >= containingCall.textOffset) return
-                    if ((expression.receiverExpression as? KtSimpleNameExpression)?.isReadOfArrayAlias(
-                            property,
-                        ) == true &&
-                        (expression.selectorExpression as? KtCallExpression)?.calleeExpression?.text == "set"
-                    ) {
-                        isMutated = true
-                        return
-                    }
-                    super.visitDotQualifiedExpression(expression)
-                }
-            },
-        )
-
-        return isMutated
     }
 
-    private fun KtCallExpression.isSetCallOn(property: KtProperty): Boolean =
-        calleeExpression?.text == "set" &&
-            (parent as? KtDotQualifiedExpression)
-                ?.receiverExpression
-                ?.let { receiver -> receiver as? KtSimpleNameExpression }
-                ?.isReadOfArrayAlias(property) == true
+    private fun KtBinaryExpression.contentsAfterAssignment(
+        property: KtProperty,
+        keys: List<KtExpression>,
+    ): List<KtExpression>? {
+        if (operationToken != KtTokens.EQ) return null
+        val target = left
+        val value = right ?: return null
+        if (target is KtSimpleNameExpression && target.isResolvedReadOf(property)) return value.arrayLiteralContents()
+        if (target !is KtArrayAccessExpression) return null
+        if ((target.arrayExpression as? KtSimpleNameExpression)?.isResolvedReadOf(property) != true) return null
+        return keys.withUpdatedElement(target.indexExpressions.singleOrNull(), value)
+    }
 
-    private fun KtSimpleNameExpression.isReadOfArrayAlias(property: KtProperty): Boolean = isResolvedReadOf(property)
+    private fun KtDotQualifiedExpression.contentsAfterSet(
+        property: KtProperty,
+        keys: List<KtExpression>,
+    ): List<KtExpression>? {
+        if ((receiverExpression as? KtSimpleNameExpression)?.isResolvedReadOf(property) != true) return null
+        val call = selectorExpression as? KtCallExpression ?: return null
+        if (call.calleeExpression?.text != "set") return null
+        val arguments = call.argumentExpressions()
+        return if (arguments.size == 2) keys.withUpdatedElement(arguments[0], arguments[1]) else null
+    }
 
-    private fun KtCallExpression.isArrayOfCall(): Boolean = calleeExpression?.text == "arrayOf"
+    private fun List<KtExpression>.withUpdatedElement(
+        index: KtExpression?,
+        value: KtExpression,
+    ): List<KtExpression>? {
+        val position = index?.text?.toIntOrNull()?.takeIf { it in indices } ?: return null
+        return toMutableList().also { it[position] = value }
+    }
 
     private fun KtCallExpression.argumentExpressions(): List<KtExpression> =
         valueArguments

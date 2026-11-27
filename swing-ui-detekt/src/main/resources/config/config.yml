@@ -1,13 +1,46 @@
 # Default rules and settings for consumers of this artifact.
 
 compose-swing-core:
+  ComposableNestingDepth:
+    active: false
+    severity: info
+    composableNestingDepthThreshold: 3
+    contentEmitters: []
+    contentEmittersDenylist: []
+  ComposableParamOrder:
+    active: true
+    severity: warning
+    contentEmitters: []
+    contentEmittersDenylist: []
+    customModifiers: []
+    treatAsLambda: []
+    treatAsComposableLambda: []
   ComposableSwingModifierFactory:
     active: true
+    severity: warning
+  ConditionHoist:
+    active: true
+    severity: info
+    contentEmitters: []
+    ignoreCallsWithArgumentNames: ["modifier", "contentAlignment", "horizontalArrangement", "verticalAlignment"]
+  ContentEmitterReturningValues:
+    active: true
+    severity: warning
+    contentEmitters: []
+    contentEmittersDenylist: []
+  LambdaParameterEventTrailing:
+    active: true
+    severity: info
+    customModifiers: []
+    contentEmitters: []
+    contentEmittersDenylist: []
   ModifierComposed:
     active: true
+    severity: warning
     customModifiers: []
   ModifierMissing:
     active: true
+    severity: warning
     modifierMissingIgnoreAnnotated: []
     checkModifiersForVisibility: 'only_public'
     ignoreAnnotated: []
@@ -16,53 +49,67 @@ compose-swing-core:
     contentEmittersDenylist: []
   ModifierNaming:
     active: true
+    severity: warning
     customModifiers: []
   ModifierNodeInspectableProperties:
     active: true
-    # An element declared in a test describes itself to nothing - no tool reads a fixture. Scoped to
-    # the test source set rather than detekt's default `test` segment match, so a published module
-    # whose own package is named "test" stays covered.
-    excludes: ["**/src/test/**"]
+    severity: info
   ModifierNotUsedAtRoot:
     active: true
+    severity: warning
     customModifiers: []
     contentEmitters: []
     contentEmittersDenylist: []
   ModifierReused:
     active: true
+    severity: warning
     customModifiers: []
     contentEmitters: []
     contentEmittersDenylist: []
   ModifierShouldBeForwardedToEveryBranch:
     active: true
+    severity: warning
     customModifiers: []
+  MultipleEmitters:
+    active: true
+    severity: warning
+    contentEmitters: []
+    contentEmittersDenylist: []
   MultipleSwingModifierParameters:
     active: true
+    severity: info
   MultipleSwingNodeCalls:
     active: true
+    severity: warning
   PreviewAnnotationNaming:
     active: true
+    severity: info
   PreviewNaming:
     active: false
+    severity: info
     previewNamingStrategy: 'suffix'
   PreviewNeedsComposableAnnotation:
     active: true
   PreviewPublic:
     active: true
+    severity: warning
   PreviewSignature:
     active: true
   SwingComponentInComposableSignature:
     active: true
   SwingModifierFactoryExtensionFunction:
     active: true
+    severity: warning
   SwingModifierFactoryReturnType:
     active: true
+    severity: warning
   SwingModifierThen:
     active: true
   SwingModifierUnreferencedReceiver:
     active: true
   SwingModifierWithoutDefault:
     active: true
+    severity: warning
   SwingNodeFactoryReadsDeclaredValue:
     active: true
   SwingNodeFactoryReusesComponent:
@@ -71,65 +118,20 @@ compose-swing-core:
     active: true
   SwingNodeUpdateRepeatsInvalidation:
     active: true
+    severity: info
   SwingNodeUpdateStoresCallback:
     active: true
   SwingNodeUpdateWritesComponentPart:
     active: true
+    severity: warning
   SwingStyleWithoutDefault:
     active: true
-
-compose-swing-content:
-  ComposableAnnotationNaming:
-    active: true
-  ComposableNestingDepth:
-    active: false
-    composableNestingDepthThreshold: 3
-    contentEmitters: []
-    contentEmittersDenylist: []
-  ComposableParamOrder:
-    active: true
-    customModifiers: []
-    treatAsLambda: []
-    treatAsComposableLambda: []
-  ConditionHoist:
-    active: true
-    contentEmitters: []
-    ignoreCallsWithArgumentNames: ["modifier", "contentAlignment", "horizontalArrangement", "verticalAlignment"]
-  ContentEmitterReturningValues:
-    active: true
-    contentEmitters: []
-    contentEmittersDenylist: []
-  ContentSlotReused:
-    active: true
-    treatAsLambda: []
-    treatAsComposableLambda: []
-  ContentTrailingLambda:
-    active: true
-    treatAsLambda: []
-    treatAsComposableLambda: []
-  DefaultsVisibility:
-    active: true
-  LambdaParameterEventTrailing:
-    active: true
-    customModifiers: []
-    contentEmitters: []
-    contentEmittersDenylist: []
-  MultipleEmitters:
-    active: true
-    contentEmitters: []
-    contentEmittersDenylist: []
-  MutableParams:
-    active: true
-  ParameterNaming:
-    active: true
-    allowedLambdaParameterNames: []
-    treatAsLambda: []
-  UnstableCollections:
-    active: false
+    severity: warning
 
 compose-swing-components:
   UnheldColumnComparator:
     active: true
+    severity: warning
 
 compose-swing-animation:
   UnusedAnimatedContentTargetState:
@@ -141,6 +143,9 @@ compose-runtime:
   AutoboxingStateValueProperty:
     active: true
     severity: warning
+  ComposableAnnotationNaming:
+    active: true
+    severity: info
   ComposableLambdaParameterNaming:
     active: false
     severity: warning
@@ -149,14 +154,30 @@ compose-runtime:
     severity: warning
   ComposableNaming:
     active: true
+    severity: warning
     allowedComposableFunctionNames: []
   CompositionLocalAllowlist:
     active: true
+    severity: info
     allowedCompositionLocals: []
   CompositionLocalNaming:
     active: true
+    severity: warning
+  ContentSlotReused:
+    active: true
+    severity: info
+    treatAsLambda: []
+    treatAsComposableLambda: []
+  ContentTrailingLambda:
+    active: true
+    severity: warning
+    treatAsLambda: []
+    treatAsComposableLambda: []
   CoroutineCreationDuringComposition:
     active: true
+  DefaultsVisibility:
+    active: true
+    severity: warning
   FlowOperatorInvokedInComposition:
     active: true
   FrequentlyChangingValue:
@@ -166,27 +187,40 @@ compose-runtime:
     active: true
   LambdaParameterInRestartableEffect:
     active: true
+    severity: warning
     treatAsLambda: []
   MissingNonRestartableComposable:
     active: true
+    severity: info
     ignoresPreviews: true
   MissingReadOnlyComposable:
     active: true
+    severity: info
   MutableCollectionMutableState:
     active: true
     severity: warning
+  MutableParams:
+    active: true
+    severity: info
   MutableStateAutoboxing:
     active: true
-    severity: warning
+    severity: info
   MutableStateParam:
     active: true
+    severity: info
   OpaqueUnitKey:
     active: true
     severity: warning
+  ParameterNaming:
+    active: true
+    severity: info
+    allowedLambdaParameterNames: []
+    treatAsLambda: []
   ProduceStateDoesNotAssignValue:
     active: true
   RememberContentMissing:
     active: true
+    severity: warning
   RememberInComposition:
     active: true
   RememberMissing:
@@ -207,14 +241,21 @@ compose-runtime:
     active: true
   StateParam:
     active: true
+    severity: info
   UnnecessaryComposable:
     active: true
+    severity: warning
   UnnecessaryLaunchedEffect:
     active: true
+    severity: info
     allowedCallReceiverTypes: []
     allowedCallNames: []
+  UnstableCollections:
+    active: false
+    severity: info
   VarsWithoutStateBacking:
     active: true
+    severity: info
 
 androidx-annotations:
   ArgumentOutsideDeclaredRange:
@@ -227,9 +268,11 @@ androidx-annotations:
     libraryCoordinates: []
   VisibleForTests:
     active: true
+    severity: warning
 
 compose-swing-internal:
   PreferImportsOverFqn:
     active: false
+    severity: info
   PublicDataClass:
     active: false

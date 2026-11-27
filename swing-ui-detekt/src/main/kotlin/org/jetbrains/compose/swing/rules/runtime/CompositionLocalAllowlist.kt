@@ -13,7 +13,7 @@ import org.jetbrains.kotlin.psi.KtVisitorVoid
 internal object CompositionLocalAllowlist : ComposeSwingRule {
     override val id = "CompositionLocalAllowlist"
     override val description = "CompositionLocal usage should be from an allowlist"
-    override val severity = ComposeSwingRule.Severity.Error
+    override val severity = ComposeSwingRule.Severity.Info
     override val activeByDefault = true
     override val requiresAnalysisApi = false
 

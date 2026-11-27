@@ -1,5 +1,4 @@
 org.jetbrains.compose.swing.detekt.ComposeSwingRuleSetProvider
-org.jetbrains.compose.swing.detekt.ComposeSwingContentRuleSetProvider
 org.jetbrains.compose.swing.detekt.ComposeSwingComponentsRuleSetProvider
 org.jetbrains.compose.swing.detekt.ComposeSwingAnimationRuleSetProvider
 org.jetbrains.compose.swing.detekt.ComposeRuntimeRuleSetProvider

@@ -1,7 +1,11 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
+import dev.detekt.api.Config
 import dev.detekt.test.lint
+import dev.detekt.test.lintWithContext
+import dev.detekt.test.utils.createEnvironment
+import org.jetbrains.compose.swing.rules.animation.UnusedAnimatedContentTargetState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -20,6 +24,7 @@ class UnusedAnimatedContentTargetStateTest {
         assertReported(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.AnimatedContent
 
             fun show() {
                 AnimatedContent(page) { Label(title) }
@@ -33,6 +38,7 @@ class UnusedAnimatedContentTargetStateTest {
         assertReported(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.AnimatedContent
 
             fun show() {
                 AnimatedContent(page, content = { Label(title) })
@@ -47,6 +53,7 @@ class UnusedAnimatedContentTargetStateTest {
             lint(
                 """
                 package sample
+                import org.jetbrains.compose.swing.animation.AnimatedContent
 
                 fun show() {
                     AnimatedContent(page, contentKey = { current }) { Label(it.title) }
@@ -65,6 +72,7 @@ class UnusedAnimatedContentTargetStateTest {
             lint(
                 """
                 package sample
+                import org.jetbrains.compose.swing.animation.AnimatedContent
 
                 fun show() {
                     AnimatedContent(page, contentKey = { current }) { Label(title) }
@@ -79,6 +87,7 @@ class UnusedAnimatedContentTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.AnimatedContent
 
             fun show() {
                 AnimatedContent(page) { Label(it.title) }
@@ -92,6 +101,7 @@ class UnusedAnimatedContentTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.AnimatedContent
 
             fun show() {
                 AnimatedContent(page) { target -> Label(target.title) }
@@ -105,6 +115,7 @@ class UnusedAnimatedContentTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.AnimatedContent
 
             fun show() {
                 AnimatedContent(page, contentKey = { it.id }) { Label(it.title) }
@@ -118,6 +129,7 @@ class UnusedAnimatedContentTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.AnimatedContent
 
             fun show() {
                 AnimatedContent(page) { first, second -> Label(title) }
@@ -131,6 +143,7 @@ class UnusedAnimatedContentTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.AnimatedContent
 
             fun show() {
                 AnimatedContent(page, contentKey = ::identity) { Label(it.title) }
@@ -144,6 +157,7 @@ class UnusedAnimatedContentTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.AnimatedContent
 
             fun show() {
                 AnimatedContent(page)
@@ -170,6 +184,7 @@ class UnusedAnimatedContentTargetStateTest {
         assertReported(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.Crossfade
 
             fun show() {
                 Crossfade(page) { Label(title) }
@@ -183,8 +198,10 @@ class UnusedAnimatedContentTargetStateTest {
         assertReported(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.Crossfade
+            import org.jetbrains.compose.swing.animation.core.Transition
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.Crossfade { Label(title) }
             }
             """.trimIndent(),
@@ -196,8 +213,10 @@ class UnusedAnimatedContentTargetStateTest {
         assertReported(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.Crossfade
+            import org.jetbrains.compose.swing.animation.core.Transition
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.Crossfade(contentKey = { current }) { Label(it.title) }
             }
             """.trimIndent(),
@@ -209,6 +228,7 @@ class UnusedAnimatedContentTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.Crossfade
 
             fun show() {
                 Crossfade(page) { Label(it.title) }
@@ -222,8 +242,10 @@ class UnusedAnimatedContentTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.Crossfade
+            import org.jetbrains.compose.swing.animation.core.Transition
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.Crossfade { page -> Label(page.title) }
             }
             """.trimIndent(),
@@ -235,6 +257,7 @@ class UnusedAnimatedContentTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.AnimatedContent
 
             fun show() {
                 AnimatedContent(page) { items.forEach { use(it) } }
@@ -248,6 +271,7 @@ class UnusedAnimatedContentTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.AnimatedContent
 
             fun show() {
                 AnimatedContent(page) { Row { Label(it.title) } }
@@ -261,11 +285,94 @@ class UnusedAnimatedContentTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.Crossfade
 
             fun show() {
                 Crossfade(page) { Panel { Label(it.title) } }
             }
             """.trimIndent(),
         )
+    }
+
+    @Test
+    fun `passes over unrelated content functions with animation names`() {
+        val source =
+            """
+            package sample
+            import org.jetbrains.compose.swing.animation.*
+
+            fun AnimatedContent(content: () -> Unit) = content()
+            class Slideshow {
+                fun Crossfade(content: () -> Unit) = content()
+            }
+            fun show(slides: Slideshow) {
+                AnimatedContent { println("header") }
+                slides.Crossfade { println("photo") }
+            }
+            """.trimIndent()
+        assertClean(source)
+        assertEquals(emptyList(), analysisRule.lintWithContext(environment, source, animationApi))
+    }
+
+    @Test
+    fun `reports imported and fully qualified animation content`() {
+        val source =
+            """
+            package sample
+            import org.jetbrains.compose.swing.animation.AnimatedContent as Pages
+
+            fun show() {
+                Pages(true) { println("header") }
+                org.jetbrains.compose.swing.animation.Crossfade(true) { println("photo") }
+            }
+            """.trimIndent()
+        assertEquals(2, lint(source).size)
+        assertEquals(2, analysisRule.lintWithContext(environment, source, animationApi).size)
+    }
+
+    @Test
+    fun `reports a transition crossfade content key that ignores the state with type resolution`() {
+        val source =
+            """
+            package sample
+            import org.jetbrains.compose.swing.animation.Crossfade
+            import org.jetbrains.compose.swing.animation.core.Transition
+
+            fun show(transition: Transition<Int>) {
+                transition.Crossfade(contentKey = { Unit }) { println(it) }
+            }
+            """.trimIndent()
+        val findings =
+            analysisRule.lintWithContext(environment, source, animationApi, transitionApi, transitionCrossfadeApi)
+        val location = findings.single().entity.location
+        assertEquals(source.indexOf("{ Unit }"), location.text.start)
+    }
+
+    private companion object {
+        val environment = createEnvironment()
+        val analysisRule get() = AnalysisComposeSwingRuleAdapter(Config.empty, UnusedAnimatedContentTargetState)
+
+        val animationApi =
+            """
+            package org.jetbrains.compose.swing.animation
+            fun <T> AnimatedContent(targetState: T, content: (T) -> Unit) = content(targetState)
+            fun <T> Crossfade(targetState: T, content: (T) -> Unit) = content(targetState)
+            """.trimIndent()
+
+        val transitionApi =
+            """
+            package org.jetbrains.compose.swing.animation.core
+            class Transition<S>(val currentState: S)
+            """.trimIndent()
+
+        val transitionCrossfadeApi =
+            """
+            package org.jetbrains.compose.swing.animation
+            import org.jetbrains.compose.swing.animation.core.Transition
+            fun <S> Transition<S>.Crossfade(
+                contentKey: (S) -> Any = { it as Any },
+                content: (S) -> Unit,
+            ) = content(currentState)
+            """.trimIndent()
     }
 }

@@ -41,7 +41,7 @@ import org.jetbrains.kotlin.psi.psiUtil.unwrapNullability
 internal object PreferImportsOverFqn : ComposeSwingRule {
     override val id: String = "PreferImportsOverFqn"
     override val description: String = "Direct fully-qualified names should be replaced with imports."
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Info
     override val activeByDefault: Boolean = false
     override val requiresAnalysisApi: Boolean = true
 

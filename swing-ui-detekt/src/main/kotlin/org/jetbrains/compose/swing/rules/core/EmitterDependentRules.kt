@@ -1,7 +1,7 @@
 // Copyright 2023-2026 Nacho Lopez, JetBrains s.r.o., and contributors.
 // SPDX-License-Identifier: Apache-2.0
 // Adapted from compose-rules to recognize Swing component emission.
-package org.jetbrains.compose.swing.rules.content
+package org.jetbrains.compose.swing.rules.core
 
 import io.nlopez.compose.core.ComposeKtConfig
 import io.nlopez.compose.core.ComposeKtVisitor
@@ -12,7 +12,7 @@ import io.nlopez.compose.core.util.isLambda
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.core.modifier.customModifierTypes
 import org.jetbrains.compose.swing.rules.core.modifier.declaresModifier
-import org.jetbrains.compose.swing.rules.core.modifier.hasComposableAnnotation
+import org.jetbrains.compose.swing.rules.psi.hasComposableAnnotation
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtFunction
 import org.jetbrains.kotlin.psi.psiUtil.parents

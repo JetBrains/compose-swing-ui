@@ -9,10 +9,10 @@ import dev.detekt.test.utils.createEnvironment
 import org.jetbrains.compose.swing.rules.ComposeRulesRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleSets
-import org.jetbrains.compose.swing.rules.content.ContentEmitterReturningValues
-import org.jetbrains.compose.swing.rules.content.MultipleContentEmitters
-import org.jetbrains.compose.swing.rules.content.ParameterOrder
+import org.jetbrains.compose.swing.rules.core.ContentEmitterReturningValues
+import org.jetbrains.compose.swing.rules.core.MultipleContentEmitters
 import org.jetbrains.compose.swing.rules.core.modifier.ModifierMissing
+import org.jetbrains.compose.swing.rules.core.modifier.ParameterOrder
 import org.jetbrains.compose.swing.rules.runtime.CompositionLocalAllowlist
 import org.jetbrains.compose.swing.rules.runtime.LambdaParameterInRestartableEffect
 import org.jetbrains.compose.swing.rules.runtime.RememberMissing

@@ -565,6 +565,8 @@ class ModifierChainFailureTest {
         private val node: N,
         override val additive: Boolean = true,
     ) : SwingModifier.NodeElement<JPanel, N>() {
+        override val declaredValues: Map<String, Any?> get() = mapOf("node" to node, "additive" to additive)
+
         override val targetType: Class<JPanel> get() = JPanel::class.java
 
         override fun create(): N = node

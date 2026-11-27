@@ -22,7 +22,7 @@ internal object ComposableNaming : ComposeSwingRule {
             "a value should start with a lowercase letter instead. They should follow the standard Kotlin " +
             "Coding Conventions for the naming of functions for any function annotated @Composable that " +
             "returns a value other than Unit."
-    override val severity = ComposeSwingRule.Severity.Error
+    override val severity = ComposeSwingRule.Severity.Warning
     override val activeByDefault = true
     override val requiresAnalysisApi = true
 

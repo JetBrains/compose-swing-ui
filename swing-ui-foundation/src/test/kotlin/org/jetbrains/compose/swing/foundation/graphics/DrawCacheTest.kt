@@ -748,9 +748,11 @@ internal open class TestStep<N : DecorationModifierNode<Component>>(
 }
 
 internal class CachingStep(
-    aligned: Boolean = false,
-    siblings: Boolean = false,
-) : TestStep<CachingNode>({ CachingNode(aligned, siblings) })
+    private val aligned: Boolean = false,
+    private val siblings: Boolean = false,
+) : TestStep<CachingNode>({ CachingNode(aligned, siblings) }) {
+    override val declaredValues: Map<String, Any?> get() = mapOf("aligned" to aligned, "siblings" to siblings)
+}
 
 /** Paints its content into an [ImageLayer] and draws it again while the layer allows; [siblings] adds a layer. */
 internal class CachingNode(

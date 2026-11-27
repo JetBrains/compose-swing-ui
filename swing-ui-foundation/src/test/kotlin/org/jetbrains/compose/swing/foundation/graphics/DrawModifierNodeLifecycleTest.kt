@@ -416,6 +416,8 @@ private class DrawFill(
     },
     private val color: () -> Color,
 ) : SwingModifier.NodeElement<JComponent, DrawFillNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("additive" to additive, "reused" to reused)
+
     val created = ArrayList<DrawFillNode>()
 
     override val targetType: Class<JComponent> get() = JComponent::class.java

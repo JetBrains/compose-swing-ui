@@ -16,8 +16,6 @@ import org.jetbrains.kotlin.analysis.api.types.KaClassType
 import org.jetbrains.kotlin.analysis.api.types.KaFunctionType
 import org.jetbrains.kotlin.analysis.api.types.KaType
 import org.jetbrains.kotlin.idea.references.mainReference
-import org.jetbrains.kotlin.name.ClassId
-import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.psi.KtCallableDeclaration
 import org.jetbrains.kotlin.psi.KtElement
 import org.jetbrains.kotlin.psi.KtFunctionType
@@ -59,7 +57,7 @@ import org.jetbrains.kotlin.psi.psiUtil.unwrapNullability
 internal object MultipleSwingModifierParameters : ComposeSwingRule {
     override val id: String = "MultipleSwingModifierParameters"
     override val description: String = "A composable should take at most one `SwingModifier` parameter"
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Info
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = true
 
@@ -185,9 +183,6 @@ internal object MultipleSwingModifierParameters : ComposeSwingRule {
                 element: PsiElement,
                 subject: String,
             ): Pair<PsiElement, String> = element to furtherChainMessage(subject)
-
-            private fun KaSession.isChain(type: KaType): Boolean =
-                (type.fullyExpandedType as? KaClassType)?.classId == ClassId.topLevel(FqName(SWING_MODIFIER_FQN))
         }
 }
 

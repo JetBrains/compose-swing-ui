@@ -43,6 +43,8 @@ internal data class PlacementReadLayerElement(
     private val block: State<(PlacementLayerScope.() -> Unit)?>,
     private val relative: Boolean,
 ) : LayoutModifierNodeElement<PlacementReadLayerNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("relative" to relative)
+
     override fun create(): PlacementReadLayerNode = PlacementReadLayerNode(block, relative)
 
     override fun update(node: PlacementReadLayerNode) = Unit
@@ -77,6 +79,8 @@ internal class PlacementReadLayerNode(
 internal class CapturingPlacementReadLayerElement(
     private val block: State<(PlacementLayerScope.() -> Unit)?>,
 ) : LayoutModifierNodeElement<PlacementReadLayerNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("block" to block)
+
     lateinit var node: PlacementReadLayerNode
         private set
 
@@ -94,6 +98,8 @@ internal data class PlacementReadOffsetElement(
     private val offset: State<Int>,
     private val sign: Int,
 ) : LayoutModifierNodeElement<PlacementReadOffsetNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("offset" to offset, "sign" to sign)
+
     override fun create(): PlacementReadOffsetNode = PlacementReadOffsetNode(offset, sign)
 
     override fun update(node: PlacementReadOffsetNode) = Unit

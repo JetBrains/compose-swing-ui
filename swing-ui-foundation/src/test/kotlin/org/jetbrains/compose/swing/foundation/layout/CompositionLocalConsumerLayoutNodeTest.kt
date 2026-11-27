@@ -456,6 +456,14 @@ private class LocalReadingElement(
     private val x: CompositionLocal<Int>? = LocalX,
     private val alpha: CompositionLocal<Float>? = null,
 ) : LayoutModifierNodeElement<LocalReadingNode>() {
+    override val declaredValues: Map<String, Any?> get() =
+        mapOf(
+            "probe" to probe,
+            "width" to width,
+            "x" to x,
+            "alpha" to alpha,
+        )
+
     override fun create(): LocalReadingNode = LocalReadingNode(probe, width, x, alpha).also { probe.node = it }
 
     override fun update(node: LocalReadingNode) = Unit

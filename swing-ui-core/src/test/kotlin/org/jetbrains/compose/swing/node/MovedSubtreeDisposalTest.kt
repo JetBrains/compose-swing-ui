@@ -316,6 +316,8 @@ class MovedSubtreeDisposalTest {
     private class LifecycleElement(
         private val lifecycle: Lifecycle,
     ) : SwingModifier.NodeElement<Component, LifecycleNode>() {
+        override val declaredValues: Map<String, Any?> get() = mapOf("lifecycle" to lifecycle)
+
         override val targetType: Class<Component> get() = Component::class.java
 
         override fun create(): LifecycleNode = LifecycleNode(lifecycle)
@@ -354,6 +356,8 @@ class MovedSubtreeDisposalTest {
         private val peer: Peer,
         private val onUpdate: () -> Unit = {},
     ) : SwingModifier.NodeElement<Component, Peer>() {
+        override val declaredValues: Map<String, Any?> get() = mapOf("peer" to peer)
+
         override val targetType: Class<Component> get() = Component::class.java
         override val additive: Boolean get() = true
 

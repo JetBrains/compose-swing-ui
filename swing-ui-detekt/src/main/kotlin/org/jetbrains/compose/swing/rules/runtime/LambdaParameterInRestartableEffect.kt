@@ -32,7 +32,7 @@ import org.jetbrains.kotlin.psi.psiUtil.parents
 internal object LambdaParameterInRestartableEffect : ComposeSwingRule {
     override val id = "LambdaParameterInRestartableEffect"
     override val description = "Lambda parameters should not be used inside restartable effects"
-    override val severity = ComposeSwingRule.Severity.Error
+    override val severity = ComposeSwingRule.Severity.Warning
     override val activeByDefault = true
     override val requiresAnalysisApi = false
 

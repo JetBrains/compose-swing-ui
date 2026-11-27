@@ -6,12 +6,18 @@ import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
 import org.jetbrains.compose.swing.rules.psi.importedName
 import org.jetbrains.compose.swing.rules.psi.resolvesImportedName
+import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.projectStructure.KaModuleProvider
+import org.jetbrains.kotlin.analysis.api.projectStructure.KaSourceModule
+import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
+import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtFunction
 import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedDeclaration
@@ -29,7 +35,8 @@ import org.jetbrains.kotlin.psi.psiUtil.startOffset
 
 /**
  * Reports a `comparator` argument to a table `column` call that is built where the column
- * is declared: a lambda, an object expression, or a call other than Compose runtime `remember`.
+ * is declared: a lambda, an object expression, or a call that may return a new comparator.
+ * Compose runtime `remember` and the standard natural and reverse ordering singletons retain their identity.
  *
  * A column's comparator is compared by identity, so a new instance on every pass has the table sort its
  * rows again on each of them, at a cost that grows with the number of rows. Hold one instance instead: a
@@ -42,7 +49,7 @@ import org.jetbrains.kotlin.psi.psiUtil.startOffset
 internal object UnheldColumnComparator : ComposeSwingRule {
     override val id: String = "UnheldColumnComparator"
     override val description: String = "A table column's `comparator` should be reused across recompositions"
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Warning
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = false
 
@@ -119,23 +126,6 @@ internal object UnheldColumnComparator : ComposeSwingRule {
             }
     }
 
-    /** Whether a same-file callable makes a PSI-only call target ambiguous. */
-    private fun KtCallExpression.isShadowedByCallable(name: String): Boolean {
-        val file = containingFile as? KtFile
-        return file
-            ?.declarations
-            ?.filterIsInstance<KtNamedDeclaration>()
-            ?.any { it.name == name } == true ||
-            parents.filterIsInstance<KtClassOrObject>().any { owner ->
-                owner.declarations.filterIsInstance<KtNamedDeclaration>().any { it.name == name }
-            } ||
-            parents.filterIsInstance<KtBlockExpression>().any { block ->
-                block.statements.filterIsInstance<KtNamedDeclaration>().any {
-                    it.name == name && (it is KtNamedFunction || it.startOffset < startOffset)
-                }
-            }
-    }
-
     /**
      * The expression [this] call's `comparator` argument is passed with, found by the argument's name since
      * no declared type is available to tell the parameter apart from `column`'s other, positional ones.
@@ -166,7 +156,7 @@ internal object UnheldColumnComparator : ComposeSwingRule {
             }
 
             is KtCallExpression -> {
-                !expression.isComposeRemember()
+                !expression.isComposeRemember() && !expression.isSharedOrdering()
             }
 
             is KtNameReferenceExpression -> {
@@ -206,6 +196,71 @@ internal object UnheldColumnComparator : ComposeSwingRule {
 
     private fun KtProperty.isVisibleAt(reference: KtNameReferenceExpression): Boolean =
         reference.parents.any { it === parent }
+}
+
+private val sharedOrderingFactories =
+    setOf(
+        "kotlin.comparisons.naturalOrder",
+        "kotlin.comparisons.reverseOrder",
+        "java.util.Comparator.naturalOrder",
+        "java.util.Comparator.reverseOrder",
+        "java.util.Collections.reverseOrder",
+    )
+
+/** Whether a same-file callable makes a PSI-only call target ambiguous. */
+private fun KtCallExpression.isShadowedByCallable(name: String): Boolean {
+    val file = containingFile as? KtFile
+    return file
+        ?.declarations
+        ?.filterIsInstance<KtNamedDeclaration>()
+        ?.any { it.name == name } == true ||
+        parents.filterIsInstance<KtClassOrObject>().any { owner ->
+            owner.declarations.filterIsInstance<KtNamedDeclaration>().any { it.name == name }
+        } ||
+        parents.filterIsInstance<KtBlockExpression>().any { block ->
+            block.statements.filterIsInstance<KtNamedDeclaration>().any {
+                it.name == name && (it is KtNamedFunction || it.startOffset < startOffset)
+            }
+        }
+}
+
+private fun KtCallExpression.isSharedOrdering(): Boolean {
+    if (valueArguments.isNotEmpty()) return false
+    val module = project.getService(KaModuleProvider::class.java)
+    return if (containingKtFile.virtualFile != null && module?.getModule(this, null) is KaSourceModule) {
+        analyze(this) {
+            val declaration =
+                resolveToCall()
+                    ?.successfulFunctionCallOrNull()
+                    ?.symbol
+                    ?.callableId
+                    ?.asSingleFqName()
+                    ?.asString()
+            declaration in sharedOrderingFactories
+        }
+    } else {
+        namesSharedOrderingWithoutTypes()
+    }
+}
+
+private fun KtCallExpression.namesSharedOrderingWithoutTypes(): Boolean {
+    val callee = calleeExpression?.text.orEmpty()
+    val qualifier = (parent as? KtQualifiedExpression)?.takeIf { it.selectorExpression === this }
+    val written = qualifier?.let { "${it.receiverExpression.text}.$callee" } ?: callee
+    val firstName = written.substringBefore('.')
+    val parameter =
+        parents.filterIsInstance<KtFunction>().any { owner -> owner.valueParameters.any { it.name == firstName } }
+    if (parameter || isShadowedByCallable(firstName)) return false
+    val imports = containingKtFile.importDirectives
+    val explicit = imports.singleOrNull { !it.isAllUnder && it.importedName() == firstName }?.importedFqName
+    val wildcard = imports.filter { it.isAllUnder }
+    return when {
+        explicit != null -> explicit.asString() + written.removePrefix(firstName) in sharedOrderingFactories
+        written in sharedOrderingFactories -> true
+        wildcard.any { "${it.importedFqName}.$written" in sharedOrderingFactories } -> true
+        firstName == "Comparator" -> "java.util.$written" in sharedOrderingFactories
+        else -> "kotlin.comparisons.$written" in sharedOrderingFactories
+    }
 }
 
 private const val UNHELD_COLUMN_COMPARATOR_MESSAGE: String =

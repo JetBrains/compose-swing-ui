@@ -45,7 +45,7 @@ internal object VisibleForTests : ComposeSwingRule {
     override val id: String = "VisibleForTests"
     override val description: String =
         "This API is visible for testing only and is referenced beyond the visibility its annotation allows."
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Warning
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = true
 

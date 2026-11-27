@@ -44,7 +44,7 @@ import org.jetbrains.kotlin.psi.psiUtil.getStrictParentOfType
 internal object MissingNonRestartableComposable : ComposeSwingRule {
     override val id: String = "MissingNonRestartableComposable"
     override val description: String = "Pass-through composables should consider using @NonRestartableComposable."
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Info
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = true
 

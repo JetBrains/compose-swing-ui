@@ -78,6 +78,8 @@ dependencies {
     testImplementation(libs.junitJupiterParams)
     testImplementation(kotlin("test"))
     testImplementation(libs.kotlinxCoroutinesCore)
+    // The rules module reads library classes in tests only, so this project dependency runs against the usual direction.
+    testImplementation(project(":swing-ui-components"))
     testImplementation(testLibrary.output)
 }
 

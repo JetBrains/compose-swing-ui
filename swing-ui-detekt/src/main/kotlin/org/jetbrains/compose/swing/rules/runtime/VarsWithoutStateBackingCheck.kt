@@ -19,7 +19,7 @@ import org.jetbrains.kotlin.psi.psiUtil.parents
 internal object VarsWithoutStateBacking : ComposeSwingRule {
     override val id: String = "VarsWithoutStateBacking"
     override val description: String = "Local var properties in composable scopes should be backed by observable state."
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Info
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = true
 

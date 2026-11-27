@@ -1,7 +1,11 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
+import dev.detekt.api.Config
 import dev.detekt.test.lint
+import dev.detekt.test.lintWithContext
+import dev.detekt.test.utils.createEnvironment
+import org.jetbrains.compose.swing.rules.animation.UnusedTransitionTargetState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -19,9 +23,26 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateFloat
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateFloat { if (visible) 1f else 0f }
+            }
+            """.trimIndent(),
+        )
+    }
+
+    @Test
+    fun `reports a transition call imported by wildcard next to an unrelated wildcard`() {
+        assertReported(
+            """
+            package sample
+            import androidx.compose.runtime.*
+            import org.jetbrains.compose.swing.animation.core.*
+
+            fun show(transition: Transition<Boolean>) {
+                transition.animateInt { 0 }
             }
             """.trimIndent(),
         )
@@ -32,8 +53,10 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateInt
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateInt { state -> if (visible) 1 else 0 }
             }
             """.trimIndent(),
@@ -45,8 +68,10 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateValue
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateValue(converter) { _ -> Offset }
             }
             """.trimIndent(),
@@ -58,8 +83,10 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateFloat
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateFloat { }
             }
             """.trimIndent(),
@@ -71,6 +98,8 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateFloat
 
             fun Transition<State>.show() {
                 animateFloat(label = "alpha") { 1f }
@@ -84,8 +113,10 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateFloat
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateFloat { if (it == Visible) 1f else 0f }
             }
             """.trimIndent(),
@@ -97,8 +128,10 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateInt
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateInt { state -> state.size }
             }
             """.trimIndent(),
@@ -110,8 +143,10 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateFloat
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateFloat { (alpha, _) -> alpha }
             }
             """.trimIndent(),
@@ -123,8 +158,10 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateFloat
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateFloat({ spring() }) { it.alpha }
             }
             """.trimIndent(),
@@ -136,8 +173,10 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateFloat
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateFloat(converter, spec, label, targetValueByState)
             }
             """.trimIndent(),
@@ -163,8 +202,10 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.animateColor
+            import org.jetbrains.compose.swing.animation.core.Transition
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateColor { if (visible) Red else Blue }
             }
             """.trimIndent(),
@@ -176,8 +217,10 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.animateColor
+            import org.jetbrains.compose.swing.animation.core.Transition
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateColor { if (it) Red else Blue }
             }
             """.trimIndent(),
@@ -189,6 +232,7 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.animateColor
 
             fun show() {
                 infinite.animateColor(Red, Blue, spec) 
@@ -202,8 +246,9 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.Transition
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateOffset { Offset }
             }
             """.trimIndent(),
@@ -215,8 +260,10 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateFloat
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateFloat { items.forEach { use(it) }; 1f }
             }
             """.trimIndent(),
@@ -228,8 +275,10 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateFloat
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateFloat { state -> items.forEach { state -> use(state) }; 1f }
             }
             """.trimIndent(),
@@ -241,8 +290,10 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateFloat
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateFloat { state -> fun (state: Int) = state; 1f }
             }
             """.trimIndent(),
@@ -254,8 +305,10 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateFloat
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateFloat { state -> other.state }
             }
             """.trimIndent(),
@@ -267,8 +320,10 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateFloat
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateFloat { state -> items.forEach { use(state) }; 1f }
             }
             """.trimIndent(),
@@ -280,8 +335,10 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateFloat
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateFloat { items.forEach { use(it) }; if (it) 1f else 0f }
             }
             """.trimIndent(),
@@ -293,8 +350,10 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateFloat
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateFloat { _ -> 1f }
             }
             """.trimIndent(),
@@ -306,8 +365,10 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateFloat
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateFloat(label = "alpha", targetValueByState = { if (visible) 1f else 0f })
             }
             """.trimIndent(),
@@ -319,11 +380,87 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateFloat
 
-            fun show() {
+            fun show(transition: Transition<State>) {
                 transition.animateFloat(label = "alpha", targetValueByState = { if (it) 1f else 0f })
             }
             """.trimIndent(),
         )
+    }
+
+    @Test
+    fun `passes over a member with the imported animation name`() {
+        val source =
+            """
+            package sample
+            import org.jetbrains.compose.swing.animation.core.animateFloat
+
+            class Meter {
+                fun animateFloat(done: () -> Float) = done()
+            }
+
+            fun read(meter: Meter) = meter.animateFloat { 1f }
+            """.trimIndent()
+        assertClean(source)
+        assertEquals(emptyList(), analysisRule.lintWithContext(environment, source))
+    }
+
+    @Test
+    fun `reports the real transition extension through an import alias`() {
+        val source =
+            """
+            package sample
+            import androidx.compose.runtime.Composable
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateFloat as opacity
+
+            @Composable
+            fun fade(transition: Transition<Boolean>) = transition.opacity { 1f }
+            """.trimIndent()
+        assertReported(source)
+        assertEquals(1, analysisRule.lintWithContext(environment, source).size)
+    }
+
+    @Test
+    fun `reports the transition returned by the library factory`() {
+        val source =
+            """
+            package sample
+            import androidx.compose.runtime.Composable
+            import org.jetbrains.compose.swing.animation.core.animateFloat
+            import org.jetbrains.compose.swing.animation.core.updateTransition
+
+            @Composable
+            fun fade(visible: Boolean) {
+                val transition = updateTransition(visible)
+                transition.animateFloat { if (visible) 1f else 0f }
+            }
+            """.trimIndent()
+        assertReported(source)
+        assertEquals(1, analysisRule.lintWithContext(environment, source).size)
+    }
+
+    @Test
+    fun `analysis resolves a receiver returned by application code`() {
+        val source =
+            """
+            package sample
+            import androidx.compose.runtime.Composable
+            import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.animateFloat
+
+            fun <T> current(transition: Transition<T>) = transition
+            @Composable
+            fun fade(transition: Transition<Boolean>) = current(transition).animateFloat { 1f }
+            """.trimIndent()
+        assertClean(source)
+        assertEquals(1, analysisRule.lintWithContext(environment, source).size)
+    }
+
+    private companion object {
+        val environment = createEnvironment()
+        val analysisRule get() = AnalysisComposeSwingRuleAdapter(Config.empty, UnusedTransitionTargetState)
     }
 }

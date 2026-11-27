@@ -35,7 +35,7 @@ The `RestrictedApi` rule needs the build to supply Maven coordinates; [Static an
 
 Run `detektMain`, `detektTest`, or the type-resolving task for your source set to include rules that need type information.
 
-Set `failOnSeverity` to `Warning` to make warnings fail the build.
+Set `failOnSeverity` to `Warning` to make warnings fail the build, or to `Info` to make every report fail it.
 
 ## Related
 

@@ -753,6 +753,13 @@ class MovedSubtreeTest {
         private val failOnDetach: Boolean = false,
         private val node: LifecycleNode? = null,
     ) : SwingModifier.NodeElement<Component, LifecycleNode>() {
+        override val declaredValues: Map<String, Any?> get() =
+            mapOf(
+                "events" to events,
+                "failOnDetach" to failOnDetach,
+                "node" to node,
+            )
+
         override val targetType: Class<Component> get() = Component::class.java
 
         override fun create(): LifecycleNode = node ?: LifecycleNode(events, null, failOnDetach)

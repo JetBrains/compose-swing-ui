@@ -55,6 +55,14 @@ internal data class Mark(
     val protocol: ParentProtocol<Container>,
 ) : ParentLayoutElement,
     TaggedDeclaration {
+    override val declaredValues: Map<String, Any?> get() =
+        mapOf(
+            "tag" to tag,
+            "slot" to slot,
+            "inheritable" to inheritable,
+            "protocol" to protocol,
+        )
+
     override val parentProtocol: ParentProtocol<*> get() = protocol
 
     override val key: Any get() = slot
@@ -91,6 +99,13 @@ internal data class Data(
     val slot: Int,
     override val parentProtocol: ParentProtocol<*>,
 ) : ParentDataModifier {
+    override val declaredValues: Map<String, Any?> get() =
+        mapOf(
+            "tag" to tag,
+            "slot" to slot,
+            "parentProtocol" to parentProtocol,
+        )
+
     override val key: Any get() = slot
 
     override fun modifyParentData(parentData: Any?): Any = (parentData as? List<*>).orEmpty() + tag
@@ -123,6 +138,15 @@ internal data class NodeMark(
     override val inheritable: Boolean = false,
     override val parentProtocol: ParentProtocol<*> = MeasuringProtocol,
 ) : ParentLayoutNodeElement<NodeMarkNode>() {
+    override val declaredValues: Map<String, Any?> get() =
+        mapOf(
+            "tag" to tag,
+            "key" to key,
+            "additive" to additive,
+            "inheritable" to inheritable,
+            "parentProtocol" to parentProtocol,
+        )
+
     override fun create(): NodeMarkNode = NodeMarkNode(this)
 
     override fun update(node: NodeMarkNode) {

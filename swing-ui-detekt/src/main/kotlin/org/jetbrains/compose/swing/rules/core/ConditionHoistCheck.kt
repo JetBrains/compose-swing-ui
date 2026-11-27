@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Adapted to the library's host-neutral rule API.
 
-package org.jetbrains.compose.swing.rules.content
+package org.jetbrains.compose.swing.rules.core
 
 import org.jetbrains.compose.swing.rules.ComposeRulesConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRule
@@ -51,7 +51,7 @@ internal object ConditionHoist : ComposeSwingRule {
     override val id: String = "ConditionHoist"
     override val description: String =
         "Compose layouts with a single conditional expression should hoist the condition."
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Info
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = true
 

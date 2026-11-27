@@ -8,6 +8,141 @@ The examples that call `SwingNode` or `MenuNode` require opt-in to `SwingCompone
 
 Rule-set ID `compose-swing-core`.
 
+### ComposableNestingDepth
+
+Layout code gets harder to scan when several levels of containers hide the parts a caller cares about. Extract a nested region into a composable named for what it displays. This rule is off by default. It reports nested Swing content emitters when their depth exceeds `composableNestingDepthThreshold`.
+
+<table>
+<thead>
+<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
+</thead>
+<tbody>
+<tr>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.foundation.layout.Column
+import org.jetbrains.compose.swing.foundation.layout.Row
+-->
+
+```kotlin
+@Composable
+fun SettingsSummary(message: String) {
+    Column {
+        Label("Settings")
+        Row {
+            Label("Sync")
+            Column {
+                Label("Current status")
+                Row { Label(message) }
+            }
+        }
+    }
+}
+```
+
+<!--- KNIT example-static-analysis-01.kt -->
+
+</td>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.foundation.layout.Column
+import org.jetbrains.compose.swing.foundation.layout.Row
+-->
+
+```kotlin
+@Composable
+fun SettingsSummary(message: String) {
+    Column {
+        Label("Settings")
+        Row {
+            Label("Sync")
+            // The sync region keeps its own layout when extracted.
+            SyncDetails(message)
+        }
+    }
+}
+
+@Composable
+private fun SyncDetails(message: String) {
+    Column {
+        Label("Current status")
+        Row { Label(message) }
+    }
+}
+```
+
+<!--- KNIT example-static-analysis-02.kt -->
+
+</td>
+</tr>
+</tbody>
+</table>
+
+### ComposableParamOrder
+
+Callers should be able to pass the required arguments and then a `SwingModifier` in the same position across components. Put required parameters first, then the defaulted modifier, then the other defaulted parameters. The check keeps any existing trailing lambda last. It allows an optional event callback to stay earlier in the parameter list when reordering would make it trailing.
+
+<table>
+<thead>
+<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
+</thead>
+<tbody>
+<tr>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.modifier.SwingModifier
+-->
+
+```kotlin
+@Composable
+fun StatusBanner(
+    title: String,
+    // This option pushes the modifier out of its usual argument position.
+    withPrefix: Boolean = false,
+    modifier: SwingModifier = SwingModifier,
+) {
+    Label(text = if (withPrefix) "Status: $title" else title, modifier = modifier)
+}
+```
+
+<!--- KNIT example-static-analysis-03.kt -->
+
+</td>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.modifier.SwingModifier
+-->
+
+```kotlin
+@Composable
+fun StatusBanner(
+    title: String,
+    modifier: SwingModifier = SwingModifier,
+    withPrefix: Boolean = false,
+) {
+    Label(text = if (withPrefix) "Status: $title" else title, modifier = modifier)
+}
+```
+
+<!--- KNIT example-static-analysis-04.kt -->
+
+</td>
+</tr>
+</tbody>
+</table>
+
 ### ComposableSwingModifierFactory
 
 This rule reports `@Composable` factories with an explicit `SwingModifier` return type. Values the factory remembers follow the call site and are shared if the chain reaches several components. A context menu and its component need the same anchor. Remember it in their caller and pass it to a regular modifier builder and the menu. Use a `SwingModifier.ComponentNode` for state private to the attached component. See [Writing a builder](MODIFIERS.md#writing-a-builder).
@@ -45,7 +180,7 @@ private fun StatusBanner(onCopyStatus: () -> Unit) {
 }
 ```
 
-<!--- KNIT example-static-analysis-01.kt -->
+<!--- KNIT example-static-analysis-05.kt -->
 
 </td>
 <td markdown="block">
@@ -74,7 +209,178 @@ private fun StatusBanner(onCopyStatus: () -> Unit) {
 }
 ```
 
-<!--- KNIT example-static-analysis-02.kt -->
+<!--- KNIT example-static-analysis-06.kt -->
+
+</td>
+</tr>
+</tbody>
+</table>
+
+### ConditionHoist
+
+A layout with a single conditional child can stay in its parent when the child is absent. Put the condition around the layout if both should appear and disappear together. The rule reports this pattern on plain layouts such as `Column` and `Row` with no other content or layout arguments.
+
+<table>
+<thead>
+<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
+</thead>
+<tbody>
+<tr>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.foundation.layout.Column
+-->
+
+```kotlin
+@Composable fun Greeting(showGreeting: Boolean) {
+    // The parent still sees an empty column when the greeting is hidden.
+    Column {
+        if (showGreeting) {
+            Label("Hello")
+        }
+    }
+}
+```
+
+<!--- KNIT example-static-analysis-07.kt -->
+
+</td>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.foundation.layout.Column
+-->
+
+```kotlin
+@Composable fun Greeting(showGreeting: Boolean) {
+    if (showGreeting) {
+        Column {
+            Label("Hello")
+        }
+    }
+}
+```
+
+<!--- KNIT example-static-analysis-08.kt -->
+
+</td>
+</tr>
+</tbody>
+</table>
+
+### ContentEmitterReturningValues
+
+A function that emits Swing content and returns a result forces callers to add a component just to get the result. The rule reports that mixed contract. Return `Unit` from the component and expose the value independently, so callers can place the content and use the result where each is needed.
+
+<table>
+<thead>
+<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
+</thead>
+<tbody>
+<tr>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+-->
+
+```kotlin
+@Composable
+fun SearchHint(query: String): Boolean {
+    val canSearch = query.length >= 3
+    Label(if (canSearch) "Ready to search" else "Enter at least 3 characters")
+    // Getting this result also adds a label to the parent.
+    return canSearch
+}
+```
+
+<!--- KNIT example-static-analysis-09.kt -->
+
+</td>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+-->
+
+```kotlin
+fun canSearch(query: String): Boolean = query.length >= 3
+
+@Composable
+fun SearchHint(query: String) {
+    Label(if (canSearch(query)) "Ready to search" else "Enter at least 3 characters")
+}
+```
+
+<!--- KNIT example-static-analysis-10.kt -->
+
+</td>
+</tr>
+</tbody>
+</table>
+
+### LambdaParameterEventTrailing
+
+Call syntax such as `DismissibleNotice("Sync failed") { ... }` makes a click handler look like child content. The rule reports a required trailing event lambda named `on...` when the composable emits Swing content and accepts a modifier. Move a required event callback before the modifier. Give an optional callback a default when the component can work without it.
+
+<table>
+<thead>
+<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
+</thead>
+<tbody>
+<tr>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.components.button.Button
+import org.jetbrains.compose.swing.foundation.layout.Row
+import org.jetbrains.compose.swing.modifier.SwingModifier
+-->
+
+```kotlin
+// DismissibleNotice("Sync failed") { ... } supplies a click handler.
+@Composable
+fun DismissibleNotice(message: String, modifier: SwingModifier = SwingModifier, onDismiss: () -> Unit) {
+    Row(modifier) {
+        Label(message)
+        Button("Dismiss", onClick = onDismiss)
+    }
+}
+```
+
+<!--- KNIT example-static-analysis-11.kt -->
+
+</td>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.components.button.Button
+import org.jetbrains.compose.swing.foundation.layout.Row
+import org.jetbrains.compose.swing.modifier.SwingModifier
+-->
+
+```kotlin
+@Composable
+fun DismissibleNotice(message: String, onDismiss: () -> Unit, modifier: SwingModifier = SwingModifier) {
+    Row(modifier) {
+        Label(message)
+        Button("Dismiss", onClick = onDismiss)
+    }
+}
+```
+
+<!--- KNIT example-static-analysis-12.kt -->
 
 </td>
 </tr>
@@ -109,7 +415,7 @@ fun SwingModifier.statusBadge(): SwingModifier = composed {
 }
 ```
 
-<!--- KNIT example-static-analysis-03.kt -->
+<!--- KNIT example-static-analysis-13.kt -->
 
 </td>
 <td markdown="block">
@@ -127,7 +433,7 @@ fun SwingModifier.statusBadge(): SwingModifier =
     background(Color(0xC4E5FF), RoundedCornerShape(6f)).testTag("status-badge")
 ```
 
-<!--- KNIT example-static-analysis-04.kt -->
+<!--- KNIT example-static-analysis-14.kt -->
 
 </td>
 </tr>
@@ -162,7 +468,7 @@ fun SyncStatus(message: String) {
 }
 ```
 
-<!--- KNIT example-static-analysis-05.kt -->
+<!--- KNIT example-static-analysis-15.kt -->
 
 </td>
 <td markdown="block">
@@ -185,7 +491,7 @@ fun SyncStatus(message: String, modifier: SwingModifier = SwingModifier) {
 }
 ```
 
-<!--- KNIT example-static-analysis-06.kt -->
+<!--- KNIT example-static-analysis-16.kt -->
 
 </td>
 </tr>
@@ -221,7 +527,7 @@ fun SyncStatus(message: String, statusModifier: SwingModifier = SwingModifier) {
 }
 ```
 
-<!--- KNIT example-static-analysis-07.kt -->
+<!--- KNIT example-static-analysis-17.kt -->
 
 </td>
 <td markdown="block">
@@ -244,7 +550,7 @@ fun SyncStatus(message: String, modifier: SwingModifier = SwingModifier) {
 }
 ```
 
-<!--- KNIT example-static-analysis-08.kt -->
+<!--- KNIT example-static-analysis-18.kt -->
 
 </td>
 </tr>
@@ -253,7 +559,7 @@ fun SyncStatus(message: String, modifier: SwingModifier = SwingModifier) {
 
 ### ModifierNodeInspectableProperties
 
-A concrete `SwingModifier.InspectableElement` carrying non-callback constructor values must describe itself. By default the inspector shows only the class name, so values such as the message the caller supplied are hidden. Override `declaredValues` with the values a reader can use to diagnose the component. Override `name` if the class name is unclear. Either override satisfies the rule, including an inherited override. The bundled configuration excludes test sources. See [Reading the chain a component carries](INSPECTING-COMPOSITIONS.md#reading-the-chain-a-component-carries).
+A concrete `SwingModifier.InspectableElement` carrying non-callback constructor values must describe itself. By default the inspector shows only the class name, so values such as the message the caller supplied are hidden. Override `declaredValues` with the values a reader can use to diagnose the component. Override `name` if the class name is unclear. Either override satisfies the rule, including an inherited override. See [Reading the chain a component carries](INSPECTING-COMPOSITIONS.md#reading-the-chain-a-component-carries).
 
 <table>
 <thead>
@@ -274,7 +580,7 @@ internal data class StatusBadge(
     SwingModifier.InspectableElement
 ```
 
-<!--- KNIT example-static-analysis-09.kt -->
+<!--- KNIT example-static-analysis-19.kt -->
 
 </td>
 <td markdown="block">
@@ -293,7 +599,7 @@ internal data class StatusBadge(
 }
 ```
 
-<!--- KNIT example-static-analysis-10.kt -->
+<!--- KNIT example-static-analysis-20.kt -->
 
 </td>
 </tr>
@@ -330,7 +636,7 @@ fun SyncStatus(message: String, modifier: SwingModifier = SwingModifier) {
 }
 ```
 
-<!--- KNIT example-static-analysis-11.kt -->
+<!--- KNIT example-static-analysis-21.kt -->
 
 </td>
 <td markdown="block">
@@ -352,7 +658,7 @@ fun SyncStatus(message: String, modifier: SwingModifier = SwingModifier) {
 }
 ```
 
-<!--- KNIT example-static-analysis-12.kt -->
+<!--- KNIT example-static-analysis-22.kt -->
 
 </td>
 </tr>
@@ -391,7 +697,7 @@ fun StatusBanner(text: String, onDismiss: () -> Unit, modifier: SwingModifier = 
 }
 ```
 
-<!--- KNIT example-static-analysis-13.kt -->
+<!--- KNIT example-static-analysis-23.kt -->
 
 </td>
 <td markdown="block">
@@ -415,7 +721,7 @@ fun StatusBanner(text: String, onDismiss: () -> Unit, modifier: SwingModifier = 
 }
 ```
 
-<!--- KNIT example-static-analysis-14.kt -->
+<!--- KNIT example-static-analysis-24.kt -->
 
 </td>
 </tr>
@@ -453,7 +759,7 @@ fun SaveStatus(failed: Boolean, onRetry: () -> Unit, modifier: SwingModifier = S
 }
 ```
 
-<!--- KNIT example-static-analysis-15.kt -->
+<!--- KNIT example-static-analysis-25.kt -->
 
 </td>
 <td markdown="block">
@@ -476,7 +782,63 @@ fun SaveStatus(failed: Boolean, onRetry: () -> Unit, modifier: SwingModifier = S
 }
 ```
 
-<!--- KNIT example-static-analysis-16.kt -->
+<!--- KNIT example-static-analysis-26.kt -->
+
+</td>
+</tr>
+</tbody>
+</table>
+
+### MultipleEmitters
+
+A Swing layout receives each top-level component as a separate child. If a banner emits two labels, the caller cannot place or decorate the banner as a single child. The rule reports multiple top-level emitters on the same path. Put the labels in one root container and let the caller customize that root, or expose the pieces separately for callers to arrange.
+
+<table>
+<thead>
+<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
+</thead>
+<tbody>
+<tr>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+-->
+
+```kotlin
+@Composable
+fun StatusBanner() {
+    // The parent has to place each label separately.
+    Label("Saved")
+    Label("Autosave on")
+}
+```
+
+<!--- KNIT example-static-analysis-27.kt -->
+
+</td>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.foundation.layout.Column
+import org.jetbrains.compose.swing.modifier.SwingModifier
+-->
+
+```kotlin
+@Composable
+fun StatusBanner(modifier: SwingModifier = SwingModifier) {
+    // The caller can place the whole banner with one modifier.
+    Column(modifier) {
+        Label("Saved")
+        Label("Autosave on")
+    }
+}
+```
+
+<!--- KNIT example-static-analysis-28.kt -->
 
 </td>
 </tr>
@@ -530,7 +892,7 @@ fun SyncStatus(message: String, onRetry: () -> Unit) {
 }
 ```
 
-<!--- KNIT example-static-analysis-17.kt -->
+<!--- KNIT example-static-analysis-29.kt -->
 
 </td>
 <td markdown="block">
@@ -570,7 +932,7 @@ fun SyncStatus(message: String, onRetry: () -> Unit) {
 }
 ```
 
-<!--- KNIT example-static-analysis-18.kt -->
+<!--- KNIT example-static-analysis-30.kt -->
 
 </td>
 </tr>
@@ -608,7 +970,7 @@ fun StatusBanner() {
 }
 ```
 
-<!--- KNIT example-static-analysis-19.kt -->
+<!--- KNIT example-static-analysis-31.kt -->
 
 </td>
 <td markdown="block">
@@ -630,7 +992,7 @@ fun StatusBanner() {
 }
 ```
 
-<!--- KNIT example-static-analysis-20.kt -->
+<!--- KNIT example-static-analysis-32.kt -->
 
 </td>
 </tr>
@@ -658,7 +1020,7 @@ import org.jetbrains.compose.swing.tooling.Preview
 annotation class CompactStatus
 ```
 
-<!--- KNIT example-static-analysis-21.kt -->
+<!--- KNIT example-static-analysis-33.kt -->
 
 </td>
 <td markdown="block">
@@ -673,7 +1035,7 @@ import org.jetbrains.compose.swing.tooling.Preview
 annotation class PreviewCompactStatus
 ```
 
-<!--- KNIT example-static-analysis-22.kt -->
+<!--- KNIT example-static-analysis-34.kt -->
 
 </td>
 </tr>
@@ -706,7 +1068,7 @@ private fun StatusBanner() {
 }
 ```
 
-<!--- KNIT example-static-analysis-23.kt -->
+<!--- KNIT example-static-analysis-35.kt -->
 
 </td>
 <td markdown="block">
@@ -726,7 +1088,7 @@ private fun StatusBannerPreview() {
 }
 ```
 
-<!--- KNIT example-static-analysis-24.kt -->
+<!--- KNIT example-static-analysis-36.kt -->
 
 </td>
 </tr>
@@ -758,7 +1120,7 @@ private fun ConnectionStatusPreview() {
 }
 ```
 
-<!--- KNIT example-static-analysis-25.kt -->
+<!--- KNIT example-static-analysis-37.kt -->
 
 </td>
 <td markdown="block">
@@ -777,7 +1139,7 @@ private fun ConnectionStatusPreview() {
 }
 ```
 
-<!--- KNIT example-static-analysis-26.kt -->
+<!--- KNIT example-static-analysis-38.kt -->
 
 </td>
 </tr>
@@ -810,7 +1172,7 @@ fun StatusBannerPreview() {
 }
 ```
 
-<!--- KNIT example-static-analysis-27.kt -->
+<!--- KNIT example-static-analysis-39.kt -->
 
 </td>
 <td markdown="block">
@@ -830,7 +1192,7 @@ private fun StatusBannerPreview() {
 }
 ```
 
-<!--- KNIT example-static-analysis-28.kt -->
+<!--- KNIT example-static-analysis-40.kt -->
 
 </td>
 </tr>
@@ -863,7 +1225,7 @@ private fun ConnectionStatusPreview(status: String = "Connected") {
 }
 ```
 
-<!--- KNIT example-static-analysis-29.kt -->
+<!--- KNIT example-static-analysis-41.kt -->
 
 </td>
 <td markdown="block">
@@ -883,7 +1245,7 @@ private fun ConnectionStatusPreview() {
 }
 ```
 
-<!--- KNIT example-static-analysis-30.kt -->
+<!--- KNIT example-static-analysis-42.kt -->
 
 </td>
 </tr>
@@ -922,7 +1284,7 @@ fun SyncStatus(source: JLabel) {
 }
 ```
 
-<!--- KNIT example-static-analysis-31.kt -->
+<!--- KNIT example-static-analysis-43.kt -->
 
 </td>
 <td markdown="block">
@@ -943,7 +1305,7 @@ fun SyncStatus(message: String) {
 }
 ```
 
-<!--- KNIT example-static-analysis-32.kt -->
+<!--- KNIT example-static-analysis-44.kt -->
 
 </td>
 </tr>
@@ -974,7 +1336,7 @@ fun syncStatusBadge(onEnter: () -> Unit): SwingModifier =
     SwingModifier.onHover(onEnter = onEnter).testTag("sync-status")
 ```
 
-<!--- KNIT example-static-analysis-33.kt -->
+<!--- KNIT example-static-analysis-45.kt -->
 
 </td>
 <td markdown="block">
@@ -990,7 +1352,7 @@ fun SwingModifier.syncStatusBadge(onEnter: () -> Unit): SwingModifier =
     onHover(onEnter = onEnter).testTag("sync-status")
 ```
 
-<!--- KNIT example-static-analysis-34.kt -->
+<!--- KNIT example-static-analysis-46.kt -->
 
 </td>
 </tr>
@@ -1023,7 +1385,7 @@ class StatusBadgeModifier(base: SwingModifier, onEnter: () -> Unit) :
 fun SwingModifier.statusBadge(onEnter: () -> Unit): StatusBadgeModifier = StatusBadgeModifier(this, onEnter)
 ```
 
-<!--- KNIT example-static-analysis-35.kt -->
+<!--- KNIT example-static-analysis-47.kt -->
 
 </td>
 <td markdown="block">
@@ -1039,7 +1401,7 @@ fun SwingModifier.statusBadge(onEnter: () -> Unit): SwingModifier =
     onHover(onEnter = onEnter).testTag("sync-status")
 ```
 
-<!--- KNIT example-static-analysis-36.kt -->
+<!--- KNIT example-static-analysis-48.kt -->
 
 </td>
 </tr>
@@ -1074,7 +1436,7 @@ private fun SwingModifier.badgeBackground(): SwingModifier =
 fun SwingModifier.statusBadge(): SwingModifier = this.then(badgeBackground()).testTag("status-badge")
 ```
 
-<!--- KNIT example-static-analysis-37.kt -->
+<!--- KNIT example-static-analysis-49.kt -->
 
 </td>
 <td markdown="block">
@@ -1094,7 +1456,7 @@ private fun SwingModifier.badgeBackground(): SwingModifier =
 fun SwingModifier.statusBadge(): SwingModifier = badgeBackground().testTag("status-badge")
 ```
 
-<!--- KNIT example-static-analysis-38.kt -->
+<!--- KNIT example-static-analysis-50.kt -->
 
 </td>
 </tr>
@@ -1125,7 +1487,7 @@ fun SwingModifier.statusBadge(onEnter: () -> Unit): SwingModifier =
     SwingModifier.onHover(onEnter = onEnter).testTag("status-badge")
 ```
 
-<!--- KNIT example-static-analysis-39.kt -->
+<!--- KNIT example-static-analysis-51.kt -->
 
 </td>
 <td markdown="block">
@@ -1141,7 +1503,7 @@ fun SwingModifier.statusBadge(onEnter: () -> Unit): SwingModifier =
     this.onHover(onEnter = onEnter).testTag("status-badge")
 ```
 
-<!--- KNIT example-static-analysis-40.kt -->
+<!--- KNIT example-static-analysis-52.kt -->
 
 </td>
 </tr>
@@ -1178,7 +1540,7 @@ fun StatusBanner(
 }
 ```
 
-<!--- KNIT example-static-analysis-41.kt -->
+<!--- KNIT example-static-analysis-53.kt -->
 
 </td>
 <td markdown="block">
@@ -1200,7 +1562,7 @@ fun StatusBanner(
 }
 ```
 
-<!--- KNIT example-static-analysis-42.kt -->
+<!--- KNIT example-static-analysis-54.kt -->
 
 </td>
 </tr>
@@ -1235,7 +1597,7 @@ fun StatusBanner(text: String) {
 }
 ```
 
-<!--- KNIT example-static-analysis-43.kt -->
+<!--- KNIT example-static-analysis-55.kt -->
 
 </td>
 <td markdown="block">
@@ -1255,7 +1617,7 @@ fun StatusBanner(text: String) {
 }
 ```
 
-<!--- KNIT example-static-analysis-44.kt -->
+<!--- KNIT example-static-analysis-56.kt -->
 
 </td>
 </tr>
@@ -1292,7 +1654,7 @@ fun StatusBanner() {
 }
 ```
 
-<!--- KNIT example-static-analysis-45.kt -->
+<!--- KNIT example-static-analysis-57.kt -->
 
 </td>
 <td markdown="block">
@@ -1312,7 +1674,7 @@ fun StatusBanner() {
 }
 ```
 
-<!--- KNIT example-static-analysis-46.kt -->
+<!--- KNIT example-static-analysis-58.kt -->
 
 </td>
 </tr>
@@ -1353,7 +1715,7 @@ fun StatusBanner(message: String, details: String?) {
 }
 ```
 
-<!--- KNIT example-static-analysis-47.kt -->
+<!--- KNIT example-static-analysis-59.kt -->
 
 </td>
 <td markdown="block">
@@ -1378,7 +1740,7 @@ fun StatusBanner(message: String, details: String?) {
 }
 ```
 
-<!--- KNIT example-static-analysis-48.kt -->
+<!--- KNIT example-static-analysis-60.kt -->
 
 </td>
 </tr>
@@ -1417,7 +1779,7 @@ fun StatusBanner(textFont: Font) {
 }
 ```
 
-<!--- KNIT example-static-analysis-49.kt -->
+<!--- KNIT example-static-analysis-61.kt -->
 
 </td>
 <td markdown="block">
@@ -1436,7 +1798,7 @@ fun StatusBanner(textFont: Font) {
 }
 ```
 
-<!--- KNIT example-static-analysis-50.kt -->
+<!--- KNIT example-static-analysis-62.kt -->
 
 </td>
 </tr>
@@ -1475,7 +1837,7 @@ fun ReconnectButton(onReconnect: () -> Unit) {
 }
 ```
 
-<!--- KNIT example-static-analysis-51.kt -->
+<!--- KNIT example-static-analysis-63.kt -->
 
 </td>
 <td markdown="block">
@@ -1495,7 +1857,7 @@ fun ReconnectButton(onReconnect: () -> Unit) {
 }
 ```
 
-<!--- KNIT example-static-analysis-52.kt -->
+<!--- KNIT example-static-analysis-64.kt -->
 
 </td>
 </tr>
@@ -1543,7 +1905,7 @@ private class StatusPanel : JPanel() {
 }
 ```
 
-<!--- KNIT example-static-analysis-53.kt -->
+<!--- KNIT example-static-analysis-65.kt -->
 
 </td>
 <td markdown="block">
@@ -1564,7 +1926,7 @@ fun StatusBanner(text: String) {
 }
 ```
 
-<!--- KNIT example-static-analysis-54.kt -->
+<!--- KNIT example-static-analysis-66.kt -->
 
 </td>
 </tr>
@@ -1602,7 +1964,7 @@ fun StatusBanner(
 }
 ```
 
-<!--- KNIT example-static-analysis-55.kt -->
+<!--- KNIT example-static-analysis-67.kt -->
 
 </td>
 <td markdown="block">
@@ -1626,16 +1988,252 @@ fun StatusBanner(style: SwingStyle<LabelStyleScope> = SwingStyle) {
 private val connectionStyle = SwingStyle<LabelStyleScope> { foreground(Color.BLUE) }
 ```
 
-<!--- KNIT example-static-analysis-56.kt -->
+<!--- KNIT example-static-analysis-68.kt -->
 
 </td>
 </tr>
 </tbody>
 </table>
 
-## Compose Swing UI content rules
+## Compose Swing UI component rules
 
-Rule-set ID `compose-swing-content`.
+Rule-set ID `compose-swing-components`.
+
+### UnheldColumnComparator
+
+The table treats a different comparator instance as a change to the sort order. Each time the column declaration runs again, a comparator built there is a new instance. A new comparator on a column the table sorts by makes the table sort its rows again. The rule reports a fresh comparator in a column declaration. Hold one instance in a top-level or member value. If the ordering depends on a changing option, use `remember` keyed on that option so the table sorts again when the order changes.
+
+<table>
+<thead>
+<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
+</thead>
+<tbody>
+<tr>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.selection.Table
+import org.jetbrains.compose.swing.components.selection.column
+-->
+
+```kotlin
+@Composable
+fun StatusBanner(rows: List<String>) {
+    Table(rows = rows, columns = {
+        // A fresh comparator can sort the rows again.
+        column("Status", comparator = compareBy<Any?> { it.toString() }) { it }
+    }, sortable = true)
+}
+```
+
+<!--- KNIT example-static-analysis-69.kt -->
+
+</td>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.selection.Table
+import org.jetbrains.compose.swing.components.selection.column
+-->
+
+```kotlin
+private val statusOrder: Comparator<Any?> = compareBy<Any?> { it.toString() }
+
+@Composable
+fun StatusBanner(rows: List<String>) {
+    Table(rows = rows, columns = {
+        column("Status", comparator = statusOrder) { it }
+    }, sortable = true)
+}
+```
+
+<!--- KNIT example-static-analysis-70.kt -->
+
+</td>
+</tr>
+</tbody>
+</table>
+
+## Compose Swing UI animation rules
+
+Rule-set ID `compose-swing-animation`.
+
+### UnusedAnimatedContentTargetState
+
+During an `AnimatedContent` or `Crossfade` transition, the outgoing and incoming content both need their own state. Reading the outer target can show the new label in the outgoing component as it leaves. An `AnimatedContent` key that ignores the state can also treat distinct states as the same content and skip the transition. The rule reports a content or content key lambda that ignores its state parameter. Use the parameter to render the content and compute its key.
+
+<table>
+<thead>
+<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
+</thead>
+<tbody>
+<tr>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.animation.AnimatedContent
+import org.jetbrains.compose.swing.components.Label
+-->
+
+```kotlin
+enum class SyncState(val text: String) {
+    Idle("Up to date"),
+    Syncing("Syncing..."),
+}
+
+@Composable
+fun StatusBanner(state: SyncState) {
+    // The outgoing label also reads the new state.
+    AnimatedContent(state) { Label(state.text) }
+}
+```
+
+<!--- KNIT example-static-analysis-71.kt -->
+
+</td>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.animation.AnimatedContent
+import org.jetbrains.compose.swing.components.Label
+-->
+
+```kotlin
+enum class SyncState(val text: String) {
+    Idle("Up to date"),
+    Syncing("Syncing..."),
+}
+
+@Composable
+fun StatusBanner(state: SyncState) {
+    AnimatedContent(state) { Label(it.text) }
+}
+```
+
+<!--- KNIT example-static-analysis-72.kt -->
+
+</td>
+</tr>
+</tbody>
+</table>
+
+### UnusedTransitionTargetState
+
+A transition asks its value lambda what value belongs to each state. Capturing the outer target can give both states the same value, such as returning the visible opacity for both the hidden and visible state. The rule reports a transition value lambda that ignores its state parameter. Map that parameter to the value. Keep constant values outside the transition.
+
+<table>
+<thead>
+<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
+</thead>
+<tbody>
+<tr>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import org.jetbrains.compose.swing.animation.core.animateFloat
+import org.jetbrains.compose.swing.animation.core.updateTransition
+-->
+
+```kotlin
+@Composable
+fun statusOpacity(visible: Boolean): State<Float> {
+    val transition = updateTransition(visible)
+    // Both ends of the transition read the same visibility.
+    return transition.animateFloat { if (visible) 1f else 0f }
+}
+```
+
+<!--- KNIT example-static-analysis-73.kt -->
+
+</td>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import org.jetbrains.compose.swing.animation.core.animateFloat
+import org.jetbrains.compose.swing.animation.core.updateTransition
+-->
+
+```kotlin
+@Composable
+fun statusOpacity(visible: Boolean): State<Float> {
+    val transition = updateTransition(visible)
+    return transition.animateFloat { if (it) 1f else 0f }
+}
+```
+
+<!--- KNIT example-static-analysis-74.kt -->
+
+</td>
+</tr>
+</tbody>
+</table>
+
+## Compose runtime rules
+
+Rule-set ID `compose-runtime`.
+
+### AutoboxingStateValueProperty
+
+Reports access through the generic `value` property on specialized state such as `IntState`. On the JVM, that access boxes the primitive even though the state stores it unboxed. Keep the specialized type at the call site and read or write its primitive property, such as `intValue`. Property delegation with `by` also uses the specialized accessor when the delegate has that type.
+
+<table>
+<thead>
+<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
+</thead>
+<tbody>
+<tr>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.mutableIntStateOf
+-->
+
+```kotlin
+class StatusBanner {
+    private val unreadCount = mutableIntStateOf(0)
+
+    fun hasUnread(): Boolean {
+        // The read boxes the count before the comparison unboxes it.
+        val count = unreadCount.value
+        return count > 0
+    }
+}
+```
+
+<!--- KNIT example-static-analysis-75.kt -->
+
+</td>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.mutableIntStateOf
+-->
+
+```kotlin
+class StatusBanner {
+    private val unreadCount = mutableIntStateOf(0)
+
+    fun hasUnread(): Boolean {
+        val count = unreadCount.intValue
+        return count > 0
+    }
+}
+```
+
+<!--- KNIT example-static-analysis-76.kt -->
+
+</td>
+</tr>
+</tbody>
+</table>
 
 ### ComposableAnnotationNaming
 
@@ -1659,7 +2257,7 @@ import androidx.compose.runtime.ComposableTargetMarker
 annotation class StatusBanner
 ```
 
-<!--- KNIT example-static-analysis-57.kt -->
+<!--- KNIT example-static-analysis-77.kt -->
 
 </td>
 <td markdown="block">
@@ -1673,151 +2271,16 @@ import androidx.compose.runtime.ComposableTargetMarker
 annotation class StatusBannerComposable
 ```
 
-<!--- KNIT example-static-analysis-58.kt -->
+<!--- KNIT example-static-analysis-78.kt -->
 
 </td>
 </tr>
 </tbody>
 </table>
 
-### ComposableNestingDepth
+### ComposableLambdaParameterNaming
 
-Layout code gets harder to scan when several levels of containers hide the parts a caller cares about. Extract a nested region into a composable named for what it displays. This rule is off by default. It reports nested Swing content emitters when their depth exceeds `composableNestingDepthThreshold`.
-
-<table>
-<thead>
-<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
-</thead>
-<tbody>
-<tr>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.foundation.layout.Column
-import org.jetbrains.compose.swing.foundation.layout.Row
--->
-
-```kotlin
-@Composable
-fun SettingsSummary(message: String) {
-    Column {
-        Label("Settings")
-        Row {
-            Label("Sync")
-            Column {
-                Label("Current status")
-                Row { Label(message) }
-            }
-        }
-    }
-}
-```
-
-<!--- KNIT example-static-analysis-59.kt -->
-
-</td>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.foundation.layout.Column
-import org.jetbrains.compose.swing.foundation.layout.Row
--->
-
-```kotlin
-@Composable
-fun SettingsSummary(message: String) {
-    Column {
-        Label("Settings")
-        Row {
-            Label("Sync")
-            // The sync region keeps its own layout when extracted.
-            SyncDetails(message)
-        }
-    }
-}
-
-@Composable
-private fun SyncDetails(message: String) {
-    Column {
-        Label("Current status")
-        Row { Label(message) }
-    }
-}
-```
-
-<!--- KNIT example-static-analysis-60.kt -->
-
-</td>
-</tr>
-</tbody>
-</table>
-
-### ComposableParamOrder
-
-Callers should be able to pass the required arguments and then a `SwingModifier` in the same position across components. Put required parameters first, then the defaulted modifier, then the other defaulted parameters. The check keeps any existing trailing lambda last. It allows an optional event callback to stay earlier in the parameter list when reordering would make it trailing.
-
-<table>
-<thead>
-<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
-</thead>
-<tbody>
-<tr>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.modifier.SwingModifier
--->
-
-```kotlin
-@Composable
-fun StatusBanner(
-    title: String,
-    // This option pushes the modifier out of its usual argument position.
-    withPrefix: Boolean = false,
-    modifier: SwingModifier = SwingModifier,
-) {
-    Label(text = if (withPrefix) "Status: $title" else title, modifier = modifier)
-}
-```
-
-<!--- KNIT example-static-analysis-61.kt -->
-
-</td>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.modifier.SwingModifier
--->
-
-```kotlin
-@Composable
-fun StatusBanner(
-    title: String,
-    modifier: SwingModifier = SwingModifier,
-    withPrefix: Boolean = false,
-) {
-    Label(text = if (withPrefix) "Status: $title" else title, modifier = modifier)
-}
-```
-
-<!--- KNIT example-static-analysis-62.kt -->
-
-</td>
-</tr>
-</tbody>
-</table>
-
-### ConditionHoist
-
-A layout with a single conditional child can stay in its parent when the child is absent. Put the condition around the layout if both should appear and disappear together. The rule reports this pattern on plain layouts such as `Column` and `Row` with no other content or layout arguments.
+Name a sole composable slot with no value parameters `content` in a `Unit` composable. The shared name makes the main slot recognizable at a named call site. This check is off by default.
 
 <table>
 <thead>
@@ -1834,17 +2297,16 @@ import org.jetbrains.compose.swing.foundation.layout.Column
 -->
 
 ```kotlin
-@Composable fun Greeting(showGreeting: Boolean) {
-    // The parent still sees an empty column when the greeting is hidden.
+@Composable
+fun StatusBanner(details: @Composable () -> Unit) {
     Column {
-        if (showGreeting) {
-            Label("Hello")
-        }
+        Label("Sync status")
+        details()
     }
 }
 ```
 
-<!--- KNIT example-static-analysis-63.kt -->
+<!--- KNIT example-static-analysis-79.kt -->
 
 </td>
 <td markdown="block">
@@ -1856,25 +2318,83 @@ import org.jetbrains.compose.swing.foundation.layout.Column
 -->
 
 ```kotlin
-@Composable fun Greeting(showGreeting: Boolean) {
-    if (showGreeting) {
-        Column {
-            Label("Hello")
-        }
+// A named call reads as StatusBanner(content = { ... }).
+@Composable
+fun StatusBanner(content: @Composable () -> Unit) {
+    Column {
+        Label("Sync status")
+        content()
     }
 }
 ```
 
-<!--- KNIT example-static-analysis-64.kt -->
+<!--- KNIT example-static-analysis-80.kt -->
 
 </td>
 </tr>
 </tbody>
 </table>
 
-### ContentEmitterReturningValues
+### ComposableLambdaParameterPosition
 
-A function that emits Swing content and returns a result forces callers to add a component just to get the result. The rule reports that mixed contract. Return `Unit` from the component and expose the value independently, so callers can place the content and use the result where each is needed.
+Put the sole composable slot last in a `Unit` composable. That lets callers write the child declarations in a trailing lambda so they can read the layout in the order it appears. This check is off by default.
+
+<table>
+<thead>
+<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
+</thead>
+<tbody>
+<tr>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.components.layout.Panel
+-->
+
+```kotlin
+@Composable
+fun StatusBanner(content: @Composable () -> Unit, message: String) {
+    Panel {
+        Label(message)
+        content()
+    }
+}
+```
+
+<!--- KNIT example-static-analysis-81.kt -->
+
+</td>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.components.layout.Panel
+-->
+
+```kotlin
+// Callers can write StatusBanner("Ready") { ... }.
+@Composable
+fun StatusBanner(message: String, content: @Composable () -> Unit) {
+    Panel {
+        Label(message)
+        content()
+    }
+}
+```
+
+<!--- KNIT example-static-analysis-82.kt -->
+
+</td>
+</tr>
+</tbody>
+</table>
+
+### ComposableNaming
+
+Start names of `Unit` composables with an uppercase letter. At a call site, the name describes content or an effect that can enter and leave the composition. Start names of value-returning composables with a lowercase letter so the call reads as a computation.
 
 <table>
 <thead>
@@ -1891,15 +2411,12 @@ import org.jetbrains.compose.swing.components.Label
 
 ```kotlin
 @Composable
-fun SearchHint(query: String): Boolean {
-    val canSearch = query.length >= 3
-    Label(if (canSearch) "Ready to search" else "Enter at least 3 characters")
-    // Getting this result also adds a label to the parent.
-    return canSearch
+fun statusBanner(message: String) {
+    Label(message)
 }
 ```
 
-<!--- KNIT example-static-analysis-65.kt -->
+<!--- KNIT example-static-analysis-83.kt -->
 
 </td>
 <td markdown="block">
@@ -1910,15 +2427,107 @@ import org.jetbrains.compose.swing.components.Label
 -->
 
 ```kotlin
-fun canSearch(query: String): Boolean = query.length >= 3
-
+// The call declares UI that can enter and leave the composition.
 @Composable
-fun SearchHint(query: String) {
-    Label(if (canSearch(query)) "Ready to search" else "Enter at least 3 characters")
+fun StatusBanner(message: String) {
+    Label(message)
 }
 ```
 
-<!--- KNIT example-static-analysis-66.kt -->
+<!--- KNIT example-static-analysis-84.kt -->
+
+</td>
+</tr>
+</tbody>
+</table>
+
+### CompositionLocalAllowlist
+
+Reports composition local declarations outside `allowedCompositionLocals`. A caller reading the signature cannot tell which ancestor needs to provide a local. Pass component inputs such as a banner's text as parameters so a caller can supply them directly. For values shared across a subtree, such as a theme, define a default or require a provider and add the local to the allowlist.
+
+<table>
+<thead>
+<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
+</thead>
+<tbody>
+<tr>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import org.jetbrains.compose.swing.components.Label
+-->
+
+```kotlin
+private val LocalStatusText = compositionLocalOf { "" }
+
+@Composable
+fun StatusBanner() {
+    // Without a provider, the banner displays empty text.
+    Label(LocalStatusText.current)
+}
+```
+
+<!--- KNIT example-static-analysis-85.kt -->
+
+</td>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+-->
+
+```kotlin
+@Composable
+fun StatusBanner(text: String) {
+    Label(text)
+}
+```
+
+<!--- KNIT example-static-analysis-86.kt -->
+
+</td>
+</tr>
+</tbody>
+</table>
+
+### CompositionLocalNaming
+
+Start a composition local's name with `Local` and name the value it provides. A read such as `LocalStatusTone.current` then tells a caller to look for a provider in the enclosing composition.
+
+<table>
+<thead>
+<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
+</thead>
+<tbody>
+<tr>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.compositionLocalOf
+-->
+
+```kotlin
+val StatusTone = compositionLocalOf { "info" }
+```
+
+<!--- KNIT example-static-analysis-87.kt -->
+
+</td>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.compositionLocalOf
+-->
+
+```kotlin
+// The name signals that the active tone comes from the composition.
+val LocalStatusTone = compositionLocalOf { "info" }
+```
+
+<!--- KNIT example-static-analysis-88.kt -->
 
 </td>
 </tr>
@@ -1961,7 +2570,7 @@ fun SearchPanel(compact: Boolean, content: @Composable () -> Unit) {
 }
 ```
 
-<!--- KNIT example-static-analysis-67.kt -->
+<!--- KNIT example-static-analysis-89.kt -->
 
 </td>
 <td markdown="block">
@@ -1994,7 +2603,7 @@ fun SearchPanel(compact: Boolean, content: @Composable () -> Unit) {
 }
 ```
 
-<!--- KNIT example-static-analysis-68.kt -->
+<!--- KNIT example-static-analysis-90.kt -->
 
 </td>
 </tr>
@@ -2029,7 +2638,7 @@ fun StatusBanner(content: @Composable () -> Unit, message: String) {
 }
 ```
 
-<!--- KNIT example-static-analysis-69.kt -->
+<!--- KNIT example-static-analysis-91.kt -->
 
 </td>
 <td markdown="block">
@@ -2051,845 +2660,7 @@ fun StatusBanner(message: String, content: @Composable () -> Unit) {
 }
 ```
 
-<!--- KNIT example-static-analysis-70.kt -->
-
-</td>
-</tr>
-</tbody>
-</table>
-
-### DefaultsVisibility
-
-Callers who want to reuse a component's default, such as its text, need access to the declaration that supplies it. The rule reports an `XDefaults` class or object that is less visible than a corresponding composable `X` that references it. Match the visibility of the most visible overload that uses those defaults.
-
-<table>
-<thead>
-<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
-</thead>
-<tbody>
-<tr>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.modifier.SwingModifier
--->
-
-```kotlin
-// Callers can use the banner but cannot reuse its default text.
-private object StatusBannerDefaults {
-    val text = "Saved"
-}
-
-@Composable
-fun StatusBanner(text: String = StatusBannerDefaults.text, modifier: SwingModifier = SwingModifier) {
-    Label(text, modifier)
-}
-```
-
-<!--- KNIT example-static-analysis-71.kt -->
-
-</td>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.modifier.SwingModifier
--->
-
-```kotlin
-object StatusBannerDefaults {
-    val text = "Saved"
-}
-
-@Composable
-fun StatusBanner(text: String = StatusBannerDefaults.text, modifier: SwingModifier = SwingModifier) {
-    Label(text, modifier)
-}
-```
-
-<!--- KNIT example-static-analysis-72.kt -->
-
-</td>
-</tr>
-</tbody>
-</table>
-
-### LambdaParameterEventTrailing
-
-Call syntax such as `DismissibleNotice("Sync failed") { ... }` makes a click handler look like child content. The rule reports a required trailing event lambda named `on...` when the composable emits Swing content and accepts a modifier. Move a required event callback before the modifier. Give an optional callback a default when the component can work without it.
-
-<table>
-<thead>
-<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
-</thead>
-<tbody>
-<tr>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.components.button.Button
-import org.jetbrains.compose.swing.foundation.layout.Row
-import org.jetbrains.compose.swing.modifier.SwingModifier
--->
-
-```kotlin
-// DismissibleNotice("Sync failed") { ... } supplies a click handler.
-@Composable
-fun DismissibleNotice(message: String, modifier: SwingModifier = SwingModifier, onDismiss: () -> Unit) {
-    Row(modifier) {
-        Label(message)
-        Button("Dismiss", onClick = onDismiss)
-    }
-}
-```
-
-<!--- KNIT example-static-analysis-73.kt -->
-
-</td>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.components.button.Button
-import org.jetbrains.compose.swing.foundation.layout.Row
-import org.jetbrains.compose.swing.modifier.SwingModifier
--->
-
-```kotlin
-@Composable
-fun DismissibleNotice(message: String, onDismiss: () -> Unit, modifier: SwingModifier = SwingModifier) {
-    Row(modifier) {
-        Label(message)
-        Button("Dismiss", onClick = onDismiss)
-    }
-}
-```
-
-<!--- KNIT example-static-analysis-74.kt -->
-
-</td>
-</tr>
-</tbody>
-</table>
-
-### MultipleEmitters
-
-A Swing layout receives each top-level component as a separate child. If a banner emits two labels, the caller cannot place or decorate the banner as a single child. The rule reports multiple top-level emitters on the same path. Put the labels in one root container and let the caller customize that root, or expose the pieces separately for callers to arrange.
-
-<table>
-<thead>
-<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
-</thead>
-<tbody>
-<tr>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
--->
-
-```kotlin
-@Composable
-fun StatusBanner() {
-    // The parent has to place each label separately.
-    Label("Saved")
-    Label("Autosave on")
-}
-```
-
-<!--- KNIT example-static-analysis-75.kt -->
-
-</td>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.foundation.layout.Column
-import org.jetbrains.compose.swing.modifier.SwingModifier
--->
-
-```kotlin
-@Composable
-fun StatusBanner(modifier: SwingModifier = SwingModifier) {
-    // The caller can place the whole banner with one modifier.
-    Column(modifier) {
-        Label("Saved")
-        Label("Autosave on")
-    }
-}
-```
-
-<!--- KNIT example-static-analysis-76.kt -->
-
-</td>
-</tr>
-</tbody>
-</table>
-
-### MutableParams
-
-A mutable collection can change in place while the caller keeps passing the same instance. Compose cannot observe those edits, so the list shown on screen can stay stale. The rule reports inherently mutable collection parameters such as `MutableList`. Pass a read-only snapshot and publish a new list when its contents change. Use observable state for edits the UI must track.
-
-<table>
-<thead>
-<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
-</thead>
-<tbody>
-<tr>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.modifier.SwingModifier
--->
-
-```kotlin
-@Composable
-fun StatusBanner(messages: MutableList<String>, modifier: SwingModifier = SwingModifier) {
-    // Edits to the list can leave the displayed text stale.
-    Label(messages.joinToString(), modifier)
-}
-```
-
-<!--- KNIT example-static-analysis-77.kt -->
-
-</td>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.modifier.SwingModifier
--->
-
-```kotlin
-@Composable
-// Pass a new snapshot when messages change.
-fun StatusBanner(messages: List<String>, modifier: SwingModifier = SwingModifier) {
-    Label(messages.joinToString(), modifier)
-}
-```
-
-<!--- KNIT example-static-analysis-78.kt -->
-
-</td>
-</tr>
-</tbody>
-</table>
-
-### ParameterNaming
-
-Use `on` followed by a present-tense verb so callback names read consistently at the call site. The rule reports past-tense event names such as `onDismissed`. Use `onDismiss`, or allow a name your API needs to retain through `allowedLambdaParameterNames`.
-
-<table>
-<thead>
-<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
-</thead>
-<tbody>
-<tr>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.components.button.Button
-import org.jetbrains.compose.swing.foundation.layout.Row
-import org.jetbrains.compose.swing.modifier.SwingModifier
--->
-
-```kotlin
-@Composable
-fun DismissibleNotice(message: String, onDismissed: () -> Unit, modifier: SwingModifier = SwingModifier) {
-    Row(modifier) {
-        Label(message)
-        Button("Dismiss", onClick = onDismissed)
-    }
-}
-```
-
-<!--- KNIT example-static-analysis-79.kt -->
-
-</td>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.components.button.Button
-import org.jetbrains.compose.swing.foundation.layout.Row
-import org.jetbrains.compose.swing.modifier.SwingModifier
--->
-
-```kotlin
-@Composable
-fun DismissibleNotice(message: String, onDismiss: () -> Unit, modifier: SwingModifier = SwingModifier) {
-    Row(modifier) {
-        Label(message)
-        // The caller decides whether to remove the notice.
-        Button("Dismiss", onClick = onDismiss)
-    }
-}
-```
-
-<!--- KNIT example-static-analysis-80.kt -->
-
-</td>
-</tr>
-</tbody>
-</table>
-
-### UnstableCollections
-
-Recreating an equivalent `List` can still make Compose recompose a caller's child, because a standard collection type gives the compiler no immutability guarantee. This opt-in rule reports unstable collection parameters. Pass a Kotlinx immutable collection or an `@Immutable` value that satisfies the annotation contract. Here the immutable value keeps only the rendered text, so later edits to the input list cannot affect it.
-
-<table>
-<thead>
-<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
-</thead>
-<tbody>
-<tr>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
--->
-
-```kotlin
-@Composable fun StatusBanner(messages: List<String>) {
-    Label(text = messages.joinToString())
-}
-```
-
-<!--- KNIT example-static-analysis-81.kt -->
-
-</td>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
-import org.jetbrains.compose.swing.components.Label
--->
-
-```kotlin
-@Immutable
-class StatusMessages(messages: List<String>) {
-    // Later edits to the input list leave this value unchanged.
-    val text: String = messages.joinToString()
-}
-
-@Composable fun StatusBanner(messages: StatusMessages) {
-    Label(text = messages.text)
-}
-```
-
-<!--- KNIT example-static-analysis-82.kt -->
-
-</td>
-</tr>
-</tbody>
-</table>
-
-## Compose Swing UI component rules
-
-Rule-set ID `compose-swing-components`.
-
-### UnheldColumnComparator
-
-The table treats a different comparator instance as a change to the sort order. Rebuilding the comparator each time the column is declared can make an already sorted table sort its rows again. The rule reports a fresh comparator in a column declaration. Hold one instance in a top-level or member value. If the ordering depends on a changing option, use `remember` keyed on that option so the table sorts again when the order changes.
-
-<table>
-<thead>
-<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
-</thead>
-<tbody>
-<tr>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.selection.Table
-import org.jetbrains.compose.swing.components.selection.column
--->
-
-```kotlin
-@Composable
-fun StatusBanner(rows: List<String>) {
-    Table(rows = rows, columns = {
-        // A fresh comparator can sort the rows again.
-        column("Status", comparator = compareBy<Any?> { it.toString() }) { it }
-    })
-}
-```
-
-<!--- KNIT example-static-analysis-83.kt -->
-
-</td>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.selection.Table
-import org.jetbrains.compose.swing.components.selection.column
--->
-
-```kotlin
-private val statusOrder: Comparator<Any?> = compareBy<Any?> { it.toString() }
-
-@Composable
-fun StatusBanner(rows: List<String>) {
-    Table(rows = rows, columns = {
-        column("Status", comparator = statusOrder) { it }
-    })
-}
-```
-
-<!--- KNIT example-static-analysis-84.kt -->
-
-</td>
-</tr>
-</tbody>
-</table>
-
-## Compose Swing UI animation rules
-
-Rule-set ID `compose-swing-animation`.
-
-### UnusedAnimatedContentTargetState
-
-During an `AnimatedContent` or `Crossfade` transition, the outgoing and incoming content both need their own state. Reading the outer target can show the new label in the outgoing component as it leaves. An `AnimatedContent` key that ignores the state can also treat distinct states as the same content and skip the transition. The rule reports a content or content key lambda that ignores its state parameter. Use the parameter to render the content and compute its key.
-
-<table>
-<thead>
-<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
-</thead>
-<tbody>
-<tr>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.animation.AnimatedContent
-import org.jetbrains.compose.swing.components.Label
--->
-
-```kotlin
-enum class SyncState(val text: String) {
-    Idle("Up to date"),
-    Syncing("Syncing..."),
-}
-
-@Composable
-fun StatusBanner(state: SyncState) {
-    // The outgoing label also reads the new state.
-    AnimatedContent(state) { Label(state.text) }
-}
-```
-
-<!--- KNIT example-static-analysis-85.kt -->
-
-</td>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.animation.AnimatedContent
-import org.jetbrains.compose.swing.components.Label
--->
-
-```kotlin
-enum class SyncState(val text: String) {
-    Idle("Up to date"),
-    Syncing("Syncing..."),
-}
-
-@Composable
-fun StatusBanner(state: SyncState) {
-    AnimatedContent(state) { Label(it.text) }
-}
-```
-
-<!--- KNIT example-static-analysis-86.kt -->
-
-</td>
-</tr>
-</tbody>
-</table>
-
-### UnusedTransitionTargetState
-
-A transition asks its value lambda what value belongs to each state. Capturing the outer target can give both states the same value, such as returning the visible opacity for both the hidden and visible state. The rule reports a transition value lambda that ignores its state parameter. Map that parameter to the value. Keep constant values outside the transition.
-
-<table>
-<thead>
-<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
-</thead>
-<tbody>
-<tr>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
-import org.jetbrains.compose.swing.animation.core.animateFloat
-import org.jetbrains.compose.swing.animation.core.updateTransition
--->
-
-```kotlin
-@Composable
-fun statusOpacity(visible: Boolean): State<Float> {
-    val transition = updateTransition(visible)
-    // Both ends of the transition read the same visibility.
-    return transition.animateFloat { if (visible) 1f else 0f }
-}
-```
-
-<!--- KNIT example-static-analysis-87.kt -->
-
-</td>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
-import org.jetbrains.compose.swing.animation.core.animateFloat
-import org.jetbrains.compose.swing.animation.core.updateTransition
--->
-
-```kotlin
-@Composable
-fun statusOpacity(visible: Boolean): State<Float> {
-    val transition = updateTransition(visible)
-    return transition.animateFloat { if (it) 1f else 0f }
-}
-```
-
-<!--- KNIT example-static-analysis-88.kt -->
-
-</td>
-</tr>
-</tbody>
-</table>
-
-## Compose runtime rules
-
-Rule-set ID `compose-runtime`.
-
-### AutoboxingStateValueProperty
-
-Reports access through the generic `value` property on specialized state such as `IntState`. On the JVM, that access boxes the primitive even though the state stores it unboxed. Keep the specialized type at the call site and read or write its primitive property, such as `intValue`. Property delegation with `by` also uses the specialized accessor when the delegate has that type.
-
-<table>
-<thead>
-<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
-</thead>
-<tbody>
-<tr>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.mutableIntStateOf
--->
-
-```kotlin
-class StatusBanner {
-    private val unreadCount = mutableIntStateOf(0)
-
-    fun hasUnread(): Boolean {
-        // The read boxes the count before the comparison unboxes it.
-        val count = unreadCount.value
-        return count > 0
-    }
-}
-```
-
-<!--- KNIT example-static-analysis-89.kt -->
-
-</td>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.mutableIntStateOf
--->
-
-```kotlin
-class StatusBanner {
-    private val unreadCount = mutableIntStateOf(0)
-
-    fun hasUnread(): Boolean {
-        val count = unreadCount.intValue
-        return count > 0
-    }
-}
-```
-
-<!--- KNIT example-static-analysis-90.kt -->
-
-</td>
-</tr>
-</tbody>
-</table>
-
-### ComposableLambdaParameterNaming
-
-Name a sole composable slot with no value parameters `content` in a `Unit` composable. The shared name makes the main slot recognizable at a named call site. This check is off by default.
-
-<table>
-<thead>
-<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
-</thead>
-<tbody>
-<tr>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.foundation.layout.Column
--->
-
-```kotlin
-@Composable
-fun StatusBanner(details: @Composable () -> Unit) {
-    Column {
-        Label("Sync status")
-        details()
-    }
-}
-```
-
-<!--- KNIT example-static-analysis-91.kt -->
-
-</td>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.foundation.layout.Column
--->
-
-```kotlin
-// A named call reads as StatusBanner(content = { ... }).
-@Composable
-fun StatusBanner(content: @Composable () -> Unit) {
-    Column {
-        Label("Sync status")
-        content()
-    }
-}
-```
-
 <!--- KNIT example-static-analysis-92.kt -->
-
-</td>
-</tr>
-</tbody>
-</table>
-
-### ComposableLambdaParameterPosition
-
-Put the sole composable slot last in a `Unit` composable. That lets callers write the child declarations in a trailing lambda so they can read the layout in the order it appears. This check is off by default.
-
-<table>
-<thead>
-<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
-</thead>
-<tbody>
-<tr>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.components.layout.Panel
--->
-
-```kotlin
-@Composable
-fun StatusBanner(content: @Composable () -> Unit, message: String) {
-    Panel {
-        Label(message)
-        content()
-    }
-}
-```
-
-<!--- KNIT example-static-analysis-93.kt -->
-
-</td>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.components.layout.Panel
--->
-
-```kotlin
-// Callers can write StatusBanner("Ready") { ... }.
-@Composable
-fun StatusBanner(message: String, content: @Composable () -> Unit) {
-    Panel {
-        Label(message)
-        content()
-    }
-}
-```
-
-<!--- KNIT example-static-analysis-94.kt -->
-
-</td>
-</tr>
-</tbody>
-</table>
-
-### ComposableNaming
-
-Start names of `Unit` composables with an uppercase letter. At a call site, the name describes content or an effect that can enter and leave the composition. Start names of value-returning composables with a lowercase letter so the call reads as a computation.
-
-<table>
-<thead>
-<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
-</thead>
-<tbody>
-<tr>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
--->
-
-```kotlin
-@Composable
-fun statusBanner(message: String) {
-    Label(message)
-}
-```
-
-<!--- KNIT example-static-analysis-95.kt -->
-
-</td>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
--->
-
-```kotlin
-// The call declares UI that can enter and leave the composition.
-@Composable
-fun StatusBanner(message: String) {
-    Label(message)
-}
-```
-
-<!--- KNIT example-static-analysis-96.kt -->
-
-</td>
-</tr>
-</tbody>
-</table>
-
-### CompositionLocalAllowlist
-
-Reports composition local declarations outside `allowedCompositionLocals`. A caller reading the signature cannot tell which ancestor needs to provide a local. Pass component inputs such as a banner's text as parameters so a caller can supply them directly. For values shared across a subtree, such as a theme, define a default or require a provider and add the local to the allowlist.
-
-<table>
-<thead>
-<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
-</thead>
-<tbody>
-<tr>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
-import org.jetbrains.compose.swing.components.Label
--->
-
-```kotlin
-private val LocalStatusText = compositionLocalOf { "" }
-
-@Composable
-fun StatusBanner() {
-    // Without a provider, the banner displays empty text.
-    Label(LocalStatusText.current)
-}
-```
-
-<!--- KNIT example-static-analysis-97.kt -->
-
-</td>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.components.Label
--->
-
-```kotlin
-@Composable
-fun StatusBanner(text: String) {
-    Label(text)
-}
-```
-
-<!--- KNIT example-static-analysis-98.kt -->
-
-</td>
-</tr>
-</tbody>
-</table>
-
-### CompositionLocalNaming
-
-Start a composition local's name with `Local` and name the value it provides. A read such as `LocalStatusTone.current` then tells a caller to look for a provider in the enclosing composition.
-
-<table>
-<thead>
-<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
-</thead>
-<tbody>
-<tr>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.compositionLocalOf
--->
-
-```kotlin
-val StatusTone = compositionLocalOf { "info" }
-```
-
-<!--- KNIT example-static-analysis-99.kt -->
-
-</td>
-<td markdown="block">
-
-<!--- INCLUDE
-import androidx.compose.runtime.compositionLocalOf
--->
-
-```kotlin
-// The name signals that the active tone comes from the composition.
-val LocalStatusTone = compositionLocalOf { "info" }
-```
-
-<!--- KNIT example-static-analysis-100.kt -->
 
 </td>
 </tr>
@@ -2932,7 +2703,7 @@ fun StatusBanner(message: String, onTimeout: () -> Unit) {
 }
 ```
 
-<!--- KNIT example-static-analysis-101.kt -->
+<!--- KNIT example-static-analysis-93.kt -->
 
 </td>
 <td markdown="block">
@@ -2958,7 +2729,66 @@ fun StatusBanner(message: String, onTimeout: () -> Unit) {
 }
 ```
 
-<!--- KNIT example-static-analysis-102.kt -->
+<!--- KNIT example-static-analysis-94.kt -->
+
+</td>
+</tr>
+</tbody>
+</table>
+
+### DefaultsVisibility
+
+Callers who want to reuse a component's default, such as its text, need access to the declaration that supplies it. The rule reports an `XDefaults` class or object that is less visible than a corresponding composable `X` that references it. Match the visibility of the most visible overload that uses those defaults.
+
+<table>
+<thead>
+<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
+</thead>
+<tbody>
+<tr>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.modifier.SwingModifier
+-->
+
+```kotlin
+// Callers can use the banner but cannot reuse its default text.
+private object StatusBannerDefaults {
+    val text = "Saved"
+}
+
+@Composable
+fun StatusBanner(text: String = StatusBannerDefaults.text, modifier: SwingModifier = SwingModifier) {
+    Label(text, modifier)
+}
+```
+
+<!--- KNIT example-static-analysis-95.kt -->
+
+</td>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.modifier.SwingModifier
+-->
+
+```kotlin
+object StatusBannerDefaults {
+    val text = "Saved"
+}
+
+@Composable
+fun StatusBanner(text: String = StatusBannerDefaults.text, modifier: SwingModifier = SwingModifier) {
+    Label(text, modifier)
+}
+```
+
+<!--- KNIT example-static-analysis-96.kt -->
 
 </td>
 </tr>
@@ -2995,7 +2825,7 @@ fun StatusBanner(statuses: Flow<String>) {
 }
 ```
 
-<!--- KNIT example-static-analysis-103.kt -->
+<!--- KNIT example-static-analysis-97.kt -->
 
 </td>
 <td markdown="block">
@@ -3019,7 +2849,7 @@ fun StatusBanner(statuses: Flow<String>) {
 }
 ```
 
-<!--- KNIT example-static-analysis-104.kt -->
+<!--- KNIT example-static-analysis-98.kt -->
 
 </td>
 </tr>
@@ -3061,7 +2891,7 @@ fun StatusBanner(model: StatusModel) {
 }
 ```
 
-<!--- KNIT example-static-analysis-105.kt -->
+<!--- KNIT example-static-analysis-99.kt -->
 
 </td>
 <td markdown="block">
@@ -3090,7 +2920,7 @@ fun StatusBanner(model: StatusModel) {
 }
 ```
 
-<!--- KNIT example-static-analysis-106.kt -->
+<!--- KNIT example-static-analysis-100.kt -->
 
 </td>
 </tr>
@@ -3177,7 +3007,7 @@ fun ObserveStatus(statuses: Flow<String>, onStatus: (String) -> Unit) {
 }
 ```
 
-<!--- KNIT example-static-analysis-107.kt -->
+<!--- KNIT example-static-analysis-101.kt -->
 
 </td>
 <td markdown="block">
@@ -3201,7 +3031,7 @@ fun ObserveStatus(statuses: Flow<String>, onStatus: (String) -> Unit) {
 }
 ```
 
-<!--- KNIT example-static-analysis-108.kt -->
+<!--- KNIT example-static-analysis-102.kt -->
 
 </td>
 </tr>
@@ -3233,7 +3063,7 @@ fun StatusBanner(text: String, modifier: SwingModifier = SwingModifier) {
 }
 ```
 
-<!--- KNIT example-static-analysis-109.kt -->
+<!--- KNIT example-static-analysis-103.kt -->
 
 </td>
 <td markdown="block">
@@ -3254,7 +3084,7 @@ fun StatusBanner(text: String, modifier: SwingModifier = SwingModifier) {
 }
 ```
 
-<!--- KNIT example-static-analysis-110.kt -->
+<!--- KNIT example-static-analysis-104.kt -->
 
 </td>
 </tr>
@@ -3285,7 +3115,7 @@ val LocalCount = compositionLocalOf { 0 }
 fun currentCount(): Int = LocalCount.current
 ```
 
-<!--- KNIT example-static-analysis-111.kt -->
+<!--- KNIT example-static-analysis-105.kt -->
 
 </td>
 <td markdown="block">
@@ -3305,7 +3135,7 @@ val LocalCount = compositionLocalOf { 0 }
 fun currentCount(): Int = LocalCount.current
 ```
 
-<!--- KNIT example-static-analysis-112.kt -->
+<!--- KNIT example-static-analysis-106.kt -->
 
 </td>
 </tr>
@@ -3339,7 +3169,7 @@ class ConnectionLog {
 }
 ```
 
-<!--- KNIT example-static-analysis-113.kt -->
+<!--- KNIT example-static-analysis-107.kt -->
 
 </td>
 <td markdown="block">
@@ -3358,7 +3188,59 @@ class ConnectionLog {
 }
 ```
 
-<!--- KNIT example-static-analysis-114.kt -->
+<!--- KNIT example-static-analysis-108.kt -->
+
+</td>
+</tr>
+</tbody>
+</table>
+
+### MutableParams
+
+A mutable collection can change in place while the caller keeps passing the same instance. Compose cannot observe those edits, so the list shown on screen can stay stale. The rule reports inherently mutable collection parameters such as `MutableList`. Pass a read-only snapshot and publish a new list when its contents change. Use observable state for edits the UI must track.
+
+<table>
+<thead>
+<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
+</thead>
+<tbody>
+<tr>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.modifier.SwingModifier
+-->
+
+```kotlin
+@Composable
+fun StatusBanner(messages: MutableList<String>, modifier: SwingModifier = SwingModifier) {
+    // Edits to the list can leave the displayed text stale.
+    Label(messages.joinToString(), modifier)
+}
+```
+
+<!--- KNIT example-static-analysis-109.kt -->
+
+</td>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.modifier.SwingModifier
+-->
+
+```kotlin
+@Composable
+// Pass a new snapshot when messages change.
+fun StatusBanner(messages: List<String>, modifier: SwingModifier = SwingModifier) {
+    Label(messages.joinToString(), modifier)
+}
+```
+
+<!--- KNIT example-static-analysis-110.kt -->
 
 </td>
 </tr>
@@ -3391,7 +3273,7 @@ class InboxState {
 }
 ```
 
-<!--- KNIT example-static-analysis-115.kt -->
+<!--- KNIT example-static-analysis-111.kt -->
 
 </td>
 <td markdown="block">
@@ -3407,7 +3289,7 @@ class InboxState {
 }
 ```
 
-<!--- KNIT example-static-analysis-116.kt -->
+<!--- KNIT example-static-analysis-112.kt -->
 
 </td>
 </tr>
@@ -3446,7 +3328,7 @@ fun ProfileNameField(name: MutableState<String>, modifier: SwingModifier = Swing
 }
 ```
 
-<!--- KNIT example-static-analysis-117.kt -->
+<!--- KNIT example-static-analysis-113.kt -->
 
 </td>
 <td markdown="block">
@@ -3473,7 +3355,7 @@ fun ProfileNameField(
 }
 ```
 
-<!--- KNIT example-static-analysis-118.kt -->
+<!--- KNIT example-static-analysis-114.kt -->
 
 </td>
 </tr>
@@ -3506,7 +3388,7 @@ fun rememberOrderedMessages(messages: List<String>): List<String> =
     }
 ```
 
-<!--- KNIT example-static-analysis-119.kt -->
+<!--- KNIT example-static-analysis-115.kt -->
 
 </td>
 <td markdown="block">
@@ -3525,7 +3407,68 @@ fun rememberOrderedMessages(messages: List<String>): List<String> =
     }
 ```
 
-<!--- KNIT example-static-analysis-120.kt -->
+<!--- KNIT example-static-analysis-116.kt -->
+
+</td>
+</tr>
+</tbody>
+</table>
+
+### ParameterNaming
+
+Use `on` followed by a present-tense verb so callback names read consistently at the call site. The rule reports past-tense event names such as `onDismissed`. Use `onDismiss`, or allow a name your API needs to retain through `allowedLambdaParameterNames`.
+
+<table>
+<thead>
+<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
+</thead>
+<tbody>
+<tr>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.components.button.Button
+import org.jetbrains.compose.swing.foundation.layout.Row
+import org.jetbrains.compose.swing.modifier.SwingModifier
+-->
+
+```kotlin
+@Composable
+fun DismissibleNotice(message: String, onDismissed: () -> Unit, modifier: SwingModifier = SwingModifier) {
+    Row(modifier) {
+        Label(message)
+        Button("Dismiss", onClick = onDismissed)
+    }
+}
+```
+
+<!--- KNIT example-static-analysis-117.kt -->
+
+</td>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.components.button.Button
+import org.jetbrains.compose.swing.foundation.layout.Row
+import org.jetbrains.compose.swing.modifier.SwingModifier
+-->
+
+```kotlin
+@Composable
+fun DismissibleNotice(message: String, onDismiss: () -> Unit, modifier: SwingModifier = SwingModifier) {
+    Row(modifier) {
+        Label(message)
+        // The caller decides whether to remove the notice.
+        Button("Dismiss", onClick = onDismiss)
+    }
+}
+```
+
+<!--- KNIT example-static-analysis-118.kt -->
 
 </td>
 </tr>
@@ -3559,7 +3502,7 @@ fun rememberDocumentTitle(documentId: String, loadTitle: suspend (String) -> Str
     }
 ```
 
-<!--- KNIT example-static-analysis-121.kt -->
+<!--- KNIT example-static-analysis-119.kt -->
 
 </td>
 <td markdown="block">
@@ -3578,7 +3521,7 @@ fun rememberDocumentTitle(documentId: String, loadTitle: suspend (String) -> Str
     }
 ```
 
-<!--- KNIT example-static-analysis-122.kt -->
+<!--- KNIT example-static-analysis-120.kt -->
 
 </td>
 </tr>
@@ -3626,7 +3569,7 @@ fun EditorDock(horizontal: Boolean, modifier: SwingModifier = SwingModifier) {
 }
 ```
 
-<!--- KNIT example-static-analysis-123.kt -->
+<!--- KNIT example-static-analysis-121.kt -->
 
 </td>
 <td markdown="block">
@@ -3661,7 +3604,7 @@ fun EditorDock(horizontal: Boolean, modifier: SwingModifier = SwingModifier) {
 }
 ```
 
-<!--- KNIT example-static-analysis-124.kt -->
+<!--- KNIT example-static-analysis-122.kt -->
 
 </td>
 </tr>
@@ -3696,7 +3639,7 @@ fun FilterList(filters: List<String>, modifier: SwingModifier = SwingModifier) {
 }
 ```
 
-<!--- KNIT example-static-analysis-125.kt -->
+<!--- KNIT example-static-analysis-123.kt -->
 
 </td>
 <td markdown="block">
@@ -3716,7 +3659,7 @@ fun FilterList(filters: List<String>, modifier: SwingModifier = SwingModifier) {
 }
 ```
 
-<!--- KNIT example-static-analysis-126.kt -->
+<!--- KNIT example-static-analysis-124.kt -->
 
 </td>
 </tr>
@@ -3754,7 +3697,7 @@ fun StatusEditor(modifier: SwingModifier = SwingModifier) {
 }
 ```
 
-<!--- KNIT example-static-analysis-127.kt -->
+<!--- KNIT example-static-analysis-125.kt -->
 
 </td>
 <td markdown="block">
@@ -3777,7 +3720,7 @@ fun StatusEditor(modifier: SwingModifier = SwingModifier) {
 }
 ```
 
-<!--- KNIT example-static-analysis-128.kt -->
+<!--- KNIT example-static-analysis-126.kt -->
 
 </td>
 </tr>
@@ -3812,7 +3755,7 @@ fun PublishStatus(status: String, sink: StatusSink) {
 }
 ```
 
-<!--- KNIT example-static-analysis-129.kt -->
+<!--- KNIT example-static-analysis-127.kt -->
 
 </td>
 <td markdown="block">
@@ -3832,7 +3775,7 @@ fun PublishStatus(status: String, sink: StatusSink) {
 }
 ```
 
-<!--- KNIT example-static-analysis-130.kt -->
+<!--- KNIT example-static-analysis-128.kt -->
 
 </td>
 </tr>
@@ -4090,7 +4033,7 @@ fun rememberDismissAction(onDismiss: () -> Unit): () -> Unit {
 }
 ```
 
-<!--- KNIT example-static-analysis-131.kt -->
+<!--- KNIT example-static-analysis-129.kt -->
 
 </td>
 <td markdown="block">
@@ -4111,7 +4054,7 @@ fun rememberDismissAction(onDismiss: () -> Unit): () -> Unit {
 }
 ```
 
-<!--- KNIT example-static-analysis-132.kt -->
+<!--- KNIT example-static-analysis-130.kt -->
 
 </td>
 </tr>
@@ -4145,7 +4088,7 @@ fun StatusBanner(status: StateFlow<String>, modifier: SwingModifier = SwingModif
 }
 ```
 
-<!--- KNIT example-static-analysis-133.kt -->
+<!--- KNIT example-static-analysis-131.kt -->
 
 </td>
 <td markdown="block">
@@ -4167,7 +4110,7 @@ fun StatusBanner(status: StateFlow<String>, modifier: SwingModifier = SwingModif
 }
 ```
 
-<!--- KNIT example-static-analysis-134.kt -->
+<!--- KNIT example-static-analysis-132.kt -->
 
 </td>
 </tr>
@@ -4206,7 +4149,7 @@ fun StatusBanner(message: State<String>, modifier: SwingModifier = SwingModifier
 }
 ```
 
-<!--- KNIT example-static-analysis-135.kt -->
+<!--- KNIT example-static-analysis-133.kt -->
 
 </td>
 <td markdown="block">
@@ -4229,7 +4172,7 @@ fun StatusBanner(message: String, modifier: SwingModifier = SwingModifier) {
 }
 ```
 
-<!--- KNIT example-static-analysis-136.kt -->
+<!--- KNIT example-static-analysis-134.kt -->
 
 </td>
 </tr>
@@ -4257,7 +4200,7 @@ import androidx.compose.runtime.Composable
 fun buildWindowTitle(project: String): String = "$project - Build status"
 ```
 
-<!--- KNIT example-static-analysis-137.kt -->
+<!--- KNIT example-static-analysis-135.kt -->
 
 </td>
 <td markdown="block">
@@ -4267,7 +4210,7 @@ fun buildWindowTitle(project: String): String = "$project - Build status"
 fun buildWindowTitle(project: String): String = "$project - Build status"
 ```
 
-<!--- KNIT example-static-analysis-138.kt -->
+<!--- KNIT example-static-analysis-136.kt -->
 
 </td>
 </tr>
@@ -4302,7 +4245,7 @@ fun PublishStatus(status: String, publish: (String) -> Unit) {
 }
 ```
 
-<!--- KNIT example-static-analysis-139.kt -->
+<!--- KNIT example-static-analysis-137.kt -->
 
 </td>
 <td markdown="block">
@@ -4319,6 +4262,61 @@ fun PublishStatus(status: String, publish: (String) -> Unit) {
     SideEffect(status, publish) {
         publish(status)
     }
+}
+```
+
+<!--- KNIT example-static-analysis-138.kt -->
+
+</td>
+</tr>
+</tbody>
+</table>
+
+### UnstableCollections
+
+The compiler compares a stable parameter by equality, but `List` is not stable, because a `MutableList` can be passed as a `List`. An unstable parameter is compared by instance, so recreating an equivalent `List` still makes the runtime recompose a caller's child. This opt-in rule reports unstable collection parameters. Pass a Kotlinx immutable collection or an `@Immutable` value that satisfies the annotation contract. Here the immutable value keeps only the rendered text, so later edits to the input list cannot affect it.
+
+<table>
+<thead>
+<tr><th scope="col">&#x274C; Reported</th><th scope="col">&#x2705; Instead</th></tr>
+</thead>
+<tbody>
+<tr>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.components.Label
+-->
+
+```kotlin
+@Composable
+fun StatusBanner(messages: List<String>) {
+    Label(text = messages.joinToString())
+}
+```
+
+<!--- KNIT example-static-analysis-139.kt -->
+
+</td>
+<td markdown="block">
+
+<!--- INCLUDE
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import org.jetbrains.compose.swing.components.Label
+-->
+
+```kotlin
+@Immutable
+data class StatusMessages(val text: String) {
+    // Later edits to the input list leave this value unchanged.
+    constructor(messages: List<String>) : this(messages.joinToString())
+}
+
+@Composable
+fun StatusBanner(messages: StatusMessages) {
+    Label(text = messages.text)
 }
 ```
 

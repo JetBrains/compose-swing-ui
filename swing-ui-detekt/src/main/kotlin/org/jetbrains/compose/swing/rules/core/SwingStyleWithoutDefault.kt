@@ -28,7 +28,7 @@ import org.jetbrains.kotlin.psi.psiUtil.unwrapNullability
 internal object SwingStyleWithoutDefault : ComposeSwingRule {
     override val id: String = "SwingStyleWithoutDefault"
     override val description: String = "A composable's `SwingStyle` parameter should default to the empty style"
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Warning
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = false
 

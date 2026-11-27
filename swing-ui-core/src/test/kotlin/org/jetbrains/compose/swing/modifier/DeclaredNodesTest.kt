@@ -757,6 +757,14 @@ internal open class Additive(
     private val visits: MutableList<List<String>>? = null,
     private val autoInvalidates: Boolean = true,
 ) : SwingModifier.NodeElement<Component, LabelNode>() {
+    override val declaredValues: Map<String, Any?> get() =
+        mapOf(
+            "label" to label,
+            "failsOnce" to failsOnce,
+            "visits" to visits,
+            "autoInvalidates" to autoInvalidates,
+        )
+
     val created = ArrayList<LabelNode>()
 
     override val additive: Boolean get() = true
@@ -789,6 +797,8 @@ private class CountingElement(
     private val label: String,
     private val writes: AtomicInteger,
 ) : SwingModifier.NodeElement<Component, LabelNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("label" to label, "writes" to writes)
+
     override val targetType: Class<Component> get() = Component::class.java
 
     override fun create(): LabelNode = LabelNode()
@@ -809,6 +819,8 @@ private class KeyableAdditive(
     private val label: String,
     override val additive: Boolean,
 ) : SwingModifier.NodeElement<Component, LabelNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("label" to label, "additive" to additive)
+
     override val targetType: Class<Component> get() = Component::class.java
 
     override val key: Any get() = label
@@ -830,6 +842,8 @@ private class ConsumingAdditive(
     private val label: String,
     private val autoInvalidates: Boolean = true,
 ) : SwingModifier.NodeElement<Component, ConsumingLabelNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("label" to label, "autoInvalidates" to autoInvalidates)
+
     override val additive: Boolean get() = true
 
     override val targetType: Class<Component> get() = Component::class.java
@@ -855,6 +869,8 @@ private class DynamicConsumingAdditive(
     private val label: String,
     private val autoInvalidates: Boolean = true,
 ) : SwingModifier.NodeElement<Component, DynamicConsumingLabelNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("label" to label, "autoInvalidates" to autoInvalidates)
+
     override val additive: Boolean get() = true
 
     override val targetType: Class<Component> get() = Component::class.java
@@ -919,6 +935,8 @@ private class KeyedDynamicConsumerNode :
 private class OtherAdditive(
     private val label: String,
 ) : SwingModifier.NodeElement<Component, LabelNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("label" to label)
+
     override val additive: Boolean get() = true
 
     override val targetType: Class<Component> get() = Component::class.java
@@ -983,6 +1001,8 @@ internal open class LabelNode(
 private class FailingToAttach(
     override val additive: Boolean = true,
 ) : SwingModifier.NodeElement<Component, LabelNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("additive" to additive)
+
     override val targetType: Class<Component> get() = Component::class.java
 
     override fun create(): LabelNode = object : LabelNode() {
@@ -1005,6 +1025,13 @@ internal class Layout(
     private val visits: MutableList<List<String>>? = null,
     private val autoInvalidates: Boolean = true,
 ) : ParentLayoutNodeElement<LabelLayoutNode>() {
+    override val declaredValues: Map<String, Any?> get() =
+        mapOf(
+            "label" to label,
+            "visits" to visits,
+            "autoInvalidates" to autoInvalidates,
+        )
+
     override val parentProtocol: ParentProtocol<*> get() = TestMeasurementParentProtocol
 
     override val additive: Boolean get() = true

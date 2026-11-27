@@ -50,6 +50,8 @@ class DecorationAttachFailureTest {
         private val node: N,
         override val additive: Boolean,
     ) : SwingModifier.NodeElement<Component, N>() {
+        override val declaredValues: Map<String, Any?> get() = mapOf("node" to node, "additive" to additive)
+
         override val targetType: Class<Component> get() = Component::class.java
 
         override fun create(): N = node

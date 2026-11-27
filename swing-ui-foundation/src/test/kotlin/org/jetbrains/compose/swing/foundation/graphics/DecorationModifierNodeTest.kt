@@ -665,6 +665,8 @@ private class CountingStep(
     private val counter: RemovalCounter,
     private val value: Int,
 ) : SwingModifier.NodeElement<Component, CountingStepNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("counter" to counter, "value" to value)
+
     override val additive: Boolean get() = true
 
     override val targetType: Class<Component> get() = Component::class.java
@@ -737,6 +739,8 @@ private class DecoratableReadingNode : DecorationModifierNode<Component>() {
 private class Step(
     private val outset: Int = 0,
 ) : SwingModifier.NodeElement<Component, StepNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("outset" to outset)
+
     val created = ArrayList<StepNode>()
 
     override val additive: Boolean get() = true
@@ -771,6 +775,8 @@ private class KeyedStep : SwingModifier.NodeElement<Component, StepNode>() {
 private class ReportingStep(
     private val outset: Int,
 ) : SwingModifier.NodeElement<Component, StepNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("outset" to outset)
+
     override val additive: Boolean get() = true
 
     override val targetType: Class<Component> get() = Component::class.java
@@ -827,6 +833,8 @@ private class WriteCountingPanel : DecoratedPanel() {
 private class FailingToUpdate(
     private val failing: Boolean,
 ) : SwingModifier.NodeElement<Component, PlainNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("failing" to failing)
+
     override val additive: Boolean get() = true
 
     override val targetType: Class<Component> get() = Component::class.java

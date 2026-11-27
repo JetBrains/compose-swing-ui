@@ -41,7 +41,7 @@ import org.jetbrains.kotlin.psi.psiUtil.unwrapNullability
 internal object SwingModifierFactoryReturnType : ComposeSwingRule {
     override val id: String = "SwingModifierFactoryReturnType"
     override val description: String = "A `SwingModifier` factory should declare `SwingModifier` as its return type"
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Warning
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = false
 
@@ -92,7 +92,7 @@ internal object SwingModifierFactoryReturnType : ComposeSwingRule {
 internal object SwingModifierFactoryExtensionFunction : ComposeSwingRule {
     override val id: String = "SwingModifierFactoryExtensionFunction"
     override val description: String = "A `SwingModifier` factory should be an extension on `SwingModifier`"
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Warning
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = false
 
@@ -165,7 +165,7 @@ internal fun KtProperty.isFactoryCandidate(): Boolean = containingClassOrObject 
 internal object ModifierComposed : ComposeSwingRule {
     override val id: String = "ModifierComposed"
     override val description: String = "SwingModifier.composed should be used with caution"
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Warning
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = false
 

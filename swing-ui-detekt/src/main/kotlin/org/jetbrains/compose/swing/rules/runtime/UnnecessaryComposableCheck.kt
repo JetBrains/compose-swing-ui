@@ -32,7 +32,7 @@ internal object UnnecessaryComposable : ComposeSwingRule {
     override val id: String = "UnnecessaryComposable"
     override val description: String =
         "Composable declarations that do not use composition should not be marked as @Composable."
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Warning
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = true
 

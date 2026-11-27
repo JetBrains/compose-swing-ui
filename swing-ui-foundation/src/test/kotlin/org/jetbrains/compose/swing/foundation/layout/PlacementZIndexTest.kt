@@ -271,6 +271,8 @@ private fun FilledPanel(
 private data class ZIndexLayerElement(
     private val zIndex: Float,
 ) : LayoutModifierNodeElement<ZIndexLayerNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("zIndex" to zIndex)
+
     override fun create(): ZIndexLayerNode = ZIndexLayerNode(zIndex)
 
     override fun update(node: ZIndexLayerNode) = Unit

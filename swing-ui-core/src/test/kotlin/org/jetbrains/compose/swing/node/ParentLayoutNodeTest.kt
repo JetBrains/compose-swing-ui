@@ -578,6 +578,13 @@ private class ChainComponentNodeElement(
     private val chain: MutableList<SwingModifier.Node>,
     private val sightings: MutableList<String>,
 ) : SwingModifier.NodeElement<Component, ChainComponentNode>() {
+    override val declaredValues: Map<String, Any?> get() =
+        mapOf(
+            "label" to label,
+            "chain" to chain,
+            "sightings" to sightings,
+        )
+
     override val targetType: Class<Component> get() = Component::class.java
 
     override fun create(): ChainComponentNode = ChainComponentNode(label, chain, sightings).also { chain += it }
@@ -612,6 +619,8 @@ private class ChainComponentNode(
 private data class ProtocolLayoutNodeElement(
     private val protocol: ParentProtocol<Container>,
 ) : ParentLayoutNodeElement<ProtocolLayoutNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("protocol" to protocol)
+
     override val parentProtocol: ParentProtocol<*> get() = protocol
 
     override val key: Any get() = "protocol"
@@ -635,6 +644,8 @@ private class ValuedLayoutNodeElement(
     override val key: Any,
     val value: String,
 ) : ParentLayoutNodeElement<ValuedLayoutNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("key" to key, "value" to value)
+
     override val parentProtocol: ParentProtocol<*> get() = TestMeasurementParentProtocol
 
     override fun create(): ValuedLayoutNode = ValuedLayoutNode().also { it.value = value }

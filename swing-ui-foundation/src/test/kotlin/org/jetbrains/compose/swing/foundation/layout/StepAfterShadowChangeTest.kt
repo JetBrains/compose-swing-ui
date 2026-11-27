@@ -308,6 +308,8 @@ class StepAfterShadowChangeTest {
 private data class HaloElement(
     private val reach: Int,
 ) : LayoutModifierNodeElement<HaloNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("reach" to reach)
+
     override fun create(): HaloNode = HaloNode()
 
     override fun update(node: HaloNode) {
@@ -331,6 +333,8 @@ private class AskingElement(
     private val tick: Int,
     private val ask: (Container) -> Unit,
 ) : LayoutModifierNodeElement<HaloNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("tick" to tick)
+
     override fun create(): HaloNode = HaloNode()
 
     override fun update(node: HaloNode) {

@@ -222,6 +222,8 @@ private class FailOnceInset(
     private val amount: Int,
     private val armed: AtomicBoolean,
 ) : ParentLayoutNodeElement<InsetNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("amount" to amount, "armed" to armed)
+
     override val parentProtocol: ParentProtocol<*> get() = Inset(amount).parentProtocol
 
     override val inheritable: Boolean get() = true

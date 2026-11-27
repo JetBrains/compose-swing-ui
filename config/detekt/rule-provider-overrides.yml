@@ -9,6 +9,5 @@ config:
     - "compose-runtime"
     - "compose-swing-animation"
     - "compose-swing-components"
-    - "compose-swing-content"
     - "compose-swing-core"
     - "compose-swing-internal"

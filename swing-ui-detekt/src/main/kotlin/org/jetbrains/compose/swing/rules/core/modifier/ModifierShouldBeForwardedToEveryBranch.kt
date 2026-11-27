@@ -2,6 +2,7 @@
 package org.jetbrains.compose.swing.rules.core.modifier
 
 import org.jetbrains.compose.swing.rules.ComposeRulesRule
+import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import io.nlopez.compose.rules.ModifierShouldBeForwardedToEveryBranch as UpstreamModifierShouldBeForwardedToEveryBranch
 
 /**
@@ -10,11 +11,13 @@ import io.nlopez.compose.rules.ModifierShouldBeForwardedToEveryBranch as Upstrea
 internal object ModifierShouldBeForwardedToEveryBranch :
     ComposeRulesRule(
         id = "ModifierShouldBeForwardedToEveryBranch",
+        severity = ComposeSwingRule.Severity.Warning,
         description = "Forward modifiers to every applicable branch",
         visitor = { UpstreamModifierShouldBeForwardedToEveryBranch(ResolvedBranchForwarding::resolve) },
-        requiresAnalysisApi = true,
         findingMessage = MISSING_BRANCH_MODIFIER_MESSAGE,
-    )
+    ) {
+    override val requiresAnalysisApi: Boolean = true
+}
 
 private const val MISSING_BRANCH_MODIFIER_MESSAGE =
     "This branch omits the modifier parameter that another branch forwards. " +

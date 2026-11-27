@@ -27,7 +27,7 @@ import org.jetbrains.kotlin.psi.psiUtil.parents
 internal object PreviewAnnotationNaming : ComposeSwingRule {
     override val id: String = "PreviewAnnotationNaming"
     override val description: String = "Preview annotation classes should be named appropriately"
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Info
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = false
 
@@ -48,7 +48,7 @@ internal object PreviewAnnotationNaming : ComposeSwingRule {
 internal object PreviewNaming : ComposeSwingRule {
     override val id: String = "PreviewNaming"
     override val description: String = "Preview composables should be named appropriately"
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Info
     override val activeByDefault: Boolean = false
     override val requiresAnalysisApi: Boolean = false
 
@@ -98,7 +98,7 @@ internal object PreviewNeedsComposableAnnotation : ComposeSwingRule {
 internal object PreviewPublic : ComposeSwingRule {
     override val id: String = "PreviewPublic"
     override val description: String = "Preview composables should not be public"
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Warning
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = false
 

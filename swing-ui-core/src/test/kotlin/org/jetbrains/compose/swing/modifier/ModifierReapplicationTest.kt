@@ -272,6 +272,8 @@ class ModifierReapplicationTest {
         private val text: String,
         private val writes: AtomicInteger,
     ) : SwingModifier.NodeElement<JComponent, CountingToolTipElement.Node>() {
+        override val declaredValues: Map<String, Any?> get() = mapOf("text" to text, "writes" to writes)
+
         override val targetType: Class<JComponent> get() = JComponent::class.java
 
         override fun create(): Node = Node()
@@ -315,6 +317,8 @@ class ModifierReapplicationTest {
         private val writes: AtomicInteger,
         private val listener: MouseListener,
     ) : SwingModifier.NodeElement<JComponent, CountingHoverElement.Node>() {
+        override val declaredValues: Map<String, Any?> get() = mapOf("writes" to writes, "listener" to listener)
+
         override val targetType: Class<JComponent> get() = JComponent::class.java
 
         override val additive: Boolean get() = true

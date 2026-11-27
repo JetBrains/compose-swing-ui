@@ -61,7 +61,7 @@ internal object SwingNodeUpdateRepeatsInvalidation : ComposeSwingRule {
     override val id: String = "SwingNodeUpdateRepeatsInvalidation"
     override val description: String =
         "An updater block should not repeat the layout or repaint request its setters make"
-    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
+    override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Info
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = true
 

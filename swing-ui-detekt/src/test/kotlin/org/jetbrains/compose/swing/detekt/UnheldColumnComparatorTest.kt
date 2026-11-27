@@ -1,7 +1,9 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
+import dev.detekt.test.FakeLanguageVersionSettings
 import dev.detekt.test.lint
+import dev.detekt.test.utils.KotlinAnalysisApiEngine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -35,6 +37,88 @@ class UnheldColumnComparatorTest {
                 "This `comparator` can make the table sort its rows again on every recomposition",
             ),
         )
+    }
+
+    @Test
+    fun `passes singleton factory calls and reports factories that can return a fresh comparator`() {
+        val source =
+            """
+            package sample
+
+            import java.util.Comparator as JavaOrder
+            import java.util.Comparator.reverseOrder as descending
+            import kotlin.comparisons.naturalOrder as ascending
+            import org.jetbrains.compose.swing.components.selection.Table
+
+            fun table() {
+                Table(rows = emptyList<String>(), columns = {
+                    column("A", comparator = java.util.Comparator.naturalOrder<String>()) { it }
+                    column("B", comparator = JavaOrder.reverseOrder<String>()) { it }
+                    column("C", comparator = descending<String>()) { it }
+                    column("D", comparator = ascending<String>()) { it }
+                    column("E", comparator = reverseOrder<String>()) { it }
+                    column("F", comparator = java.util.Collections.reverseOrder<String>()) { it }
+                    column("G", comparator = compareBy<String> { it.length }) { it }
+                    column("H", comparator = java.util.Collections.reverseOrder(compareBy<String> { it })) { it }
+                })
+            }
+            """.trimIndent()
+
+        assertEquals(
+            listOf("compareBy<String> { it.length }", "java.util.Collections.reverseOrder(compareBy<String> { it })"),
+            lint(source).textsIn(source),
+        )
+    }
+
+    @Test
+    fun `reports user factories shadowing an ordering function or its imported owner`() {
+        val source =
+            """
+            package sample
+
+            import java.util.Comparator as JavaOrder
+            import org.jetbrains.compose.swing.components.selection.Table
+
+            object Orders { fun reverseOrder() = compareBy<String> { it.length } }
+            fun table(JavaOrder: Orders) {
+                fun naturalOrder() = compareBy<String> { it }
+                Table(rows = emptyList<String>(), columns = {
+                    column("A", comparator = naturalOrder()) { it }
+                    column("B", comparator = JavaOrder.reverseOrder()) { it }
+                })
+            }
+            """.trimIndent()
+
+        assertEquals(listOf("naturalOrder()", "JavaOrder.reverseOrder()"), lint(source).textsIn(source))
+    }
+
+    @Test
+    fun `resolves ordering factories when a same-package helper comes from another file`() {
+        val table =
+            """
+            package org.jetbrains.compose.swing.components.selection
+            fun Table(columns: Columns.() -> Unit) {}
+            class Columns { fun column(comparator: Comparator<String>) {} }
+            """.trimIndent()
+        val helper = "package sample\nfun naturalOrder(): Comparator<String> = compareBy { it.length }"
+        val source =
+            """
+            package sample
+            import java.util.Comparator.reverseOrder as descending
+            import org.jetbrains.compose.swing.components.selection.Table
+
+            fun screen() = Table {
+                column(comparator = naturalOrder())
+                column(comparator = kotlin.comparisons.naturalOrder<String>())
+                column(comparator = descending<String>())
+            }
+            """.trimIndent()
+
+        KotlinAnalysisApiEngine().use { engine ->
+            val file = engine.compile(source, dependencyCodes = listOf(table, helper))
+            val findings = composeSwingRule("UnheldColumnComparator").visitFile(file, FakeLanguageVersionSettings())
+            assertEquals(listOf("naturalOrder()"), findings.textsIn(source))
+        }
     }
 
     @Test
@@ -330,6 +414,27 @@ class UnheldColumnComparatorTest {
                 fun table() {
                     Table(rows = emptyList<String>(), columns = {
                         column("Name", comparator = remember { compareBy<String> { it } }) { it }
+                    })
+                }
+                """.trimIndent(),
+            ).size,
+        )
+    }
+
+    @Test
+    fun `does not report a default-imported ordering singleton beside an unrelated wildcard import`() {
+        assertEquals(
+            0,
+            lint(
+                """
+                package sample
+
+                import androidx.compose.runtime.*
+                import org.jetbrains.compose.swing.components.selection.Table
+
+                fun table() {
+                    Table(rows = emptyList<String>(), columns = {
+                        column("Name", comparator = naturalOrder<String>()) { it }
                     })
                 }
                 """.trimIndent(),

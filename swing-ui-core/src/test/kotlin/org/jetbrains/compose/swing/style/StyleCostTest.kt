@@ -660,6 +660,8 @@ internal class StyleCostTest {
 private class KeyAskCountingElement(
     private val asks: Runnable,
 ) : SwingModifier.NodeElement<JComponent, SwingModifier.ComponentNode<JComponent>>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("asks" to asks)
+
     override val targetType: Class<JComponent> get() = JComponent::class.java
 
     override val key: Any

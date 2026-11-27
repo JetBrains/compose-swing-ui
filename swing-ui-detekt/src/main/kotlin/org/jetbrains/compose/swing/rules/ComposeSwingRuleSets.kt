@@ -7,7 +7,6 @@ import io.nlopez.compose.rules.ContentTrailingLambda
 import io.nlopez.compose.rules.MutableParameters
 import io.nlopez.compose.rules.MutableStateParameter
 import io.nlopez.compose.rules.ParameterNaming
-import io.nlopez.compose.rules.RememberContentMissing
 import io.nlopez.compose.rules.StateParameter
 import io.nlopez.compose.rules.UnstableCollections
 import org.jetbrains.compose.swing.rules.androidx.ArgumentOutsideDeclaredRange
@@ -16,13 +15,11 @@ import org.jetbrains.compose.swing.rules.androidx.VisibleForTests
 import org.jetbrains.compose.swing.rules.animation.UnusedAnimatedContentTargetState
 import org.jetbrains.compose.swing.rules.animation.UnusedTransitionTargetState
 import org.jetbrains.compose.swing.rules.components.UnheldColumnComparator
-import org.jetbrains.compose.swing.rules.content.ComposableNestingDepth
-import org.jetbrains.compose.swing.rules.content.ConditionHoist
-import org.jetbrains.compose.swing.rules.content.ContentEmitterReturningValues
-import org.jetbrains.compose.swing.rules.content.DefaultsVisibility
-import org.jetbrains.compose.swing.rules.content.LambdaParameterEventTrailing
-import org.jetbrains.compose.swing.rules.content.MultipleContentEmitters
-import org.jetbrains.compose.swing.rules.content.ParameterOrder
+import org.jetbrains.compose.swing.rules.core.ComposableNestingDepth
+import org.jetbrains.compose.swing.rules.core.ConditionHoist
+import org.jetbrains.compose.swing.rules.core.ContentEmitterReturningValues
+import org.jetbrains.compose.swing.rules.core.LambdaParameterEventTrailing
+import org.jetbrains.compose.swing.rules.core.MultipleContentEmitters
 import org.jetbrains.compose.swing.rules.core.SwingComponentInComposableSignature
 import org.jetbrains.compose.swing.rules.core.SwingStyleWithoutDefault
 import org.jetbrains.compose.swing.rules.core.modifier.ComposableSwingModifierFactory
@@ -34,6 +31,7 @@ import org.jetbrains.compose.swing.rules.core.modifier.ModifierNotUsedAtRoot
 import org.jetbrains.compose.swing.rules.core.modifier.ModifierReused
 import org.jetbrains.compose.swing.rules.core.modifier.ModifierShouldBeForwardedToEveryBranch
 import org.jetbrains.compose.swing.rules.core.modifier.MultipleSwingModifierParameters
+import org.jetbrains.compose.swing.rules.core.modifier.ParameterOrder
 import org.jetbrains.compose.swing.rules.core.modifier.SwingModifierFactoryExtensionFunction
 import org.jetbrains.compose.swing.rules.core.modifier.SwingModifierFactoryReturnType
 import org.jetbrains.compose.swing.rules.core.modifier.SwingModifierThen
@@ -60,6 +58,7 @@ import org.jetbrains.compose.swing.rules.runtime.ComposableNaming
 import org.jetbrains.compose.swing.rules.runtime.CompositionLocalAllowlist
 import org.jetbrains.compose.swing.rules.runtime.CompositionLocalNaming
 import org.jetbrains.compose.swing.rules.runtime.CoroutineCreationDuringComposition
+import org.jetbrains.compose.swing.rules.runtime.DefaultsVisibility
 import org.jetbrains.compose.swing.rules.runtime.FlowOperatorInvokedInComposition
 import org.jetbrains.compose.swing.rules.runtime.FrequentlyChangingValue
 import org.jetbrains.compose.swing.rules.runtime.InvalidReadOnlyComposable
@@ -70,6 +69,7 @@ import org.jetbrains.compose.swing.rules.runtime.MutableCollectionMutableState
 import org.jetbrains.compose.swing.rules.runtime.MutableStateAutoboxing
 import org.jetbrains.compose.swing.rules.runtime.OpaqueUnitKey
 import org.jetbrains.compose.swing.rules.runtime.ProduceStateDoesNotAssignValue
+import org.jetbrains.compose.swing.rules.runtime.RememberContentMissing
 import org.jetbrains.compose.swing.rules.runtime.RememberInComposition
 import org.jetbrains.compose.swing.rules.runtime.RememberMissing
 import org.jetbrains.compose.swing.rules.runtime.RememberReturnType
@@ -90,26 +90,46 @@ public object ComposeSwingRuleSets {
         mapOf(
             "compose-swing-core" to
                 listOf(
+                    ComposeRulesRule(
+                        id = "ComposableNestingDepth",
+                        severity = ComposeSwingRule.Severity.Info,
+                        description = "Limit how deeply content emitters can be nested inside a @Composable",
+                        configuredVisitor = ::ComposableNestingDepth,
+                        activeByDefault = false,
+                    ),
+                    ParameterOrder,
                     ComposableSwingModifierFactory,
+                    ConditionHoist,
+                    ContentEmitterReturningValues,
+                    ComposeRulesRule(
+                        id = "LambdaParameterEventTrailing",
+                        severity = ComposeSwingRule.Severity.Info,
+                        description = "Event lambda parameters should be placed at the end of parameter list",
+                        configuredVisitor = ::LambdaParameterEventTrailing,
+                    ),
                     ModifierComposed,
                     ModifierMissing,
                     ComposeRulesRule(
                         id = "ModifierNaming",
+                        severity = ComposeSwingRule.Severity.Warning,
                         description = "Composable modifier parameters should use consistent names",
                         configuredVisitor = ::ModifierNaming,
                     ),
                     ModifierNodeInspectableProperties,
                     ComposeRulesRule(
                         id = "ModifierNotUsedAtRoot",
+                        severity = ComposeSwingRule.Severity.Warning,
                         description = "Modifier parameters should be used at the root level composable",
                         configuredVisitor = ::ModifierNotUsedAtRoot,
                     ),
                     ComposeRulesRule(
                         id = "ModifierReused",
+                        severity = ComposeSwingRule.Severity.Warning,
                         description = "Modifiers should not be reused",
                         configuredVisitor = ::ModifierReused,
                     ),
                     ModifierShouldBeForwardedToEveryBranch,
+                    MultipleContentEmitters,
                     MultipleSwingModifierParameters,
                     MultipleSwingNodeCalls,
                     PreviewAnnotationNaming,
@@ -131,77 +151,47 @@ public object ComposeSwingRuleSets {
                     SwingNodeUpdateWritesComponentPart,
                     SwingStyleWithoutDefault,
                 ),
-            "compose-swing-content" to
+            "compose-swing-components" to
                 listOf(
+                    UnheldColumnComparator,
+                ),
+            "compose-swing-animation" to listOf(UnusedAnimatedContentTargetState, UnusedTransitionTargetState),
+            "compose-runtime" to
+                listOf(
+                    AutoboxingStateValueProperty,
                     ComposeRulesRule(
                         id = "ComposableAnnotationNaming",
+                        severity = ComposeSwingRule.Severity.Info,
                         description = "Composable annotation classes should be properly named",
                         visitor = ::ComposableAnnotationNaming,
                         findingMessage = COMPOSABLE_ANNOTATION_NAMING_MESSAGE,
                     ),
-                    ComposeRulesRule(
-                        id = "ComposableNestingDepth",
-                        description = "Limit how deeply content emitters can be nested inside a @Composable",
-                        configuredVisitor = ::ComposableNestingDepth,
-                        activeByDefault = false,
-                    ),
-                    ParameterOrder,
-                    ConditionHoist,
-                    ContentEmitterReturningValues,
+                    ComposableLambdaParameterNaming,
+                    ComposableLambdaParameterPosition,
+                    ComposableNaming,
+                    CompositionLocalAllowlist,
+                    CompositionLocalNaming,
                     ComposeRulesRule(
                         id = "ContentSlotReused",
+                        severity = ComposeSwingRule.Severity.Info,
                         description = "Content lambda parameters should not be invoked more than once",
                         visitor = ::ContentSlotReused,
                         findingMessage = CONTENT_SLOT_REUSED_MESSAGE,
                     ),
                     ComposeRulesRule(
                         id = "ContentTrailingLambda",
+                        severity = ComposeSwingRule.Severity.Warning,
                         description = "Content lambda parameters should be placed at the end of parameter list",
                         visitor = ::ContentTrailingLambda,
                         findingMessage = CONTENT_TRAILING_LAMBDA_MESSAGE,
                     ),
+                    CoroutineCreationDuringComposition,
                     ComposeRulesRule(
                         id = "DefaultsVisibility",
+                        severity = ComposeSwingRule.Severity.Warning,
                         description = "Composable function defaults should have appropriate visibility",
                         configuredVisitor = { DefaultsVisibility() },
                     ),
-                    ComposeRulesRule(
-                        id = "LambdaParameterEventTrailing",
-                        description = "Event lambda parameters should be placed at the end of parameter list",
-                        configuredVisitor = ::LambdaParameterEventTrailing,
-                    ),
-                    MultipleContentEmitters,
-                    ComposeRulesRule(
-                        id = "MutableParams",
-                        description = "Composable function parameters should be immutable",
-                        visitor = ::MutableParameters,
-                        findingMessage = MUTABLE_PARAMS_MESSAGE,
-                    ),
-                    ComposeRulesRule(
-                        id = "ParameterNaming",
-                        description = "Parameters in Composable functions should follow proper naming conventions",
-                        visitor = ::ParameterNaming,
-                        findingMessage = PARAMETER_NAMING_MESSAGE,
-                    ),
-                    ComposeRulesRule(
-                        id = "UnstableCollections",
-                        description = "Avoid using unstable collections in Composable function signatures",
-                        visitor = ::UnstableCollections,
-                        activeByDefault = false,
-                        findingMessage = UNSTABLE_COLLECTIONS_MESSAGE,
-                    ),
-                ),
-            "compose-swing-components" to listOf(UnheldColumnComparator),
-            "compose-swing-animation" to listOf(UnusedAnimatedContentTargetState, UnusedTransitionTargetState),
-            "compose-runtime" to
-                listOf(
-                    AutoboxingStateValueProperty,
-                    ComposableLambdaParameterNaming,
-                    ComposableLambdaParameterPosition,
-                    ComposableNaming,
-                    CompositionLocalAllowlist,
-                    CompositionLocalNaming,
-                    CoroutineCreationDuringComposition,
                     FlowOperatorInvokedInComposition,
                     FrequentlyChangingValue,
                     InvalidReadOnlyComposable,
@@ -209,17 +199,33 @@ public object ComposeSwingRuleSets {
                     MissingNonRestartableComposable,
                     MissingReadOnlyComposable,
                     MutableCollectionMutableState,
+                    ComposeRulesRule(
+                        id = "MutableParams",
+                        severity = ComposeSwingRule.Severity.Info,
+                        description = "Composable function parameters should be immutable",
+                        visitor = ::MutableParameters,
+                        findingMessage = MUTABLE_PARAMS_MESSAGE,
+                    ),
                     MutableStateAutoboxing,
                     ComposeRulesRule(
                         id = "MutableStateParam",
+                        severity = ComposeSwingRule.Severity.Info,
                         description = "Avoid passing MutableState as a parameter",
                         visitor = ::MutableStateParameter,
                         findingMessage = MUTABLE_STATE_PARAM_MESSAGE,
                     ),
                     OpaqueUnitKey,
+                    ComposeRulesRule(
+                        id = "ParameterNaming",
+                        severity = ComposeSwingRule.Severity.Info,
+                        description = "Parameters in Composable functions should follow proper naming conventions",
+                        visitor = ::ParameterNaming,
+                        findingMessage = PARAMETER_NAMING_MESSAGE,
+                    ),
                     ProduceStateDoesNotAssignValue,
                     ComposeRulesRule(
                         id = "RememberContentMissing",
+                        severity = ComposeSwingRule.Severity.Warning,
                         description = "Movable content should be remembered",
                         visitor = ::RememberContentMissing,
                         findingMessage = REMEMBER_CONTENT_MISSING_MESSAGE,
@@ -235,12 +241,21 @@ public object ComposeSwingRuleSets {
                     StateFlowValueCalledInComposition,
                     ComposeRulesRule(
                         id = "StateParam",
+                        severity = ComposeSwingRule.Severity.Info,
                         description = "Avoid passing State as a parameter",
                         visitor = ::StateParameter,
                         findingMessage = STATE_PARAM_MESSAGE,
                     ),
                     UnnecessaryComposable,
                     UnnecessaryLaunchedEffect,
+                    ComposeRulesRule(
+                        id = "UnstableCollections",
+                        severity = ComposeSwingRule.Severity.Info,
+                        description = "Avoid using unstable collections in Composable function signatures",
+                        visitor = ::UnstableCollections,
+                        activeByDefault = false,
+                        findingMessage = UNSTABLE_COLLECTIONS_MESSAGE,
+                    ),
                     VarsWithoutStateBacking,
                 ),
             "androidx-annotations" to
@@ -249,7 +264,11 @@ public object ComposeSwingRuleSets {
                     RestrictedApi,
                     VisibleForTests,
                 ),
-            "compose-swing-internal" to listOf(PreferImportsOverFqn, PublicDataClass),
+            "compose-swing-internal" to
+                listOf(
+                    PreferImportsOverFqn,
+                    PublicDataClass,
+                ),
         )
 }
 

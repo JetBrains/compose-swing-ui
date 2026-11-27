@@ -36,7 +36,7 @@ import org.jetbrains.kotlin.psi.KtVisitorVoid
 internal object MutableStateAutoboxing : ComposeSwingRule {
     override val id = "MutableStateAutoboxing"
     override val description = "Avoid autoboxing when creating MutableState"
-    override val severity = ComposeSwingRule.Severity.Warning
+    override val severity = ComposeSwingRule.Severity.Info
     override val activeByDefault = true
     override val requiresAnalysisApi = true
 

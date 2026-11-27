@@ -12,7 +12,7 @@ import io.nlopez.compose.core.util.obtainAllModifierNames
 import io.nlopez.compose.core.util.rootExpression
 import io.nlopez.compose.core.util.walkBackwards
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
-import org.jetbrains.compose.swing.rules.content.SwingContentEmission
+import org.jetbrains.compose.swing.rules.core.SwingContentEmission
 import org.jetbrains.compose.swing.rules.psi.isLibraryCompanionValue
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtCallableDeclaration

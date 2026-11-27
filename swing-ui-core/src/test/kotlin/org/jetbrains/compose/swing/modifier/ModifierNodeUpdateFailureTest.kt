@@ -278,6 +278,8 @@ class ModifierNodeUpdateFailureTest {
     private class LocalConsumerElement(
         private val events: MutableList<String>,
     ) : SwingModifier.NodeElement<JComponent, LocalConsumerNode>() {
+        override val declaredValues: Map<String, Any?> get() = mapOf("events" to events)
+
         val created = ArrayList<LocalConsumerNode>()
         var fails = false
 
@@ -307,6 +309,13 @@ class ModifierNodeUpdateFailureTest {
         private val events: MutableList<String>,
         override val additive: Boolean,
     ) : SwingModifier.NodeElement<JComponent, LifecycleNode>() {
+        override val declaredValues: Map<String, Any?> get() =
+            mapOf(
+                "key" to key,
+                "events" to events,
+                "additive" to additive,
+            )
+
         val created = ArrayList<LifecycleNode>()
         val updated = ArrayList<LifecycleNode>()
         private var failed = false
@@ -334,6 +343,8 @@ class ModifierNodeUpdateFailureTest {
         private val value: String,
         private val events: MutableList<String>,
     ) : SwingModifier.NodeElement<JComponent, LifecycleNode>() {
+        override val declaredValues: Map<String, Any?> get() = mapOf("value" to value, "events" to events)
+
         override val targetType: Class<JComponent> get() = JComponent::class.java
 
         override val key: Any get() = "slot"
@@ -382,6 +393,8 @@ class ModifierNodeUpdateFailureTest {
     private class OtherSubscriptionElement(
         private val events: MutableList<String>,
     ) : SwingModifier.NodeElement<JComponent, LifecycleNode>() {
+        override val declaredValues: Map<String, Any?> get() = mapOf("events" to events)
+
         override val targetType: Class<JComponent> get() = JComponent::class.java
 
         override val additive: Boolean get() = true
@@ -412,6 +425,8 @@ class ModifierNodeUpdateFailureTest {
     private class FailingAttachElement(
         private val watched: MutableIntState,
     ) : SwingModifier.NodeElement<JComponent, FailingAttachNode>() {
+        override val declaredValues: Map<String, Any?> get() = mapOf("watched" to watched)
+
         val created = ArrayList<FailingAttachNode>()
 
         override val targetType: Class<JComponent> get() = JComponent::class.java

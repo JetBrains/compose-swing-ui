@@ -319,6 +319,8 @@ private data class ReportedSizeElement(
     val width: Int,
     val height: Int,
 ) : LayoutModifierNodeElement<ReportedSizeNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("width" to width, "height" to height)
+
     override fun create(): ReportedSizeNode = ReportedSizeNode(width, height)
 
     override fun update(node: ReportedSizeNode) {

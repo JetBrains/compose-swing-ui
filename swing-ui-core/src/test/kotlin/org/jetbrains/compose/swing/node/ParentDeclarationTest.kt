@@ -541,6 +541,8 @@ class ParentDeclarationTest {
         val data: Any?,
         override val parentProtocol: ParentProtocol<*>,
     ) : ParentDataModifier {
+        override val declaredValues: Map<String, Any?> get() = mapOf("data" to data, "parentProtocol" to parentProtocol)
+
         override fun modifyParentData(parentData: Any?): Any? = data
     }
 
@@ -572,6 +574,8 @@ internal class RecordingLayoutNodeElement(
     override val key: Any = value,
     private val onAttach: (RecordingLayoutNode) -> Unit = {},
 ) : ParentLayoutNodeElement<RecordingLayoutNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("value" to value, "events" to events, "key" to key)
+
     override val parentProtocol: ParentProtocol<*> get() = TestMeasurementParentProtocol
 
     override fun create(): RecordingLayoutNode {
@@ -614,6 +618,13 @@ internal class ChainLayoutNodeElement(
     private val chain: MutableList<SwingModifier.Node>,
     private val sightings: MutableList<String>,
 ) : ParentLayoutNodeElement<ChainLayoutNode>() {
+    override val declaredValues: Map<String, Any?> get() =
+        mapOf(
+            "label" to label,
+            "chain" to chain,
+            "sightings" to sightings,
+        )
+
     override val parentProtocol: ParentProtocol<*> get() = TestMeasurementParentProtocol
 
     /** Keyed by label, so two declared together hold two slots. */

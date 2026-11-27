@@ -376,6 +376,8 @@ private data object RefusedInheritableParentData : ParentDataModifier {
 private data class InheritableByInstanceElement(
     override val inheritable: Boolean,
 ) : ParentLayoutNodeElement<RecordingLayoutNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("inheritable" to inheritable)
+
     override val parentProtocol: ParentProtocol<*> get() = TestMeasurementParentProtocol
 
     override fun create(): RecordingLayoutNode = RecordingLayoutNode(mutableListOf()) {}
@@ -387,6 +389,8 @@ private data class InheritableByInstanceElement(
 private data class AdditiveByInstanceElement(
     override val additive: Boolean,
 ) : ParentLayoutNodeElement<InheritableLayoutNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("additive" to additive)
+
     override val parentProtocol: ParentProtocol<*> get() = TestMeasurementParentProtocol
 
     override val inheritable: Boolean get() = true
@@ -407,6 +411,8 @@ private class ValueLayoutNodeElement(
     private val value: String,
     private val events: MutableList<String>,
 ) : ParentLayoutNodeElement<RecordingLayoutNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("value" to value, "events" to events)
+
     override val parentProtocol: ParentProtocol<*> get() = TestMeasurementParentProtocol
 
     override fun create(): RecordingLayoutNode {
@@ -428,6 +434,8 @@ private class ValueLayoutNodeElement(
 private class FailingUpdateOnceLayoutNodeElement(
     private val events: MutableList<String>,
 ) : ParentLayoutNodeElement<RecordingLayoutNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("events" to events)
+
     private var failed = false
 
     override val parentProtocol: ParentProtocol<*> get() = TestMeasurementParentProtocol
@@ -467,6 +475,8 @@ private object FailingLayoutNodeElement : ParentLayoutNodeElement<RecordingLayou
 private class FailingOnceLayoutNodeElement(
     private val events: MutableList<String>,
 ) : ParentLayoutNodeElement<RecordingLayoutNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("events" to events)
+
     private var failed = false
 
     override val parentProtocol: ParentProtocol<*> get() = TestMeasurementParentProtocol
@@ -493,6 +503,8 @@ private class FailingOnceLayoutNodeElement(
 private class FailingUpdateLayoutNodeElement(
     private val events: MutableList<String>,
 ) : ParentLayoutNodeElement<RecordingLayoutNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("events" to events)
+
     override val parentProtocol: ParentProtocol<*> get() = TestMeasurementParentProtocol
 
     override fun create(): RecordingLayoutNode {

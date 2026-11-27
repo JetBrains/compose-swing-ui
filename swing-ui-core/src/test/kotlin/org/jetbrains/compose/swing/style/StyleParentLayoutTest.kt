@@ -521,6 +521,14 @@ private data class FailingLayoutElement(
     val attachFailure: IllegalArgumentException? = null,
     val updateFailure: IllegalArgumentException? = null,
 ) : ParentLayoutNodeElement<FailureLayoutNode>() {
+    override val declaredValues: Map<String, Any?> get() =
+        mapOf(
+            "key" to key,
+            "amount" to amount,
+            "attachFailure" to attachFailure,
+            "updateFailure" to updateFailure,
+        )
+
     override val parentProtocol: ParentProtocol<*> get() = MeasuringParent
 
     override fun create(): FailureLayoutNode = FailureLayoutNode(amount, attachFailure)
@@ -545,6 +553,8 @@ private class FirstUpdateFailingLayout(
     private val events: MutableList<String>,
     private val failure: IllegalArgumentException,
 ) : ParentLayoutNodeElement<FirstUpdateFailingLayout.Node>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("events" to events, "failure" to failure)
+
     override val parentProtocol: ParentProtocol<*> get() = MeasuringParent
 
     override fun create(): Node = Node(events)

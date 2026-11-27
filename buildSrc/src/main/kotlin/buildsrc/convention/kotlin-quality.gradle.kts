@@ -35,8 +35,9 @@ detekt {
     buildUponDefaultConfig.set(true)
     config.setFrom(rootProject.file("config/detekt/detekt.yml"))
     ignoreFailures.set(false)
-    failOnSeverity.set(FailOnSeverity.Warning)
-    parallel.set(true)
+    failOnSeverity.set(FailOnSeverity.Info)
+    // Off until KT-88461 is fixed: parallel analysis crashes detekt at random.
+    // parallel.set(true)
 }
 
 tasks.withType<Detekt>().configureEach {

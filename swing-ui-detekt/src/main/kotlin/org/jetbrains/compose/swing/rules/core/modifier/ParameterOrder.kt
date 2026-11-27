@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Adapted to the library's host-neutral rule API.
 
-package org.jetbrains.compose.swing.rules.content
+package org.jetbrains.compose.swing.rules.core.modifier
 
 import com.intellij.psi.PsiElement
 import io.nlopez.compose.core.util.composableLambdaTypes
@@ -14,9 +14,7 @@ import org.jetbrains.compose.swing.rules.ComposeRulesConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
-import org.jetbrains.compose.swing.rules.core.modifier.customModifierTypes
-import org.jetbrains.compose.swing.rules.core.modifier.declaresModifier
-import org.jetbrains.compose.swing.rules.core.modifier.isComposable
+import org.jetbrains.compose.swing.rules.core.SwingContentEmission
 import org.jetbrains.kotlin.psi.KtFunction
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtVisitorVoid
@@ -25,7 +23,7 @@ import org.jetbrains.kotlin.psi.KtVisitorVoid
 internal object ParameterOrder : ComposeSwingRule {
     override val id = "ComposableParamOrder"
     override val description = "Parameters in Composable functions should be ordered correctly"
-    override val severity = ComposeSwingRule.Severity.Error
+    override val severity = ComposeSwingRule.Severity.Warning
     override val activeByDefault = true
     override val requiresAnalysisApi = false
 
@@ -35,10 +33,11 @@ internal object ParameterOrder : ComposeSwingRule {
     ): KtVisitorVoid {
         val composeConfig = ComposeRulesConfig(config)
         val customModifierTypes = config.customModifierTypes()
+        val emission = SwingContentEmission(config)
         return object : KtVisitorVoid() {
             override fun visitElement(element: PsiElement) {
                 if (element is KtFunction && element.isComposable()) {
-                    reportParameterOrder(element, reporter, composeConfig, customModifierTypes)
+                    reportParameterOrder(element, reporter, composeConfig, customModifierTypes, emission)
                 }
             }
         }
@@ -49,6 +48,7 @@ internal object ParameterOrder : ComposeSwingRule {
         reporter: ComposeSwingRuleReporter,
         config: ComposeRulesConfig,
         customModifierTypes: Set<String>,
+        emission: SwingContentEmission,
     ) {
         val currentOrder = function.valueParameters
         val file = function.containingKtFile
@@ -57,32 +57,55 @@ internal object ParameterOrder : ComposeSwingRule {
         val trailingLambda = if (hasTrailingFunction) listOf(currentOrder.last()) else emptyList()
         val (withDefaults, withoutDefaults) =
             currentOrder.runIf(hasTrailingFunction) { dropLast(1) }.partition { it.hasDefaultValue() }
-        val sortedWithDefaults =
-            withDefaults.sortedBy { parameter ->
-                when {
-                    !parameter.typeReference.declaresModifier(customModifierTypes) -> 2
-                    parameter.name == "modifier" -> 0
-                    else -> 1
-                }
-            }
+        val sortedWithDefaults = withDefaults.sortedBy { it.modifierOrder(customModifierTypes) }
         val properOrder = withoutDefaults + sortedWithDefaults + trailingLambda
         if (currentOrder == properOrder) return
 
-        // A defaulted non-composable lambda can stay out of order to avoid making it trailing.
-        val shouldBeLenient =
-            !hasTrailingFunction && properOrder.lastOrNull()?.let { lastParam ->
-                val typeRef = lastParam.typeReference
-                lastParam.hasDefaultValue() &&
-                    typeRef?.isLambda(lambdaTypes) == true &&
-                    !typeRef.isComposableLambda(lambdaTypes, file.composableLambdaTypes(config))
-            } == true
-        if (!shouldBeLenient) {
-            reporter.report(function.nameIdentifier ?: function, parameterOrderMessage(properOrder))
-        }
+        val last = properOrder.last()
+        val lastType = last.typeReference
+        val wouldMakeCallbackTrailing =
+            !hasTrailingFunction && last.hasDefaultValue() && lastType?.isLambda(lambdaTypes) == true &&
+                !lastType.isComposableLambda(lambdaTypes, file.composableLambdaTypes(config))
+        val message =
+            when {
+                !wouldMakeCallbackTrailing -> {
+                    parameterOrderMessage(properOrder)
+                }
+
+                withDefaults.first() != sortedWithDefaults.first() && emission.count(function) > 0 -> {
+                    ELEMENT_PARAMETER_ORDER_MESSAGE
+                }
+
+                // Keeping an optional callback nontrailing does not change where required parameters belong.
+                withoutDefaults != currentOrder.take(withoutDefaults.size) -> {
+                    requiredParametersFirstMessage(withoutDefaults)
+                }
+
+                else -> {
+                    return
+                }
+            }
+        reporter.report(function.nameIdentifier ?: function, message)
     }
 }
+
+private fun KtParameter.modifierOrder(customModifierTypes: Set<String>): Int =
+    when {
+        !typeReference.declaresModifier(customModifierTypes) -> 2
+        name == "modifier" -> 0
+        else -> 1
+    }
 
 private fun parameterOrderMessage(properOrder: List<KtParameter>): String =
     "The parameters of this composable are out of order. Consistent ordering makes composable calls easier to read. " +
         "Put required parameters first, followed by defaulted modifiers and other defaulted parameters. " +
         "Keep any trailing lambda last. Use this order: ${properOrder.joinToString { it.name.orEmpty() }}."
+
+private fun requiredParametersFirstMessage(required: List<KtParameter>): String =
+    "Required parameters should come before optional parameters so callers can pass them by position. " +
+        "Start with ${required.joinToString { "`${it.name}`" }}."
+
+private const val ELEMENT_PARAMETER_ORDER_MESSAGE =
+    "The parameters of this element are out of order. Put required parameters first. Make the defaulted modifier " +
+        "the first optional parameter so callers can pass it by position. Reserve trailing lambdas for content. " +
+        "If callers must handle the event, make its callback required and place it before the modifier."

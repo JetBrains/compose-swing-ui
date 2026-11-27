@@ -42,12 +42,6 @@ compose-swing-core:
   ModifierMissing:
     excludes: ["**/src/fixtures/**"]
 
-compose-swing-content:
-  ParameterNaming:
-    excludes: ["**/src/fixtures/**"]
-    # Settlement is this library's own vocabulary, and the callback fires once the value has settled.
-    allowedLambdaParameterNames: ['onValueSettled']
-
 compose-runtime:
   CompositionLocalAllowlist:
     excludes: ["**/src/test/**", "**/src/testFixtures/**"]
@@ -60,6 +54,10 @@ compose-runtime:
     excludes: ["**/src/fixtures/**"]
   MutableStateAutoboxing:
     excludes: ["**/src/test/**"]
+  ParameterNaming:
+    excludes: ["**/src/fixtures/**"]
+    # Settlement is this library's own vocabulary, and the callback fires once the value has settled.
+    allowedLambdaParameterNames: ['onValueSettled']
   StateParam:
     excludes: ["**/src/test/**"]
   VarsWithoutStateBacking:
