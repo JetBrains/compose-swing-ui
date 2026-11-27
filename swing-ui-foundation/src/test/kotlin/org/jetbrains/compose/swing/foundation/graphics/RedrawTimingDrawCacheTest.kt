@@ -534,7 +534,9 @@ private fun StockPanelNode(labelCount: Int) {
 
 @Composable
 private fun LabelNodes(labelCount: Int) {
-    repeat(labelCount) { SwingNode(factory = { CountingLabel() }) }
+    repeat(labelCount) {
+        SwingNode(factory = { CountingLabel() })
+    }
 }
 
 private suspend fun ComposeSwingTest.redrawAndDeliver(node: CachingNode) {

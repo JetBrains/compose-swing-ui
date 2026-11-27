@@ -15,6 +15,7 @@ import org.jetbrains.compose.swing.animation.core.tween
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
+import org.jetbrains.compose.swing.foundation.layout.SwingParentLayout
 import org.jetbrains.compose.swing.foundation.layout.WRAPPING_TEXT
 import org.jetbrains.compose.swing.foundation.layout.aspectRatio
 import org.jetbrains.compose.swing.foundation.layout.cyclesUntilStable
@@ -30,11 +31,9 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.Arguments.arguments
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
-import java.awt.Component
 import java.awt.Container
 import java.awt.Dimension
 import java.awt.FlowLayout
-import java.awt.LayoutManager
 import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JPanel
@@ -106,26 +105,13 @@ class AnimatedVisibilityStockParentSizeTest {
         val ownWidth = 320
         mainClock.autoAdvance = false
         val layout =
-            object : LayoutManager {
-                override fun layoutContainer(parent: Container) {
-                    val child = parent.getComponent(0)
-                    for (width in reads.widths) {
-                        if (width != null) child.setSize(width, 0)
-                        child.preferredSize
-                    }
-                    child.setBounds(0, 0, 0, child.preferredSize.height)
+            SwingParentLayout(preferred = { Dimension() }) { parent ->
+                val child = parent.getComponent(0)
+                for (width in reads.widths) {
+                    if (width != null) child.setSize(width, 0)
+                    child.preferredSize
                 }
-
-                override fun preferredLayoutSize(parent: Container): Dimension = Dimension()
-
-                override fun minimumLayoutSize(parent: Container): Dimension = Dimension()
-
-                override fun addLayoutComponent(
-                    name: String?,
-                    component: Component,
-                ) = Unit
-
-                override fun removeLayoutComponent(component: Component) = Unit
+                child.setBounds(0, 0, 0, child.preferredSize.height)
             }
         setContent {
             SwingNode(factory = { JPanel(layout) }) {

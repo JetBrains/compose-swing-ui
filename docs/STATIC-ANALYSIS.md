@@ -2182,9 +2182,241 @@ Label("$seconds s", modifier = modifier)
 </tbody>
 </table>
 
+## Compose Swing UI foundation rules
+
+Rule-set ID `compose-swing-foundation`.
+
+### ComponentBoundCallInDrawScope
+
+Drawing should update when the data it displays changes. Compose observes snapshot state read during drawing. A Swing image can finish loading or advance to its next frame while the `Image` instance stays the same. Use `DrawScope.drawImage` so those updates request a repaint of the surface displaying the image. A `BufferedImage` or `VolatileImage` needs no image observer.
+
+Icons, borders, UI delegates and text drawing can also depend on the appearance of the component being drawn. Use the scope's `drawIcon` or `drawText` where applicable. A draw modifier node can pass its own `component` to a Swing API that needs it.
+
+<!--- INCLUDE example-ComponentBoundCallInDrawScope-(?:reported|instead)\.kt
+@Composable
+fun Avatar(image: Image, modifier: SwingModifier = SwingModifier) {
+-->
+
+<!--- SUFFIX example-ComponentBoundCallInDrawScope-(?:reported|instead)\.kt
+}
+-->
+
+<!--- INCLUDE example-ComponentBoundCallInDrawScope-icon-(?:reported|instead)\.kt
+@Composable
+fun StatusGlyph(icon: Icon, modifier: SwingModifier = SwingModifier) {
+-->
+
+<!--- SUFFIX example-ComponentBoundCallInDrawScope-icon-(?:reported|instead)\.kt
+}
+-->
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x26A0;&#xFE0F; Warning</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+Canvas(modifier = modifier) {
+    // The image does not redraw when it finishes loading or advances to the next frame.
+    graphics.drawImage(image, 0, 0, width, height, null)
+}
+```
+
+<!--- KNIT reported/example-ComponentBoundCallInDrawScope-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+Canvas(modifier = modifier) {
+    drawImage(image, 0f, 0f, width.toFloat(), height.toFloat())
+}
+```
+
+<!--- KNIT example-ComponentBoundCallInDrawScope-instead.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+Canvas(modifier = modifier) {
+    // The icon gets no component, so it cannot ask for its next frame.
+    icon.paintIcon(null, graphics, (width - icon.iconWidth) / 2, (height - icon.iconHeight) / 2)
+}
+```
+
+<!--- KNIT reported/example-ComponentBoundCallInDrawScope-icon-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+Canvas(modifier = modifier) {
+    drawIcon(icon, (width - icon.iconWidth) / 2, (height - icon.iconHeight) / 2)
+}
+```
+
+<!--- KNIT example-ComponentBoundCallInDrawScope-icon-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
+
+### PreferFoundationLayout
+
+In a module that uses Compose, the rule suggests a Foundation layout for a direct implementation of `LayoutManager` or `LayoutManager2`. A `Row`, `Column` or `Box` lets callers declare each child's placement alongside its content. Use `Layout` with a measure policy for a custom arrangement. When snapshot state changes, `Layout` remeasures if the policy read that state during measurement, or repeats placement if it read the state only while placing children. See [A layout of your own](CUSTOM-CONTAINERS.md#a-layout-of-your-own).
+
+The rule also reports a `getPreferredSize`, `getMinimumSize` or `getMaximumSize` override that reads the component's own `width`, `height`, `size`, `bounds`, `x` or `y`. Those bounds come from an earlier layout pass, so the answer follows the previous pass and the layout may need another pass to settle. Size the content with `Layout` and a measure policy, or an existing Foundation layout. The rule allows `Constrainable` components, which can measure at the extent the parent offers.
+
+<!--- INCLUDE example-PreferFoundationLayout-instead\.kt
+@Composable
+fun Stack(modifier: SwingModifier = SwingModifier, content: @Composable ColumnScope.() -> Unit) {
+-->
+
+<!--- INCLUDE example-PreferFoundationLayout-size-getter-instead\.kt
+@Composable
+fun ConstrainedScope.Banner(modifier: SwingModifier = SwingModifier) {
+-->
+
+<!--- SUFFIX example-PreferFoundationLayout-(?:size-getter-)?instead\.kt
+}
+-->
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x2139;&#xFE0F; Info</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+interface StackLayoutManager : LayoutManager
+```
+
+<!--- KNIT reported/example-PreferFoundationLayout-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+Column(modifier = modifier, content = content)
+```
+
+<!--- KNIT example-PreferFoundationLayout-instead.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+class Banner : JLabel("Banner") {
+    override fun getPreferredSize() = Dimension(width, width * 9 / 16)
+}
+```
+
+<!--- KNIT reported/example-PreferFoundationLayout-size-getter-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+Label("Banner", modifier = modifier.aspectRatio(16f / 9f))
+```
+
+<!--- KNIT example-PreferFoundationLayout-size-getter-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
+
+### PreferCanvasDrawing
+
+Use `Canvas` for a component whose purpose is custom drawing. Its draw scope starts inside the border and participates in the Foundation decoration order. Reading snapshot state in the `Canvas` draw block makes the canvas repaint when that state changes, while a plain Swing component that reads it in `paintComponent` must arrange its own repaint. A Swing `paintComponent(Graphics)` override receives the component's full drawing area, including its insets. The rule reports such custom drawing in a component built by `SwingNode` or `MenuNode`. Keep a custom widget that needs its own look-and-feel delegate. For drawing around existing content, use `drawBehind` or `drawWithContent` on a component that implements `Decoratable`, such as `Box`. See [Drawing with `Canvas` and `DrawScope`](FOUNDATION.md#drawing-with-canvas-and-drawscope).
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x2139;&#xFE0F; Info</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+private class Dot : JComponent() {
+    override fun paintComponent(graphics: Graphics) {
+        graphics.color = Color.BLUE
+        graphics.fillOval(0, 0, width, height)
+    }
+}
+
+@Composable
+fun BlueDot(modifier: SwingModifier = SwingModifier) {
+    // The component draws itself, outside the library's drawing order.
+    SwingNode(factory = { Dot() }, modifier = modifier)
+}
+```
+
+<!--- KNIT reported/example-PreferCanvasDrawing-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+@Composable
+fun BlueDot(modifier: SwingModifier = SwingModifier) {
+    // The drawing runs inside the component's border and the decoration order.
+    Canvas(modifier = modifier) {
+        drawOval(Color.BLUE)
+    }
+}
+```
+
+<!--- KNIT example-PreferCanvasDrawing-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
+
 ## Compose Swing UI component rules
 
 Rule-set ID `compose-swing-components`.
+
+### PreferComposableCells
+
+For a custom cell, declare the display content on the list, combo box, table or tree. The cell scope supplies selection and focus state. Swing reuses the renderer to paint different items, so a composable cell is display-only and its remembered state does not belong to an individual row. The rule reports Swing cell renderer declarations and direct renderer installation. To keep an existing list or combo box renderer, pass it through `SwingModifier.listItemRenderer`.
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x2139;&#xFE0F; Info</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+class NameRenderer : DefaultListCellRenderer() {
+    override fun setText(text: String?) = super.setText(text?.uppercase())
+}
+
+@Composable
+fun Names(names: ListModel<String>, modifier: SwingModifier = SwingModifier) {
+    // The list uses the Swing renderer supplied by the factory.
+    ListBox(factory = { JList<String>().apply { cellRenderer = NameRenderer() } }, model = names, state = null, modifier = modifier)
+}
+```
+
+<!--- KNIT reported/example-PreferComposableCells-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+@Composable
+fun Names(names: ListModel<String>, modifier: SwingModifier = SwingModifier) {
+    ListBox(model = names, modifier = modifier, itemContent = { Label(it.uppercase()) })
+}
+```
+
+<!--- KNIT example-PreferComposableCells-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
 
 ### RevealApiBypassed
 

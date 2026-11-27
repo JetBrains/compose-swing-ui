@@ -16,11 +16,8 @@ import org.jetbrains.compose.swing.test.interaction.onParent
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.jetbrains.compose.swing.withRecordedRepaints
 import java.awt.BorderLayout
-import java.awt.Component
 import java.awt.Container
-import java.awt.Dimension
 import java.awt.FlowLayout
-import java.awt.LayoutManager
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.OverlayLayout
@@ -29,6 +26,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 /**
  * A [PanelLayout] written outside the library, with a [PanelScope] of its own, lays out a [Panel] the way
@@ -113,28 +111,29 @@ class PanelLayoutExtensionTest {
 
     @Test
     fun aParameterTheManagerMeasuresWithRevalidatesAndOneItPlacesWithOnlyLaysOut() = runComposeSwingTest {
-        var inset by mutableIntStateOf(0)
-        var shift by mutableIntStateOf(0)
+        var hgap by mutableIntStateOf(0)
+        var alignment by mutableIntStateOf(FlowLayout.LEFT)
         setContent {
-            Panel(Shifted(inset, shift), style = { preferredSize(200, 40) }) { Label("child") }
+            Panel(Shifted(hgap, alignment), style = { preferredSize(200, 40) }) { Label("child") }
         }
         val panel = onNodeWithText("child").onParent().fetch<JPanel>()
         val child = onNodeWithText("child").fetch<JLabel>()
         val manager = panel.layout
 
         withRecordedRepaints { recorded ->
-            shift = 7
+            alignment = FlowLayout.RIGHT
             awaitIdle()
 
             assertSame(manager, panel.layout, "a parameter change should keep the manager")
-            assertEquals(7, child.x, "a placement parameter should move the child")
+            assertTrue(panel.width > child.width + 11, "the panel should be wide enough for the shift to be observable")
+            assertEquals(panel.width - child.width, child.x, "a placement parameter should move the child")
             recorded.assertAskedForNoLayout(panel, "a placement parameter")
         }
         withRecordedRepaints { recorded ->
-            inset = 11
+            hgap = 11
             awaitIdle()
 
-            assertEquals(18, child.x, "a measured parameter should move the child")
+            assertEquals(panel.width - child.width - 11, child.x, "a measured parameter should move the child")
             recorded.assertAskedForLayout(panel, "a measured parameter")
         }
     }
@@ -196,41 +195,20 @@ private object Rounded : PanelLayout<PanelScope>(PlainScope) {
     }
 }
 
-/** Places the children [inset] plus [shift] from the left edge; only [inset] is part of what it measures. */
-private class ShiftedLayout : LayoutManager {
-    var inset = 0
-    var shift = 0
-
-    override fun addLayoutComponent(
-        name: String?,
-        comp: Component,
-    ) = Unit
-
-    override fun removeLayoutComponent(comp: Component) = Unit
-
-    override fun preferredLayoutSize(parent: Container): Dimension =
-        parent.getComponent(0).preferredSize.let { Dimension(2 * inset + it.width, it.height) }
-
-    override fun minimumLayoutSize(parent: Container): Dimension = preferredLayoutSize(parent)
-
-    override fun layoutContainer(parent: Container) {
-        for (child in parent.components) {
-            child.setBounds(inset + shift, 0, child.preferredSize.width, child.preferredSize.height)
-        }
-    }
-}
-
-/** A layout of your own that asks for the pass each of its two parameters needs. */
+/**
+ * A layout of your own that asks for the pass each of its parameters needs:
+ * [hgap] is measured, [alignment] only places.
+ */
 private data class Shifted(
-    val inset: Int,
-    val shift: Int,
+    val hgap: Int,
+    val alignment: Int,
 ) : PanelLayout<PanelScope>(PlainScope) {
     override fun <C : Container> installOn(updater: SwingNodeUpdater<C>) {
-        updater.installManager({ ShiftedLayout() }) { manager ->
-            val measured = manager.inset != inset
-            val placed = manager.shift != shift
-            manager.inset = inset
-            manager.shift = shift
+        updater.installManager({ FlowLayout(FlowLayout.LEFT, 0, 0) }) { manager ->
+            val measured = manager.hgap != hgap
+            val placed = manager.alignment != alignment
+            manager.hgap = hgap
+            manager.alignment = alignment
             if (measured) {
                 revalidate()
             } else if (placed) {

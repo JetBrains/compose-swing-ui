@@ -19,7 +19,7 @@ import java.util.Objects
  * @param onLayout runs after the delegate lays out the parent.
  */
 public open class RecordingLayout(
-    private val delegate: LayoutManager = EmptyLayoutManager,
+    private val delegate: LayoutManager? = null,
     private val onLayout: (Container) -> Unit = {},
 ) : LayoutManager2 {
     /** Every child registration, in call order. */
@@ -41,7 +41,7 @@ public open class RecordingLayout(
         registrations += LayoutRegistration(component, constraints)
         val layoutManager2 = delegate as? LayoutManager2
         if (layoutManager2 == null) {
-            delegate.addLayoutComponent(constraints as? String, component)
+            delegate?.addLayoutComponent(constraints as? String, component)
         } else {
             layoutManager2.addLayoutComponent(component, constraints)
         }
@@ -52,21 +52,22 @@ public open class RecordingLayout(
         component: Component,
     ) {
         registrations += LayoutRegistration(component, name)
-        delegate.addLayoutComponent(name, component)
+        delegate?.addLayoutComponent(name, component)
     }
 
     override fun removeLayoutComponent(component: Component) {
         removals += component
-        delegate.removeLayoutComponent(component)
+        delegate?.removeLayoutComponent(component)
     }
 
-    override fun preferredLayoutSize(parent: Container): Dimension = delegate.preferredLayoutSize(parent)
+    override fun preferredLayoutSize(parent: Container): Dimension =
+        delegate?.preferredLayoutSize(parent) ?: Dimension()
 
-    override fun minimumLayoutSize(parent: Container): Dimension = delegate.minimumLayoutSize(parent)
+    override fun minimumLayoutSize(parent: Container): Dimension = delegate?.minimumLayoutSize(parent) ?: Dimension()
 
     override fun layoutContainer(parent: Container) {
         layouts += parent
-        delegate.layoutContainer(parent)
+        delegate?.layoutContainer(parent)
         onLayout(parent)
     }
 
@@ -105,7 +106,7 @@ public class LayoutRegistration(
  * The default delegate has empty preferred and minimum sizes and lays out nothing.
  */
 public open class RecordingMeasurementLayout(
-    delegate: LayoutManager = EmptyLayoutManager,
+    delegate: LayoutManager? = null,
 ) : RecordingLayout(delegate),
     MeasurementLayoutManager {
     /** Every declaration, in call order. */
@@ -153,19 +154,4 @@ public class LayoutDeclaration(
 
     override fun toString(): String =
         "LayoutDeclaration(component=$component, parentData=$parentData, elements=$elements)"
-}
-
-private object EmptyLayoutManager : LayoutManager {
-    override fun addLayoutComponent(
-        name: String?,
-        component: Component,
-    ): Unit = Unit
-
-    override fun removeLayoutComponent(component: Component): Unit = Unit
-
-    override fun preferredLayoutSize(parent: Container): Dimension = Dimension()
-
-    override fun minimumLayoutSize(parent: Container): Dimension = Dimension()
-
-    override fun layoutContainer(parent: Container): Unit = Unit
 }

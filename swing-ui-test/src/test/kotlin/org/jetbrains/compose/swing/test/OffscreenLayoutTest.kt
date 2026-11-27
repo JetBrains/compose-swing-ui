@@ -10,6 +10,7 @@ import java.awt.BorderLayout
 import java.awt.Canvas
 import java.awt.Container
 import java.awt.Dimension
+import java.awt.FlowLayout
 import javax.swing.JLabel
 import javax.swing.JMenu
 import javax.swing.JMenuBar
@@ -87,6 +88,20 @@ class OffscreenLayoutTest {
         canvas.layoutOffscreen(Dimension(WIDTH, HEIGHT))
 
         assertEquals(Dimension(WIDTH, HEIGHT), canvas.size)
+    }
+
+    @Test
+    fun aTreeUnderAPlainContainerIsLaidOut() = runComposeSwingTest {
+        val child = JPanel().apply { preferredSize = Dimension(40, 20) }
+        val reference =
+            Container().apply {
+                layout = FlowLayout()
+                add(child)
+            }
+
+        reference.layoutOffscreen(Dimension(100, 50))
+
+        assertEquals(Dimension(40, 20), child.size, "a child of a plain container must be laid out")
     }
 
     /** Places its first child at the size it measured, measuring again only once it is invalidated. */

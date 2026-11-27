@@ -53,6 +53,9 @@ import kotlin.math.ceil
  *   Several images can share one state.
  * @param antialias whether to smooth shape edges. Defaults to `true`.
  */
+@Suppress("PreferCanvasDrawing")
+// The SVG renderer takes the component it paints on as its image observer and repaint target, so the surface is
+// the component the renderer draws on; a draw scope hands it only a Graphics2D.
 @Composable
 public fun SvgImage(
     document: SVGDocument,

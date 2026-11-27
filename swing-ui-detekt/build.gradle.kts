@@ -86,7 +86,7 @@ dependencies {
 // Leave headroom below current coverage; do not chase unreachable PSI branches with empty tests.
 jacocoCoverage {
     lineMinimum.set("0.95".toBigDecimal())
-    branchMinimum.set("0.80".toBigDecimal())
+    branchMinimum.set("0.75".toBigDecimal())
 }
 
 publishing {

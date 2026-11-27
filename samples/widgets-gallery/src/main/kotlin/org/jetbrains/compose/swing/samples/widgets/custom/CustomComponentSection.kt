@@ -102,6 +102,9 @@ private fun StarRating(
                 }
             }
         }
+    // The component stands in for an existing Swing widget,
+    // so the section hosts it through SwingNode.
+    @Suppress("PreferCanvasDrawing")
     SwingNode(
         factory = { StarRatingComponent() },
         modifier =

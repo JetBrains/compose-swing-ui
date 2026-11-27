@@ -1,6 +1,7 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.test
 
+import org.jetbrains.compose.swing.RecordingLayout
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.layout.Panel
@@ -14,12 +15,9 @@ import org.junit.jupiter.api.TestFactory
 import java.awt.BorderLayout
 import java.awt.Canvas
 import java.awt.Color
-import java.awt.Component
-import java.awt.Container
 import java.awt.Dimension
 import java.awt.FlowLayout
 import java.awt.Font
-import java.awt.LayoutManager
 import java.awt.Point
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
@@ -141,12 +139,12 @@ class ComponentTreeEquivalenceTest {
 
     @Test
     fun aLayoutOfTheCallersOwnIsNamedByItsOwnType() = runComposeSwingTest {
-        val reference = JPanel(FixedLayout())
+        val reference = JPanel(RecordingLayout())
         val actual = JPanel(FlowLayout())
 
         val failure = assertFailsWith<AssertionError> { assertComponentTreesEquivalent(reference, actual) }
 
-        assertContains(failure.message.orEmpty(), "layout: expected <FixedLayout>, actual <FlowLayout>")
+        assertContains(failure.message.orEmpty(), "layout: expected <RecordingLayout>, actual <FlowLayout>")
     }
 
     @Test
@@ -612,22 +610,6 @@ class ComponentTreeEquivalenceTest {
             },
             BorderLayout.CENTER,
         )
-    }
-
-    /** A layout of the caller's own, standing for no JDK layout manager at all. */
-    private class FixedLayout : LayoutManager {
-        override fun addLayoutComponent(
-            name: String?,
-            component: Component?,
-        ) = Unit
-
-        override fun removeLayoutComponent(component: Component?) = Unit
-
-        override fun preferredLayoutSize(parent: Container?): Dimension = Dimension()
-
-        override fun minimumLayoutSize(parent: Container?): Dimension = Dimension()
-
-        override fun layoutContainer(parent: Container?) = Unit
     }
 
     /** A widget subclassed for bookkeeping of its own, as a benchmark counting paints subclasses one. */

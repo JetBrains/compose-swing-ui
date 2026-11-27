@@ -163,7 +163,21 @@ compose-swing-core:
     severity: warning
     additionalReportedFunctions: []
 
+compose-swing-foundation:
+  ComponentBoundCallInDrawScope:
+    active: true
+    severity: warning
+  PreferFoundationLayout:
+    active: true
+    severity: info
+  PreferCanvasDrawing:
+    active: true
+    severity: info
+
 compose-swing-components:
+  PreferComposableCells:
+    active: true
+    severity: info
   RevealApiBypassed:
     active: true
     severity: info

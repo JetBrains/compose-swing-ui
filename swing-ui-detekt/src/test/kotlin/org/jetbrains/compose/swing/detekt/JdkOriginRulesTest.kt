@@ -36,6 +36,36 @@ class JdkOriginRulesTest {
         assertEquals(listOf("validate()"), lint("SwingInvalidationInComposition", code).textsIn(code))
     }
 
+    @Test
+    fun `an install a library list declares itself is not a renderer install`() {
+        val code = listSource("list.setCellRenderer(\"card\")")
+
+        assertEquals(emptyList(), lintCells(code).textsIn(code))
+    }
+
+    @Test
+    fun `an install a library list overrides from the JDK is still a renderer install`() {
+        val code = listSource("list.setCellRenderer(renderer)")
+
+        assertEquals(listOf("setCellRenderer(renderer)"), lintCells(code).textsIn(code))
+    }
+
+    private fun lintCells(code: String) =
+        assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("PreferComposableCells"))
+            .lintWithContext(environment, code)
+
+    private fun listSource(body: String): String =
+        """
+        package sample
+
+        import javax.swing.ListCellRenderer
+        import org.jetbrains.compose.swing.detekt.fixture.LibraryList
+
+        fun install(list: LibraryList, renderer: ListCellRenderer<String>) {
+            $body
+        }
+        """.trimIndent()
+
     private fun lint(
         ruleId: String,
         code: String,

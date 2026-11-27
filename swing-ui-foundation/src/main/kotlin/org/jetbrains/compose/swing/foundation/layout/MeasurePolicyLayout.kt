@@ -41,6 +41,10 @@ import javax.swing.CellRendererPane
  * @param policy the initial policy used to measure and place this container's children.
  * @property parentDataProtocol the parent data [policy] reads, the same instance while the layout is composed.
  */
+@Suppress(
+    // The measure-policy implementation that Layout runs on.
+    "PreferFoundationLayout",
+)
 internal class MeasurePolicyLayout(
     policy: MeasurePolicy,
     val parentDataProtocol: LayoutParentDataProtocol? = null,

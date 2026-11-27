@@ -14,6 +14,7 @@ import org.jetbrains.compose.swing.rules.androidx.RestrictedApi
 import org.jetbrains.compose.swing.rules.androidx.VisibleForTests
 import org.jetbrains.compose.swing.rules.animation.UnusedAnimatedContentTargetState
 import org.jetbrains.compose.swing.rules.animation.UnusedTransitionTargetState
+import org.jetbrains.compose.swing.rules.components.PreferComposableCells
 import org.jetbrains.compose.swing.rules.components.RevealApiBypassed
 import org.jetbrains.compose.swing.rules.components.SwingNodeFactoryBuildsWrappedComponent
 import org.jetbrains.compose.swing.rules.components.UnheldColumnComparator
@@ -62,6 +63,9 @@ import org.jetbrains.compose.swing.rules.core.preview.PreviewNaming
 import org.jetbrains.compose.swing.rules.core.preview.PreviewNeedsComposableAnnotation
 import org.jetbrains.compose.swing.rules.core.preview.PreviewPublic
 import org.jetbrains.compose.swing.rules.core.preview.PreviewSignature
+import org.jetbrains.compose.swing.rules.foundation.ComponentBoundCallInDrawScope
+import org.jetbrains.compose.swing.rules.foundation.PreferCanvasDrawing
+import org.jetbrains.compose.swing.rules.foundation.PreferFoundationLayout
 import org.jetbrains.compose.swing.rules.internal.MissingLicenseHeader
 import org.jetbrains.compose.swing.rules.internal.NoUselessWrapperFunctions
 import org.jetbrains.compose.swing.rules.internal.PreferImportsOverFqn
@@ -177,8 +181,11 @@ public object ComposeSwingRuleSets {
                     SynchronousRecursiveValidation,
                     WorkScheduledDuringComposition,
                 ),
+            "compose-swing-foundation" to
+                listOf(ComponentBoundCallInDrawScope, PreferFoundationLayout, PreferCanvasDrawing),
             "compose-swing-components" to
                 listOf(
+                    PreferComposableCells,
                     RevealApiBypassed,
                     SwingNodeFactoryBuildsWrappedComponent,
                     UnheldColumnComparator,

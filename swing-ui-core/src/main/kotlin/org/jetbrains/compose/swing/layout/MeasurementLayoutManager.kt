@@ -21,6 +21,10 @@ import java.awt.LayoutManager2
  * A layout manager that does not implement this interface receives ordinary `LayoutManager2` parent-data
  * registration and cannot accept remaining parent-layout elements.
  */
+@Suppress(
+    // The measure-policy implementation that Layout runs on.
+    "PreferFoundationLayout",
+)
 public interface MeasurementLayoutManager : LayoutManager2 {
     /** Declares how [component] is placed and measured by this parent. */
     public fun declareComponentLayout(

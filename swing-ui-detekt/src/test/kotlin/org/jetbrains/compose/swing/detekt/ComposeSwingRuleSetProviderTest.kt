@@ -118,8 +118,15 @@ class ComposeSwingRuleSetProviderTest {
                     "SynchronousRecursiveValidation",
                     "WorkScheduledDuringComposition",
                 ),
+            "compose-swing-foundation" to
+                setOf(
+                    "ComponentBoundCallInDrawScope",
+                    "PreferFoundationLayout",
+                    "PreferCanvasDrawing",
+                ),
             "compose-swing-components" to
                 setOf(
+                    "PreferComposableCells",
                     "RevealApiBypassed",
                     "SwingNodeFactoryBuildsWrappedComponent",
                     "UnheldColumnComparator",

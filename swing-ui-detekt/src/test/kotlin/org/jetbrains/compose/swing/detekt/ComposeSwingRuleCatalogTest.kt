@@ -106,6 +106,7 @@ class ComposeSwingRuleCatalogTest {
             ComposeSwingRule.Severity.Warning to
                 listOf(
                     "AutoboxingStateValueProperty",
+                    "ComponentBoundCallInDrawScope",
                     "ComposableLambdaParameterNaming",
                     "ComposableLambdaParameterPosition",
                     "ComposableNaming",
@@ -162,6 +163,9 @@ class ComposeSwingRuleCatalogTest {
                     "MutableStateAutoboxing",
                     "MutableStateParam",
                     "ParameterNaming",
+                    "PreferCanvasDrawing",
+                    "PreferComposableCells",
+                    "PreferFoundationLayout",
                     "PreferImportsOverFqn",
                     "PreviewAnnotationNaming",
                     "PreviewNaming",
@@ -181,6 +185,7 @@ class ComposeSwingRuleCatalogTest {
         assertEquals(
             setOf(
                 "compose-swing-core",
+                "compose-swing-foundation",
                 "compose-swing-components",
                 "compose-swing-animation",
                 "compose-runtime",

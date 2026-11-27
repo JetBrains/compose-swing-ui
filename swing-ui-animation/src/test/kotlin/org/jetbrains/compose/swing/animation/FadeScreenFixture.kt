@@ -93,7 +93,9 @@ internal suspend fun ComposeSwingTest.mountFade(
                 modifier = (if (inWindow) SwingModifier.then(fixture.tap) else SwingModifier).then(parent.modifier),
                 enter = EnterTransition.None,
                 exit = fadeOut(tween(480, easing = LinearEasing)),
-            ) { SwingNode(factory = { FadeLeaf() }, modifier = SwingModifier.styleable { preferredSize(60, 40) }) }
+            ) {
+                SwingNode(factory = { FadeLeaf() }, modifier = SwingModifier.styleable { preferredSize(60, 40) })
+            }
         }
     }
     if (inWindow) {

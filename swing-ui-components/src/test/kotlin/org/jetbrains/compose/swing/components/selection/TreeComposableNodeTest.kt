@@ -300,6 +300,8 @@ class TreeComposableNodeTest {
         val factorysRenderer = DefaultTreeCellRenderer()
         var composableNodes by mutableStateOf(true)
         setContent {
+            // The test installs a non-library renderer on a factory-built tree to check it is restored.
+            @Suppress("PreferComposableCells")
             Tree(
                 factory = { JTree().apply { cellRenderer = factorysRenderer } },
                 root = sample,

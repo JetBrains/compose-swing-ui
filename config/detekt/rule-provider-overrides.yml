@@ -10,4 +10,5 @@ config:
     - "compose-swing-animation"
     - "compose-swing-components"
     - "compose-swing-core"
+    - "compose-swing-foundation"
     - "compose-swing-internal"
