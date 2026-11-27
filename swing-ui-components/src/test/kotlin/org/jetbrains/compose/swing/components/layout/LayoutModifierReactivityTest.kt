@@ -2,6 +2,7 @@
 package org.jetbrains.compose.swing.components.layout
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -23,6 +24,22 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /**
+ * What a container under test is declared with: the name element it carries, unless [declaredName] is null.
+ *
+ * Equal scopes hold equal names, so a recomposition that leaves the name alone skips the content composed in it.
+ */
+@Immutable
+class DeclaredNameScope internal constructor(
+    private val declaredName: String?,
+) {
+    fun SwingModifier.named(): SwingModifier = declaredName?.let { name(it) } ?: this
+
+    override fun equals(other: Any?): Boolean = other is DeclaredNameScope && other.declaredName == declaredName
+
+    override fun hashCode(): Int = declaredName.hashCode()
+}
+
+/**
  * A container's `modifier` is composition state like any other: the property an element carries
  * reaches the container on the composition that declares it, follows a later value, and is handed
  * back to what the container held on its own once the element is dropped.
@@ -38,10 +55,10 @@ class LayoutModifierReactivityTest {
     private suspend fun ComposeSwingTest.assertTheModifierIsFollowed(
         subject: String,
         target: ComposeSwingTest.() -> JComponent = { onRoot().onChild().fetch<JComponent>() },
-        container: @Composable (SwingModifier) -> Unit,
+        container: @Composable DeclaredNameScope.() -> Unit,
     ) {
         var declared by mutableStateOf<String?>("first")
-        setContent { container(declared?.let { SwingModifier.name(it) } ?: SwingModifier) }
+        setContent { DeclaredNameScope(declared).container() }
 
         assertEquals("first", target().name, "$subject: the declared name")
 
@@ -55,62 +72,63 @@ class LayoutModifierReactivityTest {
     }
 
     @TestFactory
-    fun containersFollowTheirModifier(): List<DynamicTest> = listOf<Pair<String, @Composable (SwingModifier) -> Unit>>(
-        "PanelLayout.Border" to { modifier ->
-            Panel(PanelLayout.Border(), modifier = modifier) { Label("child", SwingModifier.center()) }
-        },
-        "Box" to { modifier ->
-            Panel(PanelLayout.Box(), modifier = modifier) { Label("child") }
-        },
-        "Row" to { modifier ->
-            Panel(PanelLayout.Box(axis = BoxLayout.X_AXIS), modifier = modifier) { Label("child") }
-        },
-        "PanelLayout.Card" to { modifier ->
-            Panel(PanelLayout.Card(selectedCard = "only"), modifier = modifier) {
-                Label("child", SwingModifier.card("only"))
+    fun containersFollowTheirModifier(): List<DynamicTest> =
+        listOf<Pair<String, @Composable DeclaredNameScope.() -> Unit>>(
+            "PanelLayout.Border" to {
+                Panel(PanelLayout.Border(), modifier = SwingModifier.named()) { Label("child", SwingModifier.center()) }
+            },
+            "Box" to {
+                Panel(PanelLayout.Box(), modifier = SwingModifier.named()) { Label("child") }
+            },
+            "Row" to {
+                Panel(PanelLayout.Box(axis = BoxLayout.X_AXIS), modifier = SwingModifier.named()) { Label("child") }
+            },
+            "PanelLayout.Card" to {
+                Panel(PanelLayout.Card(selectedCard = "only"), modifier = SwingModifier.named()) {
+                    Label("child", SwingModifier.card("only"))
+                }
+            },
+            "PanelLayout.Flow" to {
+                Panel(PanelLayout.Flow(), modifier = SwingModifier.named()) { Label("child") }
+            },
+            "PanelLayout.GridBag" to {
+                Panel(PanelLayout.GridBag, modifier = SwingModifier.named()) { Label("child", SwingModifier.item()) }
+            },
+            "PanelLayout.Grid" to {
+                Panel(PanelLayout.Grid(), modifier = SwingModifier.named()) { Label("child") }
+            },
+            "ScrollPane" to {
+                ScrollPane(modifier = SwingModifier.named()) { Viewport { Label("child") } }
+            },
+            "SplitPane" to {
+                SplitPane(modifier = SwingModifier.named()) {
+                    Label("A", SwingModifier.first())
+                    Label("B", SwingModifier.second())
+                }
+            },
+            "TabbedPane" to {
+                TabbedPane(
+                    selectedIndex = 0,
+                    onSelectedIndexChange = {},
+                    modifier = SwingModifier.named(),
+                ) { Label("child", SwingModifier.tab("General")) }
+            },
+            "ToolBar" to {
+                ToolBar(modifier = SwingModifier.named(), floatable = false) { Label("child") }
+            },
+        ).map { (subject, container) ->
+            dynamicTest(subject) {
+                runComposeSwingTest { assertTheModifierIsFollowed(subject, container = container) }
             }
-        },
-        "PanelLayout.Flow" to { modifier ->
-            Panel(PanelLayout.Flow(), modifier = modifier) { Label("child") }
-        },
-        "PanelLayout.GridBag" to { modifier ->
-            Panel(PanelLayout.GridBag, modifier = modifier) { Label("child", SwingModifier.item()) }
-        },
-        "PanelLayout.Grid" to { modifier ->
-            Panel(PanelLayout.Grid(), modifier = modifier) { Label("child") }
-        },
-        "ScrollPane" to { modifier ->
-            ScrollPane(modifier = modifier) { Viewport { Label("child") } }
-        },
-        "SplitPane" to { modifier ->
-            SplitPane(modifier = modifier) {
-                Label("A", SwingModifier.first())
-                Label("B", SwingModifier.second())
-            }
-        },
-        "TabbedPane" to { modifier ->
-            TabbedPane(
-                selectedIndex = 0,
-                onSelectedIndexChange = {},
-                modifier = modifier,
-            ) { Label("child", SwingModifier.tab("General")) }
-        },
-        "ToolBar" to { modifier ->
-            ToolBar(modifier = modifier, floatable = false) { Label("child") }
-        },
-    ).map { (subject, container) ->
-        dynamicTest(subject) {
-            runComposeSwingTest { assertTheModifierIsFollowed(subject, container = container) }
         }
-    }
 
     @Test
     fun aToolBarSeparatorFollowsItsModifier() = runComposeSwingTest {
         assertTheModifierIsFollowed(
             subject = "ToolBarSeparator",
             target = { onNodeOfType<JToolBar.Separator>().fetch() },
-        ) { modifier ->
-            ToolBar(floatable = false) { ToolBarSeparator(modifier = modifier) }
+        ) {
+            ToolBar(floatable = false) { ToolBarSeparator(modifier = SwingModifier.named()) }
         }
     }
 }

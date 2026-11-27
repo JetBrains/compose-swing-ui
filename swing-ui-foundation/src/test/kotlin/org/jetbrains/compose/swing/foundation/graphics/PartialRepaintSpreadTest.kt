@@ -248,10 +248,10 @@ class PartialRepaintSpreadTest {
                     Box(modifier = outer.background(Brush.of(Color.WHITE))) {
                         Box(modifier = SwingModifier.background(Brush.of(Color.LIGHT_GRAY))) {
                             Column(modifier = SwingModifier.testTag("column").padding(30)) {
-                                val shadowed = SwingModifier.size(40, 120).shadow(8, Color.BLACK)
-                                Canvas(modifier = shadowed.testTag("leaf"), onDraw = leaf.draw)
-                                Canvas(modifier = shadowed.testTag("second")) { fill(Color.ORANGE) }
-                                Canvas(modifier = shadowed.testTag("third")) { fill(Color.GREEN) }
+                                fun shadowed() = SwingModifier.size(40, 120).shadow(8, Color.BLACK)
+                                Canvas(modifier = shadowed().testTag("leaf"), onDraw = leaf.draw)
+                                Canvas(modifier = shadowed().testTag("second")) { fill(Color.ORANGE) }
+                                Canvas(modifier = shadowed().testTag("third")) { fill(Color.GREEN) }
                             }
                         }
                     }

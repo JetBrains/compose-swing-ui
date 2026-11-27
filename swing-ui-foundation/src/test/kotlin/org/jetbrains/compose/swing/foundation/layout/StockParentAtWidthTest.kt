@@ -35,20 +35,20 @@ class StockParentAtWidthTest {
         private fun constrainedPanel() =
             mapOf(
                 "ConstrainedPanel" to
-                    HoldingCase({ modifier, leaf ->
-                        ConstrainedContentHost(modifier = modifier) { leaf(SwingModifier) }
+                    HoldingCase({
+                        ConstrainedContentHost(modifier = SwingModifier.placed()) { Leaf() }
                     }, sizeProblems = heightsAround(leafFillsContainer = true)),
             )
 
         private fun stockContainers() =
             mapOf<String, ContainerContent>(
                 "Box" to FillingBox,
-                "Column" to { modifier, leaf ->
-                    Column(modifier = modifier) { leaf(SwingModifier.fillMaxWidth()) }
+                "Column" to {
+                    Column(modifier = SwingModifier.placed()) { Leaf(LeafPlacement.FillWidth) }
                 },
-                "Row with a weighted child" to { modifier, leaf ->
-                    Row(modifier = modifier) {
-                        leaf(SwingModifier.weight(1f))
+                "Row with a weighted child" to {
+                    Row(modifier = SwingModifier.placed()) {
+                        Leaf(LeafPlacement.Weight)
                         Label("|")
                     }
                 },
@@ -56,34 +56,34 @@ class StockParentAtWidthTest {
 
         private fun boxesWithChildModifier() =
             mapOf(
-                "Box with widthIn" to boxHolding { SwingModifier.widthIn(max = 200) },
-                "Box with requiredWidthIn" to boxHolding { SwingModifier.requiredWidthIn(min = 200, max = 400) },
-                "Box with padding" to
-                    boxHolding(heightsAround(padding = 16)) { SwingModifier.padding(all = 8).fillMaxWidth() },
+                "Box with widthIn" to boxHolding(LeafPlacement.WidthIn),
+                "Box with requiredWidthIn" to boxHolding(LeafPlacement.RequiredWidthIn),
+                "Box with padding" to boxHolding(LeafPlacement.Padding, heightsAround(padding = 16)),
                 "Box with aspectRatio" to
-                    boxHolding(heightsAround(leafHeight = { (it.width / 2f).roundToInt() })) {
-                        SwingModifier.fillMaxWidth().aspectRatio(2f)
-                    },
+                    boxHolding(
+                        LeafPlacement.FilledAspectRatio,
+                        heightsAround(leafHeight = { (it.width / 2f).roundToInt() }),
+                    ),
             )
 
         private fun boxHolding(
+            placement: LeafPlacement,
             sizeProblems: (container: JComponent, leaf: JComponent) -> List<String> = heightsAround(),
-            childModifier: ConstrainedScope.() -> SwingModifier,
-        ) = HoldingCase({ modifier, leaf -> Box(modifier = modifier) { leaf(childModifier()) } }, sizeProblems)
+        ) = HoldingCase({ Box(modifier = SwingModifier.placed()) { Leaf(placement) } }, sizeProblems)
 
         private fun heightReadingPolicies() =
             mapOf<String, ContainerContent>(
-                "a policy reading preferences narrower than it lays out" to { modifier, leaf ->
+                "a policy reading preferences narrower than it lays out" to {
                     Layout(
-                        content = { leaf(SwingModifier) },
-                        modifier = modifier,
+                        content = { Leaf() },
+                        modifier = SwingModifier.placed(),
                         measurePolicy = heightReading { maxIntrinsicHeight(it.narrower()) },
                     )
                 },
-                "a policy reading a baseline narrower than it lays out" to { modifier, leaf ->
+                "a policy reading a baseline narrower than it lays out" to {
                     Layout(
-                        content = { leaf(SwingModifier) },
-                        modifier = modifier,
+                        content = { Leaf() },
+                        modifier = SwingModifier.placed(),
                         measurePolicy =
                             heightReading {
                                 intrinsicPlaceable(it.narrower(), 100)?.get(FirstBaseline)
@@ -96,8 +96,8 @@ class StockParentAtWidthTest {
         private fun widthFollowingLeafHeight() =
             mapOf(
                 "Column with an aspect-ratio leaf" to
-                    WidthFollowingCase { modifier, leaf ->
-                        Column(modifier = modifier) { leaf(SwingModifier.fillMaxWidth().aspectRatio(2f)) }
+                    WidthFollowingCase {
+                        Column(modifier = SwingModifier.placed()) { Leaf(LeafPlacement.FilledAspectRatio) }
                     },
             )
     }

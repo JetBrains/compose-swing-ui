@@ -13,11 +13,9 @@ import org.jetbrains.compose.swing.animation.core.tween
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.foundation.layout.Box
 import org.jetbrains.compose.swing.foundation.layout.Column
-import org.jetbrains.compose.swing.foundation.layout.ConstrainedScope
 import org.jetbrains.compose.swing.foundation.layout.ContainerContent
-import org.jetbrains.compose.swing.foundation.layout.aspectRatio
+import org.jetbrains.compose.swing.foundation.layout.LeafPlacement
 import org.jetbrains.compose.swing.foundation.layout.assertPreferencesSettle
-import org.jetbrains.compose.swing.foundation.layout.fillMaxWidth
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import javax.swing.JComponent
 import kotlin.math.roundToInt
@@ -60,22 +58,22 @@ internal class HeightGroups<T>(
 /** The width over the height of a leaf placed at an aspect ratio. */
 private const val LEAF_RATIO = 2f
 
-private val WidthPlacements: Map<String, ConstrainedScope.() -> SwingModifier> =
-    mapOf<String, ConstrainedScope.() -> SwingModifier>(
-        "leaf filling the width" to { SwingModifier.fillMaxWidth() },
-        "leaf at its preferred width" to { SwingModifier },
+private val WidthPlacements: Map<String, LeafPlacement> =
+    mapOf(
+        "leaf filling the width" to LeafPlacement.FillWidth,
+        "leaf at its preferred width" to LeafPlacement.Preferred,
     )
 
 /** How a stock leaf is placed inside an animated container at an aspect ratio of the width it fills. */
-private val FilledRatioPlacements: Map<String, ConstrainedScope.() -> SwingModifier> =
-    mapOf<String, ConstrainedScope.() -> SwingModifier>(
-        "leaf filling the width at an aspect ratio" to { SwingModifier.fillMaxWidth().aspectRatio(LEAF_RATIO) },
+private val FilledRatioPlacements: Map<String, LeafPlacement> =
+    mapOf(
+        "leaf filling the width at an aspect ratio" to LeafPlacement.FilledAspectRatio,
     )
 
 /** How a stock leaf is placed inside an animated container at an aspect ratio alone: its width follows its height. */
-private val OwnRatioPlacements: Map<String, ConstrainedScope.() -> SwingModifier> =
-    mapOf<String, ConstrainedScope.() -> SwingModifier>(
-        "leaf at an aspect ratio" to { SwingModifier.aspectRatio(LEAF_RATIO) },
+private val OwnRatioPlacements: Map<String, LeafPlacement> =
+    mapOf(
+        "leaf at an aspect ratio" to LeafPlacement.AspectRatio,
     )
 
 /**
@@ -91,7 +89,7 @@ private fun leafPlacements(
     insideBox: Boolean,
     finished: Boolean,
     expands: Boolean = false,
-): HeightGroups<ConstrainedScope.() -> SwingModifier> =
+): HeightGroups<LeafPlacement> =
     when {
         !(insideBox || finished) && widthFromLeafHeight -> HeightGroups()
         !(insideBox || finished) -> HeightGroups(WidthPlacements, FilledRatioPlacements, OwnRatioPlacements)
@@ -110,10 +108,15 @@ private fun enteringContainers(
     leafPlacements(widthFromLeafHeight, insideBox, finished, expands).map { placements ->
         buildMap<String, ContainerContent> {
             for ((kind, enter) in kinds) {
-                for ((placement, leafModifier) in placements) {
-                    this["AnimatedVisibility ${hostOf(insideBox)}, $kind, $placement"] = { modifier, leaf ->
-                        TransitionStartedOnComposition(modifier, insideBox, visibleAtStart = false, enter = enter) {
-                            leaf(leafModifier())
+                for ((placement, leafPlacement) in placements) {
+                    this["AnimatedVisibility ${hostOf(insideBox)}, $kind, $placement"] = {
+                        TransitionStartedOnComposition(
+                            SwingModifier.placed(),
+                            insideBox,
+                            visibleAtStart = false,
+                            enter = enter,
+                        ) {
+                            Leaf(leafPlacement)
                         }
                     }
                 }
@@ -129,10 +132,15 @@ private fun exitingContainers(
     leafPlacements(widthFromLeafHeight, insideBox, finished = false).map { placements ->
         buildMap<String, ContainerContent> {
             for ((kind, exit) in kinds) {
-                for ((placement, leafModifier) in placements) {
-                    this["AnimatedVisibility ${hostOf(insideBox)}, $kind, $placement"] = { modifier, leaf ->
-                        TransitionStartedOnComposition(modifier, insideBox, visibleAtStart = true, exit = exit) {
-                            leaf(leafModifier())
+                for ((placement, leafPlacement) in placements) {
+                    this["AnimatedVisibility ${hostOf(insideBox)}, $kind, $placement"] = {
+                        TransitionStartedOnComposition(
+                            SwingModifier.placed(),
+                            insideBox,
+                            visibleAtStart = true,
+                            exit = exit,
+                        ) {
+                            Leaf(leafPlacement)
                         }
                     }
                 }
@@ -346,25 +354,28 @@ internal fun contentContainerGroups(
                     val transitionSpec: AnimatedContentTransitionScope<Boolean>.() -> ContentTransform = {
                         (transitions.first togetherWith transitions.second) using sizeTransform
                     }
-                    for ((placement, leafModifier) in placements) {
+                    for ((placement, leafPlacement) in placements) {
                         this["AnimatedContent ${hostOf(insideBox)}, $kind, $sizing, $placement"] =
                             if (insideBox) {
-                                { modifier, leaf ->
-                                    Box(modifier = modifier) {
+                                {
+                                    Box(modifier = SwingModifier.placed()) {
                                         val state = rememberGrown()
                                         AnimatedContent(
                                             targetState = state,
                                             transitionSpec = transitionSpec,
                                         ) { target ->
-                                            if (target == leafEnters) leaf(leafModifier()) else Label("Other content")
+                                            if (target == leafEnters) Leaf(leafPlacement) else Label("Other content")
                                         }
                                     }
                                 }
                             } else {
-                                { modifier, leaf ->
+                                {
                                     val state = remember { MutableTransitionState(false).apply { targetState = true } }
-                                    rememberTransition(state).AnimatedContent(modifier, transitionSpec) { target ->
-                                        if (target == leafEnters) leaf(leafModifier()) else Label("Other content")
+                                    rememberTransition(state).AnimatedContent(
+                                        SwingModifier.placed(),
+                                        transitionSpec,
+                                    ) { target ->
+                                        if (target == leafEnters) Leaf(leafPlacement) else Label("Other content")
                                     }
                                 }
                             }
@@ -389,27 +400,25 @@ internal val RatioSizeAnimatingContainers: Map<String, ContainerContent> =
  * Containers with [animateContentSize] around a Column holding the leaf placed by each of [placements], which grows by
  * a label. The slot's modifier goes on an outer Box: a layout modifier is declared only under a Foundation parent.
  */
-private fun sizeAnimatingContainers(
-    placements: Map<String, ConstrainedScope.() -> SwingModifier>,
-): Map<String, ContainerContent> =
+private fun sizeAnimatingContainers(placements: Map<String, LeafPlacement>): Map<String, ContainerContent> =
     buildMap<String, ContainerContent> {
-        for ((placement, leafModifier) in placements) {
-            this["Box with animateContentSize, $placement"] = { modifier, leaf ->
-                Box(modifier = modifier) {
+        for ((placement, leafPlacement) in placements) {
+            this["Box with animateContentSize, $placement"] = {
+                Box(modifier = SwingModifier.placed()) {
                     val grown = rememberGrown()
                     Box(modifier = SwingModifier.animateContentSize(transitionTween())) {
                         Column {
-                            leaf(leafModifier())
+                            Leaf(leafPlacement)
                             if (grown) Label("Added")
                         }
                     }
                 }
             }
-            this["Column with animateContentSize, $placement"] = { modifier, leaf ->
-                Box(modifier = modifier) {
+            this["Column with animateContentSize, $placement"] = {
+                Box(modifier = SwingModifier.placed()) {
                     val grown = rememberGrown()
                     Column(modifier = SwingModifier.animateContentSize(transitionTween())) {
-                        leaf(leafModifier())
+                        Leaf(leafPlacement)
                         if (grown) Label("Added")
                     }
                 }

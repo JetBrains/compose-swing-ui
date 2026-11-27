@@ -6,7 +6,9 @@ import androidx.compose.runtime.remember
 import org.jetbrains.compose.swing.components.text.TextField
 import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.fixtures.ComposableFixture
+import java.io.StringReader
 import javax.swing.JTextField
+import javax.swing.text.DefaultEditorKit
 import javax.swing.text.PlainDocument
 
 /** The parameters [TextFieldStateFixture] varies: the text of the document the state adopts. */
@@ -30,7 +32,7 @@ public object TextFieldStateFixture : ComposableFixture<TextFieldStateParameters
     /** Composes a [TextField] rendering a document state over a document remembered for [text]. */
     @Composable
     public fun Content(text: String) {
-        val document = remember(text) { PlainDocument().apply { insertString(0, text, null) } }
+        val document = remember(text) { PlainDocument().also { DefaultEditorKit().read(StringReader(text), it, 0) } }
         val state = rememberDocumentState(document = document)
         TextField(state = state)
     }

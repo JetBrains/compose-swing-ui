@@ -90,7 +90,7 @@ private fun KtExpression.enclosingCall(): KtCallExpression? =
         .filterIsInstance<KtCallExpression>()
         .firstOrNull()
 
-private fun KaSession.isComposableBoundary(boundary: KtExpression): Boolean =
+internal fun KaSession.isComposableBoundary(boundary: KtExpression): Boolean =
     when (boundary) {
         is KtPropertyAccessor -> {
             Names.Runtime.Composable.classId in boundary.symbol.annotations

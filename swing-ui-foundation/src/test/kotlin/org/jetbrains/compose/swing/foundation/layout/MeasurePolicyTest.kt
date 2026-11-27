@@ -294,7 +294,7 @@ class MeasurePolicyTest {
     @Test
     fun aRowMeasuredUnderUnboundedConstraintsCollapsesItsWeightedChildren() =
         runSwingTest {
-            val row = rowPolicy()
+            val row = RowMeasurePolicy(Arrangement.Start, Alignment.Top)
             var settled: MeasureResult? = null
             // A caller outside the library reaches the row's policy with measurables of its own container's,
             // measuring without asking the intrinsic functions first.
@@ -325,7 +325,7 @@ class MeasurePolicyTest {
     fun hugeSpacingCannotWrapIntoSpaceForWeightedChildren() =
         runSwingTest {
             val row =
-                rowPolicy(arrangement = Arrangement.spacedBy(Int.MAX_VALUE))
+                RowMeasurePolicy(Arrangement.spacedBy(Int.MAX_VALUE), Alignment.Top)
             val panel = policyPanel(row)
             repeat(3) {
                 panel.add(FixedSizeChild(), LinearConstraint(weight = WeightPlacement(1f, fill = true)))
@@ -484,7 +484,7 @@ class MeasurePolicyTest {
     @Test
     fun aChildGrantedBothOfItsExtentsIsNeverAskedWhatItPrefers() =
         runSwingTest {
-            val child = PreferredHeightChild()
+            val child = preferredHeightChild()
             val panel = composed(rowPolicyPanel())
             val row = panel.policyLayout
             panel.add(child, LinearConstraint(weight = WeightPlacement(1f, fill = true)))
@@ -501,7 +501,7 @@ class MeasurePolicyTest {
             )
             assertEquals(
                 0,
-                child.questions,
+                child.preferredQueries.size,
                 "such a child must be asked nothing, since what it prefers is discarded",
             )
         }
@@ -509,7 +509,7 @@ class MeasurePolicyTest {
     @Test
     fun aChildGrantedAWidthUsesItsPreferredHeightAtThatWidth() =
         assertRepeatedChildExtent(
-            ::PreferredHeightChild,
+            ::preferredHeightChild,
             { child ->
                 composed(rowPolicyPanel()).apply {
                     add(child, LinearConstraint(weight = WeightPlacement(1f, fill = true)))
@@ -522,7 +522,7 @@ class MeasurePolicyTest {
     @Test
     fun aChildGrantedAWidthUsesItsMinimumHeightAtThatWidth() =
         assertRepeatedChildExtent(
-            ::MinimumHeightChild,
+            ::minimumHeightChild,
             { child ->
                 composed(rowPolicyPanel()).apply {
                     add(child, LinearConstraint(weight = WeightPlacement(1f, fill = true)))
@@ -537,7 +537,7 @@ class MeasurePolicyTest {
     @Test
     fun aChildWithUnboundedWidthUsesItsHeightAtItsPreferredWidth() =
         assertRepeatedChildExtent(
-            ::UnboundedWidthChild,
+            ::unboundedWidthChild,
             { child ->
                 policyPanel(
                     MeasurePolicy { measurables, constraints ->
@@ -554,7 +554,7 @@ class MeasurePolicyTest {
     @Test
     fun aChildGrantedAHeightUsesItsWidthAtThatHeightOnTheNextLayout() =
         assertRepeatedChildExtent(
-            ::GrantedHeightChild,
+            ::grantedHeightChild,
             { child ->
                 policyPanel(
                     MeasurePolicy { measurables, constraints ->
@@ -1062,29 +1062,21 @@ private class RecordingBaselineChild : JPanel() {
  */
 private const val WRAPPING_WIDTH = 200
 
-private class PreferredHeightChild : JPanel() {
-    var questions = 0
-        private set
+private fun wrappedHeightAt(width: Int): Int = if (width >= WRAPPING_WIDTH) UNWRAPPED_HEIGHT else UNWRAPPED_HEIGHT * 4
 
-    override fun getPreferredSize(): Dimension {
-        questions++
-        return Dimension(0, if (width >= WRAPPING_WIDTH) UNWRAPPED_HEIGHT else UNWRAPPED_HEIGHT * 4)
-    }
-}
+private fun preferredHeightChild(): HeldSizePanel =
+    HeldSizePanel(preferred = { held -> Dimension(0, wrappedHeightAt(held.width)) })
 
-private class MinimumHeightChild : JPanel() {
-    override fun getMinimumSize(): Dimension =
-        Dimension(0, if (width >= WRAPPING_WIDTH) UNWRAPPED_HEIGHT else UNWRAPPED_HEIGHT * 4)
-}
+private fun minimumHeightChild(): HeldSizePanel =
+    HeldSizePanel(minimum = { held -> Dimension(0, wrappedHeightAt(held.width)) })
 
-private class UnboundedWidthChild : JPanel() {
-    override fun getPreferredSize(): Dimension =
-        Dimension(WRAPPING_WIDTH, if (width >= WRAPPING_WIDTH) UNWRAPPED_HEIGHT else UNWRAPPED_HEIGHT * 4)
-}
+private fun unboundedWidthChild(): HeldSizePanel =
+    HeldSizePanel(preferred = { held -> Dimension(WRAPPING_WIDTH, wrappedHeightAt(held.width)) })
 
-private class GrantedHeightChild : JPanel() {
-    override fun getPreferredSize(): Dimension = Dimension(if (height >= WRAPPING_WIDTH) 20 else WRAPPED_WIDTH, 0)
-}
+private fun grantedHeightChild(): HeldSizePanel =
+    HeldSizePanel(
+        preferred = { held -> Dimension(if (held.height >= WRAPPING_WIDTH) 20 else WRAPPED_WIDTH, 0) },
+    )
 
 private data class PlacementScenario(
     val border: EmptyBorder,

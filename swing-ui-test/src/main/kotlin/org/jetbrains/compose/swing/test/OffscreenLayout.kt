@@ -55,6 +55,7 @@ internal fun Component.layoutUnplacedSubtrees() {
  * holding them is not in any container's component array, so no parent's layout ever sizes it: it is
  * given its own preferred size here, which is the size it takes when it is shown.
  */
+@Suppress("SynchronousRecursiveValidation") // an undisplayable test tree has no peer, so validate() cannot lay it out
 private fun layoutSubtree(component: Component) {
     if (component !is Container) return
     component.doLayout()

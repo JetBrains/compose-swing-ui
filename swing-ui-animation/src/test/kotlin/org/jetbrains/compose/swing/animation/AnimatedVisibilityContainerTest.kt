@@ -450,10 +450,10 @@ class AnimatedVisibilityContainerTest {
     ) = runComposeSwingTest {
         mainClock.autoAdvance = false
         setContent {
-            swingParentSlots(emptyList()).getValue(parent)(320) { modifier ->
+            swingParentSlots(emptyList()).getValue(parent)(320) {
                 InitiallyExiting(
                     exit = slideOutVertically(tween(durationMillis = EXIT_DURATION_MILLIS)),
-                    modifier = modifier.testTag(CONTAINER),
+                    modifier = SwingModifier.placed().testTag(CONTAINER),
                     content = StretchedExitContents.getValue(content),
                 )
             }

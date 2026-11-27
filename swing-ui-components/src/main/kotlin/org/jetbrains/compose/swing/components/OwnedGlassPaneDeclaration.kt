@@ -24,7 +24,7 @@ import java.awt.Container
  * [ownedGlassPaneDeclaration].
  */
 internal class OwnedGlassPaneDeclaration(
-    internal val pane: @Composable (PanelLayout<*>, SwingModifier, @Composable () -> Unit) -> Unit,
+    internal val pane: @Composable (GlassPaneRequest) -> Unit,
 ) {
     internal val defaultLayout: PanelLayout<PanelScope> = PanelLayout.Flow()
 
@@ -44,16 +44,22 @@ internal class OwnedGlassPaneDeclaration(
         style: SwingStyle<ContainerStyleScope>,
         content: @Composable S.() -> Unit,
     ) {
-        // The forced show runs after the caller's style, so the pane is shown whatever visibility that style sets.
-        pane(
-            layout,
-            modifier.styleable(GlassPaneKind) {
-                apply(style)
-                visible(true)
-            },
-        ) { layout.contentScope.content() }
+        pane(GlassPaneRequest(layout, modifier, style) { layout.contentScope.content() })
     }
 }
+
+/**
+ * One declaration of the glass pane: the [layout] installed on it, what the caller gave for its [modifier] and
+ * [style], and its [content].
+ */
+internal class GlassPaneRequest(
+    internal val layout: PanelLayout<*>,
+    // The caller's modifier, applied to the one pane node in the pass that declared it: the request is rebuilt on
+    // every pass.
+    @Suppress("RememberedSwingModifier") internal val modifier: SwingModifier,
+    internal val style: SwingStyle<ContainerStyleScope>,
+    internal val content: @Composable () -> Unit,
+)
 
 /**
  * The [OwnedGlassPaneDeclaration] for the glass pane [claim] returns from a [P]: the caller's modifier applied to
@@ -72,14 +78,20 @@ internal inline fun <reified P : Component> ownedGlassPaneDeclaration(
     declaringCall: String?,
 ): OwnedGlassPaneDeclaration =
     OwnedGlassPaneDeclaration(
-        movableContentOf { layout, modifier, content ->
+        movableContentOf { request: GlassPaneRequest ->
             ExistingSwingNode<P, _, Container>(
                 claim = claim,
-                modifier = modifier,
-                update = { layout.installOn(this) },
+                // The forced show runs after the caller's style, so the pane is shown whatever visibility that
+                // style sets.
+                modifier =
+                    request.modifier.styleable(GlassPaneKind) {
+                        apply(request.style)
+                        visible(true)
+                    },
+                update = { request.layout.installOn(this) },
                 declaringCall = declaringCall,
             ) {
-                key(layout.javaClass) { content() }
+                key(request.layout.javaClass) { request.content() }
             }
         },
     )

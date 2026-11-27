@@ -412,7 +412,7 @@ internal class LayoutBoxInParentTest {
                 Stage(reading) {
                     Label(
                         "child",
-                        SwingModifier.testTag(CHILD).reader(reading, readsWhilePlacing = true),
+                        SwingModifier.testTag(CHILD).then(PlacementReaderElement(reading)),
                         style = { preferredSize(30, 20) },
                     )
                 }
@@ -560,6 +560,8 @@ private fun Stage(
     }
 }
 
+private fun SwingModifier.reader(reading: BoxReading): SwingModifier = then(BoxReaderElement(reading))
+
 /** The box the reading node on the child returned when a draw node on the container last painted. */
 private class BoxReading {
     var box: Rectangle? = null
@@ -582,11 +584,6 @@ private class BoxReading {
         }
 }
 
-private fun SwingModifier.reader(
-    reading: BoxReading,
-    readsWhilePlacing: Boolean = false,
-): SwingModifier = then(BoxReaderElement(reading, readsWhilePlacing))
-
 private class ReadingNode(
     private val reading: BoxReading,
 ) : DrawModifierNode<Container>() {
@@ -599,22 +596,35 @@ private class ReadingNode(
 
 private data class BoxReaderElement(
     private val reading: BoxReading,
-    private val readsWhilePlacing: Boolean,
 ) : LayoutModifierNodeElement<BoxReaderNode>() {
-    override val declaredValues: Map<String, Any?> get() =
-        mapOf(
-            "reading" to reading,
-            "readsWhilePlacing" to readsWhilePlacing,
-        )
+    override val declaredValues: Map<String, Any?> get() = mapOf("reading" to reading)
 
-    override fun create(): BoxReaderNode = BoxReaderNode(reading, readsWhilePlacing)
+    override fun create(): BoxReaderNode = BoxReaderNode(reading)
 
     override fun update(node: BoxReaderNode) = Unit
 }
 
-private class BoxReaderNode(
+private data class PlacementReaderElement(
     private val reading: BoxReading,
-    private val readsWhilePlacing: Boolean,
+) : LayoutModifierNodeElement<BoxReaderNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("reading" to reading)
+
+    override fun create(): BoxReaderNode = PlacementReaderNode(reading)
+
+    override fun update(node: BoxReaderNode) = Unit
+}
+
+/** A [BoxReaderNode] that also reads its box while the container places its children. */
+private class PlacementReaderNode(
+    reading: BoxReading,
+) : BoxReaderNode(reading) {
+    override fun readWhilePlacing() {
+        placementReads += runCatching { layoutBoxInParent() }
+    }
+}
+
+private open class BoxReaderNode(
+    private val reading: BoxReading,
 ) : LayoutModifierNode() {
     val placementReads = ArrayList<Result<Rectangle?>>()
 
@@ -624,10 +634,13 @@ private class BoxReaderNode(
     ): MeasureResult {
         val placeable = measurable.measure(constraints)
         return layout(placeable.width, placeable.height) {
-            if (readsWhilePlacing) placementReads += runCatching { layoutBoxInParent() }
+            readWhilePlacing()
             placeable.place(0, 0)
         }
     }
+
+    /** Reads the box while the container places its children; a plain reader reads nothing there. */
+    protected open fun readWhilePlacing() = Unit
 
     override fun onAttach() {
         reading.attached = this

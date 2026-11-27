@@ -52,6 +52,8 @@ class ListenerCreationMetricsTest {
             changed = !changed
         }
 
+        // The case measures a hand-written listener replacement, which the actionListener modifier would not count.
+        @Suppress("ListenerAddedInComposition")
         @Composable
         override fun Content() {
             val replaced = changed

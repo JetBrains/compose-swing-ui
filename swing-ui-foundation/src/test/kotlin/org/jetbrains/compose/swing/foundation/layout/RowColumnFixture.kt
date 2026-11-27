@@ -139,8 +139,8 @@ internal fun ComposeSwingTest.containerPreferredSize(): Dimension = container().
 internal fun ComposeSwingTest.containerMinimumSize(): Dimension = container().minimumSize
 
 /** The last entry of this modifier that describes itself - the one the builder under test declared. */
-internal fun SwingModifier.lastElement(): SwingModifier.InspectableElement =
-    foldIn<SwingModifier.InspectableElement?>(null) { last, element ->
+internal fun lastElementOf(modifier: SwingModifier): SwingModifier.InspectableElement =
+    modifier.foldIn(null) { last, element ->
         element as? SwingModifier.InspectableElement ?: last
     } ?: error("the modifier declares nothing that describes itself")
 

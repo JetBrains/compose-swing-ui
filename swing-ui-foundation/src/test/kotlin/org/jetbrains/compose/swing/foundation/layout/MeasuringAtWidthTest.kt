@@ -27,10 +27,10 @@ class MeasuringAtWidthTest {
         @JvmStatic
         fun containers(): Stream<Arguments> =
             mapOf<String, ContainerContent>(
-                "a policy reading preferences narrower than it measures" to { modifier, leaf ->
+                "a policy reading preferences narrower than it measures" to {
                     Layout(
-                        content = { leaf(SwingModifier) },
-                        modifier = modifier,
+                        content = { Leaf() },
+                        modifier = SwingModifier.placed(),
                         measurePolicy =
                             MeasurePolicy { measurables, constraints ->
                                 val child = measurables.single()
@@ -40,10 +40,10 @@ class MeasuringAtWidthTest {
                             },
                     )
                 },
-                "a policy reading a baseline narrower than it measures" to { modifier, leaf ->
+                "a policy reading a baseline narrower than it measures" to {
                     Layout(
-                        content = { leaf(SwingModifier) },
-                        modifier = modifier,
+                        content = { Leaf() },
+                        modifier = SwingModifier.placed(),
                         measurePolicy =
                             MeasurePolicy { measurables, constraints ->
                                 val child = measurables.single()
@@ -53,15 +53,15 @@ class MeasuringAtWidthTest {
                             },
                     )
                 },
-                "Box of intrinsic height" to { modifier, leaf ->
-                    Box(modifier = modifier) {
-                        Box(modifier = SwingModifier.height(IntrinsicSize.Max)) { leaf(SwingModifier) }
+                "Box of intrinsic height" to {
+                    Box(modifier = SwingModifier.placed()) {
+                        Box(modifier = SwingModifier.height(IntrinsicSize.Max)) { Leaf() }
                     }
                 },
-                "Row of intrinsic height with a weighted child" to { modifier, leaf ->
-                    Column(modifier = modifier) {
+                "Row of intrinsic height with a weighted child" to {
+                    Column(modifier = SwingModifier.placed()) {
                         Row(modifier = SwingModifier.height(IntrinsicSize.Min)) {
-                            leaf(SwingModifier.weight(1f))
+                            Leaf(LeafPlacement.Weight)
                             Label("|", modifier = SwingModifier.fillMaxHeight())
                         }
                     }

@@ -72,6 +72,7 @@ class ComposeSwingRuleCatalogTest {
             ComposeSwingRule.Severity.Error to
                 listOf(
                     "ArgumentOutsideDeclaredRange",
+                    "BlockingCallInComposition",
                     "CoroutineCreationDuringComposition",
                     "FlowOperatorInvokedInComposition",
                     "InvalidReadOnlyComposable",
@@ -90,6 +91,8 @@ class ComposeSwingRuleCatalogTest {
                     "StaleRememberUpdatedStateInRemember",
                     "StateFlowValueCalledInComposition",
                     "SwingComponentInComposableSignature",
+                    "SwingComponentTreeChangedInComposition",
+                    "SwingInvalidationInComposition",
                     "SwingModifierThen",
                     "SwingModifierUnreferencedReceiver",
                     "SwingNodeFactoryReadsDeclaredValue",
@@ -114,6 +117,8 @@ class ComposeSwingRuleCatalogTest {
                     "DefaultsVisibility",
                     "FrequentlyChangingValue",
                     "LambdaParameterInRestartableEffect",
+                    "ListenerAddedInComposition",
+                    "MirrorStateBypassed",
                     "ModifierComposed",
                     "ModifierMissing",
                     "ModifierNaming",
@@ -125,14 +130,17 @@ class ComposeSwingRuleCatalogTest {
                     "OpaqueUnitKey",
                     "PreviewPublic",
                     "RememberContentMissing",
+                    "RememberedSwingModifier",
                     "SwingModifierFactoryExtensionFunction",
                     "SwingModifierFactoryReturnType",
                     "SwingModifierWithoutDefault",
                     "SwingNodeUpdateWritesComponentPart",
                     "SwingStyleWithoutDefault",
+                    "SynchronousRecursiveValidation",
                     "UnheldColumnComparator",
                     "UnnecessaryComposable",
                     "VisibleForTests",
+                    "WorkScheduledDuringComposition",
                 ),
             ComposeSwingRule.Severity.Info to
                 listOf(
@@ -140,7 +148,9 @@ class ComposeSwingRuleCatalogTest {
                     "ComposableNestingDepth",
                     "CompositionLocalAllowlist",
                     "ConditionHoist",
+                    "ContentLambdaTakesModifier",
                     "ContentSlotReused",
+                    "DirectSchedulingInSwingNode",
                     "LambdaParameterEventTrailing",
                     "MissingLicenseHeader",
                     "MissingNonRestartableComposable",
@@ -154,6 +164,8 @@ class ComposeSwingRuleCatalogTest {
                     "PreferImportsOverFqn",
                     "PreviewAnnotationNaming",
                     "PreviewNaming",
+                    "RevealApiBypassed",
+                    "StateHolderApiBypassed",
                     "StateParam",
                     "SwingNodeFactoryBuildsWrappedComponent",
                     "SwingNodeUpdateRepeatsInvalidation",
@@ -213,6 +225,23 @@ class ComposeSwingRuleCatalogTest {
         upstreamSettings.forEach { (id, defaults) ->
             val (setId, _) = rules.single { (_, rule) -> rule.id == id }
             assertEquals(defaults, config.ruleBlock(setId, id) - setOf("active", "severity"), id)
+        }
+    }
+
+    @Test
+    fun `platform call lists are empty by default`() {
+        val config = configLines()
+        val rulesWithAdditionalReportedFunctions =
+            listOf(
+                "BlockingCallInComposition",
+                "DirectSchedulingInSwingNode",
+                "SwingComponentTreeChangedInComposition",
+                "SwingInvalidationInComposition",
+                "SynchronousRecursiveValidation",
+                "WorkScheduledDuringComposition",
+            )
+        for (rule in rulesWithAdditionalReportedFunctions) {
+            assertEquals("[]", config.ruleBlock("compose-swing-core", rule)["additionalReportedFunctions"], rule)
         }
     }
 

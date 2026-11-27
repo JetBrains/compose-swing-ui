@@ -186,7 +186,7 @@ class PaintOutsetsPaintingInFoundationTest {
                         modifier =
                             SwingModifier
                                 .testTag("container")
-                                .then(case.modifier)
+                                .then(case.modifier())
                                 .then(if (case.padding > 0) SwingModifier.padding(case.padding) else SwingModifier),
                     ) {
                         Box(modifier = SwingModifier.size(20, 20).shadow(case.shadow, Color.BLACK))
@@ -204,7 +204,7 @@ class PaintOutsetsPaintingInFoundationTest {
 
     class ShadowedChildCase(
         val name: String,
-        val modifier: SwingModifier,
+        val modifier: () -> SwingModifier,
         val padding: Int = 0,
         val shadow: Int,
         val expected: Insets,
@@ -259,25 +259,25 @@ class PaintOutsetsPaintingInFoundationTest {
                 .of(
                     ShadowedChildCase(
                         "a clip keeps the child's shadow out of the container's outsets",
-                        SwingModifier.clip(RectangleShape),
+                        { SwingModifier.clip(RectangleShape) },
                         shadow = 6,
                         expected = Insets(0, 0, 0, 0),
                     ),
                     ShadowedChildCase(
                         "a fade keeps the child's shadow out of the container's outsets",
-                        SwingModifier.alpha(0.5f),
+                        { SwingModifier.alpha(0.5f) },
                         shadow = 6,
                         expected = Insets(0, 0, 0, 0),
                     ),
                     ShadowedChildCase(
                         "a clip to a shape wider than its box reserves what spills inside the shape",
-                        SwingModifier.clip(wide),
+                        { SwingModifier.clip(wide) },
                         shadow = 4,
                         expected = Insets(10, 10, 10, 10),
                     ),
                     ShadowedChildCase(
                         "a clip before a layout modifier reserves the outline it paints, not the padding box",
-                        SwingModifier.clip(wide),
+                        { SwingModifier.clip(wide) },
                         padding = 2,
                         shadow = 4,
                         expected = Insets(12, 12, 12, 12),

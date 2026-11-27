@@ -19,6 +19,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.listener.propertyChangeListener
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.declare
 import org.jetbrains.compose.swing.node.rememberMirrorState
@@ -29,7 +30,6 @@ import org.jetbrains.compose.swing.style.SwingStyle
 import org.jetbrains.compose.swing.style.TestLabelKind
 import org.jetbrains.compose.swing.style.foreground
 import org.jetbrains.compose.swing.style.styleable
-import org.jetbrains.compose.swing.util.fastForEach
 import java.awt.Color
 import javax.swing.JLabel
 import javax.swing.JPanel
@@ -163,7 +163,6 @@ class SwingFrameClockOutOfTurnFrameTest {
     @Test
     fun aSettlementAskedWhileRestylesAreResolvedLeavesTheRestQueued() = runSwingTest {
         var color by mutableStateOf(Color.GREEN)
-        val labels = listOf(JLabel("first"), JLabel("second"))
         val composition = JPanel()
         val recomposer = SwingRecomposer.create(composition)
         var mounted: DisposableHandle? = null
@@ -172,18 +171,16 @@ class SwingFrameClockOutOfTurnFrameTest {
                 composition.setContent(parent = recomposer.compositionContext) {
                     Panel(style = SwingStyle<ContainerStyleScope> { foreground(color) }) {
                         // Each label reports its restyle, which asks for a settlement while the others still wait.
-                        labels.fastForEach { label ->
+                        repeat(2) {
                             val mirror = rememberMirrorState("declared")
                             SwingNode(
-                                factory = {
-                                    label.apply {
-                                        addPropertyChangeListener("foreground") {
+                                factory = { JLabel() },
+                                modifier =
+                                    SwingModifier
+                                        .propertyChangeListener<JLabel>("foreground") {
                                             toolTipText = "$foreground"
                                             mirror.report(toolTipText) {}
-                                        }
-                                    }
-                                },
-                                modifier = SwingModifier.styleable(TestLabelKind, SwingStyle),
+                                        }.styleable(TestLabelKind, SwingStyle),
                                 update = {
                                     declare(
                                         "declared",
@@ -197,6 +194,8 @@ class SwingFrameClockOutOfTurnFrameTest {
                     }
                 }
 
+            val panel = composition.components.single() as JPanel
+            val labels = listOf(panel.getComponent(0) as JLabel, panel.getComponent(1) as JLabel)
             color = Color.RED
 
             awaitUntil("every label is restyled") { labels.all { it.foreground == Color.RED } }

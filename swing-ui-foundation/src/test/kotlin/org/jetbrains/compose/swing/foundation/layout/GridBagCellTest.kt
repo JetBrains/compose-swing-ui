@@ -47,7 +47,7 @@ class GridBagCellTest {
                     "GridBagLayout fill HORIZONTAL in a panel of fixed size" to { width, subject ->
                         Panel(PanelLayout.Flow()) {
                             Panel(PanelLayout.GridBag, style = { preferredSize(width, 600) }) {
-                                subject(SwingModifier.item(weightx = 1.0, fill = GridBagConstraints.HORIZONTAL))
+                                HostedScope.GridBagPlacement(this).subject()
                             }
                         }
                     },
@@ -73,8 +73,8 @@ class GridBagCellTest {
     ) {
         runComposeSwingTest {
             setContent {
-                slot(320) { modifier ->
-                    Box(modifier = modifier.testTag("box")) {
+                slot(320) {
+                    Box(modifier = SwingModifier.placed().testTag("box")) {
                         Label(
                             "",
                             modifier = placement().testTag("label"),
@@ -183,11 +183,12 @@ class GridBagCellTest {
             setContent {
                 Panel(PanelLayout.Flow()) {
                     Panel(PanelLayout.GridBag, style = { preferredSize(320, 600) }) {
-                        val modifier = SwingModifier.item().testTag("box")
-                        WidthDependentSubject(native, modifier, nativeStages[step]) {
-                            Box(modifier = modifier) {
-                                StepLabel(steps[step])
-                            }
+                        WidthDependentSubject(
+                            native,
+                            SwingModifier.item().testTag("box"),
+                            nativeStages[step],
+                        ) {
+                            StepLabel(steps[step])
                         }
                     }
                 }
@@ -222,11 +223,12 @@ class GridBagCellTest {
                 val subject =
                     remember {
                         movableContentOf<SwingModifier, Int> { modifier, stageIndex ->
-                            val tagged = modifier.testTag("box")
-                            WidthDependentSubject(native, tagged, movedNativeStages[stageIndex]) {
-                                Box(modifier = tagged) {
-                                    StepLabel(movedFoundationStages[stageIndex])
-                                }
+                            WidthDependentSubject(
+                                native,
+                                modifier.testTag("box"),
+                                movedNativeStages[stageIndex],
+                            ) {
+                                StepLabel(movedFoundationStages[stageIndex])
                             }
                         }
                     }
@@ -273,12 +275,12 @@ private fun WidthDependentSubject(
     native: Boolean,
     modifier: SwingModifier,
     stage: NativeWidthStage,
-    foundation: @Composable () -> Unit,
+    foundation: @Composable ConstrainedScope.() -> Unit,
 ) {
     if (native) {
         NativeWidthDependentNode(modifier, stage)
     } else {
-        foundation()
+        Box(modifier = modifier) { foundation() }
     }
 }
 
@@ -288,11 +290,11 @@ private fun NativeWidthDependentNode(
     stage: NativeWidthStage,
 ) {
     SwingNode(
-        factory = { NativeWidthDependentComponent(stage) },
+        factory = { nativeWidthDependentComponent(stage) },
         modifier = modifier,
         update = {
             set(stage) {
-                this.stage = it
+                follow(it)
                 revalidate()
             }
         },
@@ -318,7 +320,7 @@ private class LabelStep(
 
 /** The label [step] declares, tagged `label`. */
 @Composable
-private fun BoxScope.StepLabel(step: LabelStep) {
+private fun ConstrainedScope.StepLabel(step: LabelStep) {
     Label("", modifier = step.modifier(this).testTag("label"), style = { preferredSize(step.size) })
 }
 
@@ -349,30 +351,31 @@ private sealed interface NativeWidthStage {
     ) : NativeWidthStage
 }
 
-private class NativeWidthDependentComponent(
-    var stage: NativeWidthStage = NativeWidthStage.Ratio(640),
-) : JComponent() {
-    override fun getPreferredSize(): Dimension =
-        when (val current = stage) {
+private fun nativeWidthDependentComponent(stage: NativeWidthStage): HeldSizeLeaf =
+    HeldSizeLeaf().apply { follow(stage) }
+
+private fun HeldSizeLeaf.follow(stage: NativeWidthStage) {
+    preferred = { held ->
+        when (stage) {
             is NativeWidthStage.Fixed -> {
-                Dimension(current.width, current.height)
+                Dimension(stage.width, stage.height)
             }
 
             is NativeWidthStage.Ratio -> {
-                val width = current.naturalWidth
-                val heldWidth = this.width.takeIf { it > 0 } ?: current.naturalWidth
-                Dimension(width, ratioHeight(heldWidth))
+                val heldWidth = held.width.takeIf { it > 0 } ?: stage.naturalWidth
+                Dimension(stage.naturalWidth, ratioHeight(heldWidth))
             }
         }
-
-    override fun getMinimumSize(): Dimension =
+    }
+    minimum = {
         Dimension(
             0,
-            when (val current = stage) {
-                is NativeWidthStage.Fixed -> current.height
-                is NativeWidthStage.Ratio -> ratioHeight(current.naturalWidth)
+            when (stage) {
+                is NativeWidthStage.Fixed -> stage.height
+                is NativeWidthStage.Ratio -> ratioHeight(stage.naturalWidth)
             },
         )
-
-    private fun ratioHeight(width: Int): Int = (width * 9f / 16f).roundToInt()
+    }
 }
+
+private fun ratioHeight(width: Int): Int = (width * 9f / 16f).roundToInt()

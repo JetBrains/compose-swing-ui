@@ -84,6 +84,15 @@ class PlacementLayerTest {
         }
 
     companion object {
+        private fun SwingModifier.layered(
+            block: PlacementLayerScope.() -> Unit,
+            paints: TapElement,
+        ): SwingModifier =
+            testTag(CONTAINER_TAG)
+                .placementLayer(block)
+                .then(paints)
+                .styleable { preferredSize(40, 40) }
+
         @JvmStatic
         fun placementReads(): List<Arguments> =
             listOf(
@@ -97,12 +106,12 @@ class PlacementLayerTest {
 
         @JvmStatic
         fun contentReads(): List<Arguments> =
-            listOf<Pair<String, @Composable (SwingModifier, () -> Unit) -> Unit>>(
-                "Box" to { modifier, onPaint ->
-                    Box(modifier.background(Brush.of(Color.RED)).drawBehind { onPaint() })
+            listOf<Pair<String, @Composable (PlacementLayerScope.() -> Unit, TapElement, () -> Unit) -> Unit>>(
+                "Box" to { block, paints, onPaint ->
+                    Box(SwingModifier.layered(block, paints).background(Brush.of(Color.RED)).drawBehind { onPaint() })
                 },
-                "Canvas, which observes its block's reads itself" to { modifier, onPaint ->
-                    Canvas(modifier) {
+                "Canvas, which observes its block's reads itself" to { block, paints, onPaint ->
+                    Canvas(SwingModifier.layered(block, paints)) {
                         onPaint()
                         drawRect(Color.RED)
                     }
@@ -365,7 +374,7 @@ class PlacementLayerTest {
     @ParameterizedTest(name = "{0} reading {1}")
     @MethodSource("contentReads")
     internal fun aReadInALayerBlockRepaintsWithoutLayingOutAgain(
-        content: @Composable (SwingModifier, () -> Unit) -> Unit,
+        content: @Composable (PlacementLayerScope.() -> Unit, TapElement, () -> Unit) -> Unit,
         read: LayerRead,
     ) = runComposeSwingTest {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
@@ -374,13 +383,7 @@ class PlacementLayerTest {
         val block: PlacementLayerScope.() -> Unit = { read.write(this, value.floatValue) }
         setWindowContent {
             Row {
-                content(
-                    SwingModifier
-                        .testTag(CONTAINER_TAG)
-                        .placementLayer(block)
-                        .then(paints)
-                        .styleable { preferredSize(40, 40) },
-                ) {}
+                content(block, paints) {}
             }
         }
         val component = onWindowWithTitle(WINDOW_TITLE).onNodeWithTag(CONTAINER_TAG).fetch<JComponent>()

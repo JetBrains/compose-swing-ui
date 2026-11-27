@@ -59,6 +59,53 @@ import org.jetbrains.compose.swing.window.LocalWindow
 
 Rule-set ID `compose-swing-core`.
 
+### BlockingCallInComposition
+
+Reports `Thread.sleep`, `Thread.join`, potentially blocking `Future.get` calls, `CountDownLatch.await`, semaphore acquires that can wait, `runBlocking`, `SwingUtilities.invokeAndWait`, and `EventQueue.invokeAndWait` in composable code and in the `update` block of a node. Composition, applying changes, and effects run on the event dispatch thread. A `@Composable` function declares the UI for the current state. Every recomposition that reaches a blocking call freezes painting and input for as long as it waits.
+
+Use a suspending wait such as `delay` in `LaunchedEffect` or `produceState`. Compose cancels the effect when its key changes or it leaves the composition. If a library only offers blocking I/O, call it in `withContext(Dispatchers.IO)`. Calling `invokeAndWait` on the event dispatch thread throws. Run the UI action directly in the effect that owns it.
+
+<!--- INCLUDE example-BlockingCallInComposition-(?:reported|instead)\.kt
+@Composable
+fun StatusBanner(load: () -> String, modifier: SwingModifier = SwingModifier) {
+-->
+
+<!--- SUFFIX example-BlockingCallInComposition-(?:reported|instead)\.kt
+}
+-->
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x1F6D1; Error</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+// The window freezes until load returns.
+val message = runBlocking {
+    withContext(Dispatchers.IO) { load() }
+}
+Label(message, modifier = modifier)
+```
+
+<!--- KNIT reported/example-BlockingCallInComposition-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+val message by produceState("Loading", load) {
+    value = withContext(Dispatchers.IO) { load() }
+}
+Label(message, modifier = modifier)
+```
+
+<!--- KNIT example-BlockingCallInComposition-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
+
 ### ComposableNestingDepth
 
 Layout code gets harder to scan when several levels of containers hide the parts a caller cares about. Extract a nested region into a composable named for what it displays. A restartable composable function is also the unit the runtime can skip, so an extracted region can be skipped when its own inputs are unchanged. This rule is off by default. It reports nested Swing content emitters when their depth exceeds `composableNestingDepthThreshold`.
@@ -300,6 +347,120 @@ fun SearchHint(query: String, modifier: SwingModifier = SwingModifier) {
 </tbody>
 </table>
 
+### ContentLambdaTakesModifier
+
+The rule reports a content lambda that receives a `SwingModifier`. When a component hands a modifier to caller code, the caller decides where it lands, and a listener in it can attach to every component it reaches. Give the content a scope receiver. Expose a custom modifier as an extension on `SwingModifier` in that scope, so the caller can apply it to the child that needs it. `BoxScope.align` is one example. See [how to define a scope and its modifier builders](CUSTOM-CONTAINERS.md#placing-children-under-constraints).
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x2139;&#xFE0F; Info</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+@Composable
+fun Highlighted(
+    modifier: SwingModifier = SwingModifier,
+    content: @Composable (SwingModifier) -> Unit,
+) {
+    Box(modifier) { content(SwingModifier.align(Alignment.Center)) }
+}
+
+@Composable
+fun SavedNotice(modifier: SwingModifier = SwingModifier) {
+    Highlighted(modifier = modifier) { childModifier -> Label("Saved", modifier = childModifier) }
+}
+```
+
+<!--- KNIT reported/example-ContentLambdaTakesModifier-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+@Composable
+fun Highlighted(
+    modifier: SwingModifier = SwingModifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(modifier) { content() }
+}
+
+@Composable
+fun SavedNotice(modifier: SwingModifier = SwingModifier) {
+    Highlighted(modifier = modifier) { Label("Saved", modifier = SwingModifier.align(Alignment.Center)) }
+}
+```
+
+<!--- KNIT example-ContentLambdaTakesModifier-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
+
+### DirectSchedulingInSwingNode
+
+The rule reports calls such as `SwingUtilities.invokeLater` from a node. Posted work can run repeatedly or after the component has left the composition. The rule also reports construction of a zero-delay Swing timer. Its callbacks begin when the timer starts. Manage a node-owned timer in a modifier node and stop it on detach.
+
+Apply ordinary property changes directly in the updater's `set`, `update` or `reconcile` block. For work that depends on a new component size, use the `onComponentResized` callback of `SwingModifier.componentListener`.
+
+When a callback must leave an active validation pass, call `requestAfterValidation` on an attached modifier or component node on the event dispatch thread. While the component tree lock is held, repeated requests with the same node and callback run once on the next event-queue turn. Outside the lock the callback runs immediately, even when layout is pending, and cancels a matching queued request. Node detachment or composition disposal cancels pending requests. See [Modifiers](MODIFIERS.md).
+
+<!--- INCLUDE .*DirectSchedulingInSwingNode.*
+class MyLabel : JLabel()
+-->
+
+<!--- INCLUDE example-DirectSchedulingInSwingNode-(?:reported|instead)\.kt
+@Composable
+fun StatusBanner(message: String, modifier: SwingModifier = SwingModifier) {
+-->
+
+<!--- SUFFIX example-DirectSchedulingInSwingNode-(?:reported|instead)\.kt
+}
+-->
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x2139;&#xFE0F; Info</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+SwingNode(
+    factory = { MyLabel() },
+    modifier = modifier,
+    update = {
+        set(message) {
+            // The deferred write can run after the node has left the composition.
+            SwingUtilities.invokeLater { text = it }
+        }
+    },
+)
+```
+
+<!--- KNIT reported/example-DirectSchedulingInSwingNode-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+SwingNode(
+    factory = { MyLabel() },
+    modifier = modifier,
+    update = {
+        set(message) {
+            text = it
+        }
+    },
+)
+```
+
+<!--- KNIT example-DirectSchedulingInSwingNode-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
+
 ### LambdaParameterEventTrailing
 
 A trailing lambda on a composable conventionally declares child content. A required event handler in that position makes the two uses hard to distinguish at the call site. The rule reports a required trailing event lambda named `on...` when the composable emits Swing content and accepts a modifier. Move a required event callback before the modifier, with the other required parameters, which state the component's contract. Give an optional callback a default when the component can work without it. Place it after the modifier and before the main content slot when there is one.
@@ -337,6 +498,125 @@ fun DismissibleNotice(message: String, onDismiss: () -> Unit, modifier: SwingMod
 ```
 
 <!--- KNIT example-LambdaParameterEventTrailing-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
+
+### ListenerAddedInComposition
+
+The rule reports `add*Listener` calls on a component in composable code, effects, and node updates. In a node factory, it reports registration on the returned component when a matching listener modifier exists. For example, replace `addMouseListener(listener)` with `modifier.mouseListener(listener)` to attach the same listener. The modifier removes it on detach. Its callback overloads use the latest handler after recomposition.
+
+Adding a listener in the composition body or a repeating node update can make one event call the handler several times. Some listener modifiers, including `actionListener`, come from `swing-ui-components`. When your dependencies have no modifier for the event, Core provides `SwingModifier.listener`. Pass a `ListenerRegistration` for a listener instance or a `CallbackRegistration` for a callback. See [Attaching a listener](MODIFIERS.md#attaching-a-listener).
+
+<!--- INCLUDE .*ListenerAddedInComposition.*
+class MyLabel : JLabel("Press here")
+-->
+
+<!--- INCLUDE example-ListenerAddedInComposition-(?:reported|instead)\.kt
+@Composable
+fun PressableLabel(onPress: () -> Unit, modifier: SwingModifier = SwingModifier) {
+-->
+
+<!--- SUFFIX example-ListenerAddedInComposition-(?:reported|instead)\.kt
+}
+-->
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x26A0;&#xFE0F; Warning</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+val currentOnPress by rememberUpdatedState(onPress)
+SwingNode(
+    factory = {
+        MyLabel().apply {
+            addMouseListener(
+                object : MouseAdapter() {
+                    override fun mousePressed(event: MouseEvent) = currentOnPress()
+                },
+            )
+        }
+    },
+    modifier = modifier,
+)
+```
+
+<!--- KNIT reported/example-ListenerAddedInComposition-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+SwingNode(
+    factory = { MyLabel() },
+    modifier = modifier.mouseListener(onMousePressed = { onPress() }),
+)
+```
+
+<!--- KNIT example-ListenerAddedInComposition-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
+
+### MirrorStateBypassed
+
+A Swing widget the user can change is a second writer of its own property: the user ticks a box, drags a slider or picks a row, and the widget no longer holds what the composition last declared. A node that listens for the change, copies it into state and writes the property back from its update or from an effect such as `SideEffect` rebuilds the library's mirror, without the part that tells the composition's write from the user's. A guard such as comparing before assigning does not supply it. Mirror the property: report the user's change through the mirror from the listener and declare the value through it in the update. See [Taking a value in and reporting a change out](COMPONENT-STATE.md#taking-a-value-in-and-reporting-a-change-out).
+
+If the caller declines a change, the declared value stays the same. A node updater can skip the write and leave the widget showing the value the caller declined. For a discrete change, `report` calls the caller's callback first and then settles the composition on its answer. When the composition can run inside the event, the widget settles before repaint.
+
+<!--- INCLUDE .*MirrorStateBypassed.*
+class MyCheckBox : JCheckBox()
+-->
+
+<!--- INCLUDE example-MirrorStateBypassed-(?:reported|instead)\.kt
+@Composable
+fun ControlledCheckBox(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: SwingModifier = SwingModifier) {
+-->
+
+<!--- SUFFIX example-MirrorStateBypassed-(?:reported|instead)\.kt
+}
+-->
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x26A0;&#xFE0F; Warning</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+SwingNode(
+    factory = { MyCheckBox() },
+    modifier = modifier.itemListener<JCheckBox> {
+        onCheckedChange(isSelected)
+    },
+    // The guard cannot tell this write from the user's.
+    update = { set(checked) { if (isSelected != it) isSelected = it } },
+)
+```
+
+<!--- KNIT reported/example-MirrorStateBypassed-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+val mirror = rememberMirrorState(checked)
+SwingNode(
+    factory = { MyCheckBox() },
+    modifier = modifier.itemListener<JCheckBox> {
+        mirror.report(isSelected, onCheckedChange)
+    },
+    update = {
+        declare(checked, mirror, { isSelected }, { isSelected = it })
+    },
+)
+```
+
+<!--- KNIT example-MirrorStateBypassed-instead.kt -->
 
 </td></tr>
 </tbody>
@@ -926,6 +1206,92 @@ private fun ConnectionStatusPreview() {
 </tbody>
 </table>
 
+### RememberedSwingModifier
+
+The rule reports a `SwingModifier` that is kept across recompositions, held in a property, or applied to more than one component. A modifier can depend on the lifecycle of the component it is applied to, so a kept or shared one can end up on a component it was not built for. A kept modifier also holds the callbacks and values of the recomposition that built it, while a modifier built in place reads the newest ones and writes nothing when equal to the last pass. Remember the state the modifier needs and build the modifier in place from it. To reuse a combination of modifiers, write a function that returns it.
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x26A0;&#xFE0F; Warning</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+@Composable
+fun SelectableStatus(text: String, onSelect: () -> Unit, modifier: SwingModifier = SwingModifier) {
+    // The remembered modifier keeps the first onSelect it saw.
+    val clicks = remember { modifier.mouseListener(onMouseClicked = { onSelect() }) }
+    Label(text, modifier = clicks)
+}
+```
+
+<!--- KNIT reported/example-RememberedSwingModifier-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+@Composable
+fun SelectableStatus(text: String, onSelect: () -> Unit, modifier: SwingModifier = SwingModifier) {
+    // After recomposition, a click invokes the current onSelect.
+    Label(text, modifier = modifier.mouseListener(onMouseClicked = { onSelect() }))
+}
+```
+
+<!--- KNIT example-RememberedSwingModifier-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
+
+### StateHolderApiBypassed
+
+Use the widget's state holder for selection, scroll position, document text or window geometry. A direct Swing read in composition does not subscribe to later changes, and a setter can overwrite the user's change. The rule also reports listeners that copy selection or document state into a second observable value, and a separate `UndoManager` created in composable code. Pass the holder as `state` and read or change the value there.
+
+<!--- INCLUDE example-StateHolderApiBypassed-(?:reported|instead)\.kt
+@Composable
+fun Names(names: ListModel<String>, modifier: SwingModifier = SwingModifier) {
+-->
+
+<!--- SUFFIX example-StateHolderApiBypassed-(?:reported|instead)\.kt
+}
+-->
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x2139;&#xFE0F; Info</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+Column(modifier) {
+    var selected by remember { mutableStateOf(IntArray(0)) }
+    // The listener keeps a second copy of the selection.
+    ListBox(model = names, modifier = SwingModifier.listSelectionListener<JList<String>> { selected = selectedIndices })
+    Label("${selected.size} selected")
+}
+```
+
+<!--- KNIT reported/example-StateHolderApiBypassed-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+Column(modifier) {
+    val state = rememberListState()
+    ListBox(model = names, state = state)
+    val selected = state.selectedIndices
+    Label("${selected.size} selected")
+}
+```
+
+<!--- KNIT example-StateHolderApiBypassed-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
+
 ### SwingComponentInComposableSignature
 
 A composable describes the UI for its current inputs and reports user actions through callbacks. Requiring a Swing widget makes callers supply and manage a particular instance. Handing out a widget the composition creates lets callers overwrite a property it declares, move a child it manages, or keep the widget after its node is released.
@@ -960,6 +1326,108 @@ fun FocusSearchButton(requester: FocusRequester, modifier: SwingModifier = Swing
 ```
 
 <!--- KNIT example-SwingComponentInComposableSignature-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
+
+### SwingComponentTreeChangedInComposition
+
+A composable describes which children belong in a container for the current inputs. Compose applies the changes to the Swing tree. Adding or removing children by hand puts the Swing tree out of step with the composition, so later updates can affect the wrong child or fail. Changing the layout by hand can interfere with how the composable measures and places its children. Declare children in the node's content block. When wrapping a Swing widget that owns its internal children, configure the widget through its API and leave those children to the widget.
+
+<!--- INCLUDE example-SwingComponentTreeChangedInComposition-(?:reported|instead)\.kt
+@Composable
+fun StatusLine(message: String, modifier: SwingModifier = SwingModifier) {
+-->
+
+<!--- SUFFIX example-SwingComponentTreeChangedInComposition-(?:reported|instead)\.kt
+}
+-->
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x1F6D1; Error</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+SwingNode(
+    factory = { createHorizontalBox() },
+    modifier = modifier,
+    update = { set(message) { add(JLabel(it)) } },
+) {
+    Label("Status")
+}
+```
+
+<!--- KNIT reported/example-SwingComponentTreeChangedInComposition-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+SwingNode(
+    factory = { createHorizontalBox() },
+    modifier = modifier,
+) {
+    Label("Status")
+    Label(message)
+}
+```
+
+<!--- KNIT example-SwingComponentTreeChangedInComposition-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
+
+### SwingInvalidationInComposition
+
+The rule reports `revalidate`, `repaint`, `invalidate`, `validate`, `doLayout` and `paintImmediately` during composition. They reach Swing before Compose applies the pass. In particular, `validate`, `doLayout` and `paintImmediately` can lay out or paint the old tree immediately. Apply component changes through their composable, a modifier or a node updater.
+
+The rule also checks effects, where a call can repeat a setter's request or hide a missing one. For example, changing `JLabel.text` already requests layout and repaint. If a custom property changes the preferred size, have its setter call `revalidate()`. If it changes only the pixels, call `repaint()`. An effect may call `repaint()` when a component draws from state outside its Swing properties. See [Writing components](CUSTOM-COMPONENTS.md).
+
+<!--- INCLUDE example-SwingInvalidationInComposition-reported\.kt
+@Composable
+fun StatusBanner(text: String, modifier: SwingModifier = SwingModifier) {
+-->
+
+<!--- INCLUDE example-SwingInvalidationInComposition-instead\.kt
+@Composable
+@NonRestartableComposable
+fun StatusBanner(text: String, modifier: SwingModifier = SwingModifier) {
+-->
+
+<!--- SUFFIX example-SwingInvalidationInComposition-(?:reported|instead)\.kt
+}
+-->
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x1F6D1; Error</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+val title = remember { JLabel() }
+val titleContent = remember(title) { movableComponentOf(title) }
+titleContent(modifier = modifier)
+SideEffect {
+    title.text = text
+    title.revalidate()
+}
+```
+
+<!--- KNIT reported/example-SwingInvalidationInComposition-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+Label(text, modifier = modifier)
+```
+
+<!--- KNIT example-SwingInvalidationInComposition-instead.kt -->
 
 </td></tr>
 </tbody>
@@ -1617,9 +2085,145 @@ private val connectionStyle = SwingStyle<LabelStyleScope> { foreground(Color.BLU
 </tbody>
 </table>
 
+### SynchronousRecursiveValidation
+
+Request layout where the change happens. When a custom Swing component changes its preferred size, it calls `revalidate()` on itself. When code adds or removes children, it calls `revalidate()` on their container. Swing can then combine pending changes in its next layout pass.
+
+When a state change leaves the layout stale, walking the tree can hide the missing request and spend time on unchanged components on the event dispatch thread. Fix the request at the point of change. The rule reports walks that call `invalidate()`, `revalidate()`, `validate()` or `doLayout()` on visited components. It also reports configured subtree validation helpers and direct calls to `validateTree()`, apart from `super.validateTree()` in an override. In Compose, declare the UI from state. A wrapper applies changed inputs through the Swing widget's setters in its node updater. See [Writing components](CUSTOM-COMPONENTS.md).
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x26A0;&#xFE0F; Warning</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+fun replaceContent(panel: JPanel, content: Component) {
+    panel.removeAll()
+    panel.add(content)
+    invalidateTree(panel)
+}
+
+private fun invalidateTree(component: Component) {
+    component.invalidate()
+    if (component is Container) {
+        for (child in component.components) {
+            invalidateTree(child)
+        }
+    }
+}
+```
+
+<!--- KNIT reported/example-SynchronousRecursiveValidation-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+fun replaceContent(panel: JPanel, content: Component) {
+    panel.removeAll()
+    panel.add(content)
+    panel.revalidate()
+}
+```
+
+<!--- KNIT example-SynchronousRecursiveValidation-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
+
+### WorkScheduledDuringComposition
+
+The rule reports posting work with `SwingUtilities.invokeLater` or `EventQueue.invokeLater`, starting a Swing timer, and calls to schedulers listed in `additionalReportedFunctions` during composition. Compose can run the body again or discard a pass before applying its changes. An event already on the queue can therefore run for a UI change that never took effect, and recomposition can enqueue it again.
+
+Start work tied to the composable in an effect keyed on the inputs that should restart it. For a timer, use `DisposableEffect` to start it and stop it in `onDispose`. Schedule work triggered by user input from the event handler.
+
+<!--- INCLUDE example-WorkScheduledDuringComposition-(?:reported|instead)\.kt
+@Composable
+fun Clock(modifier: SwingModifier = SwingModifier) {
+-->
+
+<!--- SUFFIX example-WorkScheduledDuringComposition-(?:reported|instead)\.kt
+}
+-->
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x26A0;&#xFE0F; Warning</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+var seconds by remember { mutableIntStateOf(0) }
+// Every pass of the composition starts another timer.
+Timer(1000) { seconds++ }.start()
+Label("$seconds s", modifier = modifier)
+```
+
+<!--- KNIT reported/example-WorkScheduledDuringComposition-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+var seconds by remember { mutableIntStateOf(0) }
+DisposableEffect(Unit) {
+    val timer = Timer(1000) { seconds++ }
+    timer.start()
+    onDispose { timer.stop() }
+}
+Label("$seconds s", modifier = modifier)
+```
+
+<!--- KNIT example-WorkScheduledDuringComposition-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
+
 ## Compose Swing UI component rules
 
 Rule-set ID `compose-swing-components`.
+
+### RevealApiBypassed
+
+Pass the same state holder to the widget and to code that reveals an item. Call `revealIndex`, `revealRow` or `revealPath` after the widget has received the data. A list must already contain the requested index. A table translates a model row to its sorted view position and returns `false` for a filtered row. A bound scroll pane can accept a `revealRect` request before it has content. The rule reports direct Swing reveal calls on lists, tables, trees and viewports in composable code or effects, and direct writes to a viewport's scroll position. Use `scroll { scrollTo(x, y) }` for a position and `revealRect` for a region.
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x2139;&#xFE0F; Info</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+class Inbox(private val list: JList<String>) {
+    @Composable
+    fun RevealNewest(newest: Int) {
+        SideEffect(newest) { list.ensureIndexIsVisible(newest) }
+    }
+}
+```
+
+<!--- KNIT reported/example-RevealApiBypassed-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+class Inbox(private val state: ListState) {
+    @Composable
+    fun RevealNewest(newest: Int) {
+        SideEffect(newest) { state.revealIndex(newest) }
+    }
+}
+```
+
+<!--- KNIT example-RevealApiBypassed-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
 
 ### SwingNodeFactoryBuildsWrappedComponent
 

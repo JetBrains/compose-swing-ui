@@ -30,6 +30,8 @@ class SharedModifierElementTest {
         val key = "shared"
         var shown by mutableStateOf(true)
         setContent {
+            // One instance on purpose: rebuilt each pass with no per-node state, so the multi-node report is expected.
+            @Suppress("RememberedSwingModifier")
             val gated = SwingModifier.property(opaque, shown).clientProperty(key, "value")
             Label(text = "a", modifier = SwingModifier.name("a") then gated)
             Label(text = "b", modifier = SwingModifier.name("b") then gated)

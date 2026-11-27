@@ -215,6 +215,10 @@ private class KeyStrokeElement(
          * hence its own check) never runs - yet it is exactly the binding a colliding sibling can take a
          * stroke from. Checking the whole component catches that.
          */
+        @Suppress(
+            // The check must run after the change pass in flight, so bypassing request-after-validation is safe.
+            "DirectSchedulingInSwingNode",
+        )
         private fun scheduleOwnershipCheck() {
             val component = component
             if (!checkScheduledFor.add(component)) return

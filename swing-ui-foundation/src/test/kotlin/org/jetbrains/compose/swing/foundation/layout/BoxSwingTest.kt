@@ -517,10 +517,10 @@ class BoxSwingTest {
     fun testZIndexInspectableValue() {
         val declared = with(BoxScopeInstance) { SwingModifier.zIndex(2f) }
 
-        assertEquals("zIndex", declared.lastElement().name, "zIndex must report itself under its own name")
+        assertEquals("zIndex", lastElementOf(declared).name, "zIndex must report itself under its own name")
         assertEquals(
             mapOf("zIndex" to 2f),
-            declared.lastElement().declaredValues,
+            lastElementOf(declared).declaredValues,
             "and must report the value it was declared with",
         )
     }

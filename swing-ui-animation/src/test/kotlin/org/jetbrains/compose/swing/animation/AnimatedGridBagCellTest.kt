@@ -67,40 +67,31 @@ private val AtNaturalWidth = Dimension(WIDTH, (2 * WIDTH * 9f / 16f).roundToInt(
 class AnimatedGridBagCellTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("entryContainers")
-    fun `all geometry entry points fit the cell at rest and completion`(
-        name: String,
-        container: @Composable (SwingModifier) -> Unit,
-    ) {
-        assertCellSizes(name, container)
+    fun `all geometry entry points fit the cell at rest and completion`(name: String) {
+        assertCellSizes(name)
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("exitContainers")
-    fun `size keeping exits fit the cell halfway through the transition`(
-        name: String,
-        container: @Composable (SwingModifier) -> Unit,
-    ) {
-        assertCellSizes(name, container, partWay = true)
+    fun `size keeping exits fit the cell halfway through the transition`(name: String) {
+        assertCellSizes(name, partWay = true)
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("replacementContainers")
-    fun `replacement and animateContentSize fit the cell at rest and after growth`(
-        name: String,
-        container: @Composable (SwingModifier) -> Unit,
-    ) {
-        assertCellSizes(name, container)
+    fun `replacement and animateContentSize fit the cell at rest and after growth`(name: String) {
+        assertCellSizes(name)
     }
 
     private fun assertCellSizes(
         name: String,
-        container: @Composable (SwingModifier) -> Unit,
         partWay: Boolean = false,
     ) {
+        val container = (entryContainerMap() + exitContainerMap() + replacementContainerMap()).getValue(name)
         val cell = swingParentSlots(emptyList()).getValue("GridBagLayout fill HORIZONTAL")
         runComposeSwingTest {
             mainClock.autoAdvance = !partWay
-            setContent { cell(WIDTH) { modifier -> container(modifier.testTag(CONTAINER)) } }
+            setContent { cell(WIDTH) { container(SwingModifier.placed().testTag(CONTAINER)) } }
             if (partWay) mainClock.advanceTimeBy((TRANSITION_MILLIS / 2).milliseconds)
             awaitIdle()
             val holder = onNodeWithTag(CONTAINER).fetch<JComponent>()
@@ -197,15 +188,15 @@ class AnimatedGridBagCellTest {
     @MethodSource("narrowedContainers")
     fun `visibility and replacement content fill the space a cell narrowed during a size change grants`(
         name: String,
-        container: @Composable (SwingModifier) -> Unit,
         held: Dimension,
         expected: Dimension,
     ) {
+        val container = narrowedContainerMap().getValue(name)
         val cell = swingParentSlots(emptyList()).getValue("GridBagLayout fill HORIZONTAL")
         runComposeSwingTest {
             var width by mutableIntStateOf(WIDTH)
             mainClock.autoAdvance = false
-            setContent { cell(width) { modifier -> container(modifier.testTag(CONTAINER)) } }
+            setContent { cell(width) { container(SwingModifier.placed().testTag(CONTAINER)) } }
             mainClock.advanceTimeBy((TRANSITION_MILLIS / 4).milliseconds)
             awaitIdle()
             width = InNarrowedCell.width
@@ -276,10 +267,10 @@ class AnimatedGridBagCellTest {
         var visible by mutableStateOf(false)
         setContent {
             SwingNode(factory = { TracingPanel(trace) }) {
-                cell(width) { modifier ->
+                cell(width) {
                     AnimatedVisibility(
                         visible = visible,
-                        modifier = modifier.testTag(CONTAINER),
+                        modifier = SwingModifier.placed().testTag(CONTAINER),
                         enter = expandIn(tween(TRANSITION_MILLIS)),
                         exit = ExitTransition.None,
                     ) {
@@ -383,7 +374,9 @@ class AnimatedGridBagCellTest {
 
     companion object {
         @JvmStatic
-        fun entryContainers(): List<Arguments> {
+        fun entryContainers(): List<String> = entryContainerMap().keys.toList()
+
+        private fun entryContainerMap(): Map<String, @Composable (SwingModifier) -> Unit> {
             val enters =
                 mapOf(
                     "no transition" to EnterTransition.None,
@@ -405,11 +398,13 @@ class AnimatedGridBagCellTest {
                         }
                     }
                 }
-            return containers.map { (name, container) -> Arguments.of(name, container) }
+            return containers
         }
 
         @JvmStatic
-        fun exitContainers(): List<Arguments> {
+        fun exitContainers(): List<String> = exitContainerMap().keys.toList()
+
+        private fun exitContainerMap(): Map<String, @Composable (SwingModifier) -> Unit> {
             val containers =
                 mapOf<String, @Composable (SwingModifier) -> Unit>(
                     "fadeOut" to { modifier -> VisibilityCell(modifier, entering = false, exit = fadeOut(spec())) },
@@ -420,11 +415,13 @@ class AnimatedGridBagCellTest {
                         VisibilityCell(modifier, entering = false, exit = slideOutVertically(spec()))
                     },
                 )
-            return containers.map { (name, container) -> Arguments.of(name, container) }
+            return containers
         }
 
         @JvmStatic
-        fun replacementContainers(): List<Arguments> {
+        fun replacementContainers(): List<String> = replacementContainerMap().keys.toList()
+
+        private fun replacementContainerMap(): Map<String, @Composable (SwingModifier) -> Unit> {
             val containers =
                 buildMap<String, @Composable (SwingModifier) -> Unit> {
                     this["Content at rest"] = { modifier -> AnimatedContent(true, modifier) { if (it) Content() } }
@@ -450,7 +447,7 @@ class AnimatedGridBagCellTest {
                         }
                     }
                 }
-            return containers.map { (name, container) -> Arguments.of(name, container) }
+            return containers
         }
 
         @JvmStatic
@@ -476,7 +473,15 @@ class AnimatedGridBagCellTest {
         }
 
         @JvmStatic
-        fun narrowedContainers(): List<Arguments> {
+        fun narrowedContainers(): List<Arguments> =
+            listOf(
+                Arguments.of("Visibility entering=true", Dimension(40, 38), Dimension(40, 160)),
+                Arguments.of("Content entering=true", Dimension(40, 20), Dimension(40, 20)),
+                Arguments.of("Visibility entering=false", Dimension(40, 20), Dimension(40, 20)),
+                Arguments.of("Content entering=false", Dimension(40, 20), Dimension(40, 20)),
+            )
+
+        private fun narrowedContainerMap(): Map<String, @Composable (SwingModifier) -> Unit> {
             val transform = expandIn(spec()) togetherWith shrinkOut(spec())
             val visibility: (Boolean) -> @Composable (SwingModifier) -> Unit = { entering ->
                 { modifier ->
@@ -491,11 +496,11 @@ class AnimatedGridBagCellTest {
             val replacement: (Boolean) -> @Composable (SwingModifier) -> Unit = { entering ->
                 { modifier -> ReplacementCell(modifier, transform, entering) { TallContent() } }
             }
-            return listOf(
-                Arguments.of("Visibility entering=true", visibility(true), Dimension(40, 38), Dimension(40, 160)),
-                Arguments.of("Content entering=true", replacement(true), Dimension(40, 20), Dimension(40, 20)),
-                Arguments.of("Visibility entering=false", visibility(false), Dimension(40, 20), Dimension(40, 20)),
-                Arguments.of("Content entering=false", replacement(false), Dimension(40, 20), Dimension(40, 20)),
+            return mapOf(
+                "Visibility entering=true" to visibility(true),
+                "Content entering=true" to replacement(true),
+                "Visibility entering=false" to visibility(false),
+                "Content entering=false" to replacement(false),
             )
         }
     }

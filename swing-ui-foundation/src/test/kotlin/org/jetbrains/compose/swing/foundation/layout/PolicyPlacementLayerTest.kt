@@ -697,8 +697,11 @@ private fun LayeredChild(
 ) {
     Layout(
         content = {
-            var declared = (childTap ?: SwingModifier).testTag(LAYERED_TAG).background(Brush.of(color))
-            if (shadowRadius > 0) declared = declared.shadow(shadowRadius, Color.BLACK)
+            val declared =
+                (childTap ?: SwingModifier)
+                    .testTag(LAYERED_TAG)
+                    .background(Brush.of(color))
+                    .then(if (shadowRadius > 0) SwingModifier.shadow(shadowRadius, Color.BLACK) else SwingModifier)
             Box(modifier = if (paddingStart == 0) declared else declared.padding(start = paddingStart))
         },
         measurePolicy =

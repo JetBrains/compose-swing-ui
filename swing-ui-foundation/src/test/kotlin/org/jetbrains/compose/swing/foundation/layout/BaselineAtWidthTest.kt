@@ -15,7 +15,6 @@ import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.style.preferredSize
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
-import org.junit.jupiter.api.Named
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
@@ -40,11 +39,11 @@ class BaselineAtWidthTest {
             val baselinesAtWidths =
                 baselineReads(
                     slotName,
-                    leaf = { modifier ->
+                    leaf = {
                         if (slotName == "JSplitPane first side") {
-                            Label(HTML, modifier = modifier)
+                            Label(HTML, modifier = SwingModifier.testTag("leaf"))
                         } else {
-                            Box(modifier = modifier) { Label("Content") }
+                            Box(modifier = SwingModifier.testTag("leaf")) { Label("Content") }
                         }
                     },
                     width = { it.maxWidth.narrower() },
@@ -69,7 +68,7 @@ class BaselineAtWidthTest {
         val baselinesAtWidths =
             baselineReads(
                 "BorderLayout NORTH",
-                leaf = { Label(HTML, modifier = it) },
+                leaf = { Label(HTML, modifier = SwingModifier.testTag("leaf")) },
                 width = { if (it.hasBoundedWidth) it.maxWidth / 2 else null },
             )
         runSwingTest {
@@ -94,12 +93,13 @@ class BaselineAtWidthTest {
         }
     }
 
-    @ParameterizedTest(name = "{0}")
+    @ParameterizedTest(name = "{0}, {1}")
     @MethodSource("baselineCases")
     fun aRowAlignsAStockChildByTheBaselineItHasAtTheWidthItIsGranted(
-        leaf: @Composable (SwingModifier) -> Unit,
+        kind: String,
         route: String,
     ) {
+        val leaf = WrappingTexts.getValue(kind)
         runComposeSwingTest {
             var width by mutableIntStateOf(400)
             setContent {
@@ -170,25 +170,25 @@ class BaselineAtWidthTest {
     companion object {
         @JvmStatic
         fun baselineCases(): List<Arguments> =
-            WrappingTexts.flatMap { (kind, leaf) ->
+            WrappingTexts.keys.flatMap { kind ->
                 listOf("alignByBaseline", "alignBy reading the baseline", "alignByBaseline of a Box holding it")
-                    .map { route -> Arguments.of(Named.of("$kind, $route", leaf), route) }
+                    .map { route -> Arguments.of(kind, route) }
             }
     }
 }
 
 private fun baselineReads(
     slotName: String,
-    leaf: @Composable (SwingModifier) -> Unit,
+    leaf: @Composable () -> Unit,
     width: (Constraints) -> Int?,
 ): List<BaselineRead> {
     val baselineReads = mutableListOf<BaselineRead>()
     runComposeSwingTest {
         setContent {
-            PreferenceSlots.getValue(slotName)(400) { modifier ->
+            PreferenceSlots.getValue(slotName)(400) {
                 Layout(
-                    content = { leaf(SwingModifier.testTag("leaf")) },
-                    modifier = modifier,
+                    content = { leaf() },
+                    modifier = SwingModifier.placed(),
                     measurePolicy = { measurables, constraints ->
                         val measurable = measurables.single()
                         width(constraints)?.let { widthForBaseline ->

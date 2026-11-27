@@ -115,12 +115,12 @@ class DefaultMinSizeTest {
 
         assertEquals(
             "defaultMinSize",
-            declared.lastElement().name,
+            lastElementOf(declared).name,
             "defaultMinSize must report itself under its own name",
         )
         assertEquals(
             mapOf("minWidth" to MIN_WIDTH, "minHeight" to MIN_HEIGHT),
-            declared.lastElement().declaredValues,
+            lastElementOf(declared).declaredValues,
             "and must report the minimum it was declared with",
         )
     }

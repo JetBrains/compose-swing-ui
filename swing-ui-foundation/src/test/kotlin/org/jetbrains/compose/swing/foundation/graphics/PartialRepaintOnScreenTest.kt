@@ -163,17 +163,17 @@ class PartialRepaintOnScreenTest {
                     .background(Brush.of(Color.WHITE)),
         ) {
             Box(modifier = SwingModifier.size(300, 300)) {
-                val neighbor = SwingModifier.size(80, 80)
-                Canvas(modifier = neighbor.testTag("above").offset(110, 30).shadow(8, Color.BLACK)) {
+                fun neighbor() = SwingModifier.size(80, 80)
+                Canvas(modifier = neighbor().testTag("above").offset(110, 30).shadow(8, Color.BLACK)) {
                     fill(Color.ORANGE)
                 }
-                val translucent = neighbor.testTag("left").offset(30, 110).placementLayer { alpha = 0.5f }
+                val translucent = neighbor().testTag("left").offset(30, 110).placementLayer { alpha = 0.5f }
                 Canvas(modifier = translucent.shadow(8, Color.BLACK)) { fill(Color.GREEN) }
-                MarkedLeaf(neighbor.offset(110, 110), marked)
-                Canvas(modifier = neighbor.testTag("right").offset(190, 110).blur(6)) { fill(Color.BLUE) }
-                val clipped = neighbor.testTag("below").offset(110, 190).shadow(8, Color.BLACK)
+                MarkedLeaf(neighbor().offset(110, 110), marked)
+                Canvas(modifier = neighbor().testTag("right").offset(190, 110).blur(6)) { fill(Color.BLUE) }
+                val clipped = neighbor().testTag("below").offset(110, 190).shadow(8, Color.BLACK)
                 Box(modifier = clipped.clip(RectangleShape)) {
-                    Canvas(modifier = neighbor) { fill(Color.MAGENTA) }
+                    Canvas(modifier = neighbor()) { fill(Color.MAGENTA) }
                 }
             }
         }

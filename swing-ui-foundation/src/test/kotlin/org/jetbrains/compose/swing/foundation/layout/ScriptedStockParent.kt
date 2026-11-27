@@ -13,18 +13,18 @@ import java.awt.Component
 import java.awt.Container
 import java.awt.Dimension
 import java.awt.LayoutManager
-import java.awt.LayoutManager2
 import javax.swing.JPanel
 import javax.swing.JTextArea
 
 /** A stock parent whose child placement and size preference reads are supplied by the scenario. */
 internal class ScriptedStockLayout(
-    private val sizeOf: ((Container) -> Dimension)? = null,
-    private val place: ScriptedStockLayout.(Component, Int) -> Unit,
-) : LayoutManager2 {
-    /** Number of parent layouts. */
-    internal var layouts: Int = 0
-
+    sizeOf: ((Container) -> Dimension)? = null,
+    private val placeChild: ScriptedStockLayout.(Component, Int) -> Unit,
+) : SwingParentLayout(
+        preferred = { sizeOf?.invoke(it) ?: it.getComponent(0).preferredSize },
+        minimum = { sizeOf?.invoke(it) ?: it.getComponent(0).minimumSize },
+        place = {},
+    ) {
     /** First recorded child preferred size. */
     internal var firstPreferredSize: Dimension? = null
 
@@ -34,36 +34,19 @@ internal class ScriptedStockLayout(
     /** An explicit width grant, when the scenario overrides its normal grant. */
     internal var grantedWidth: Int? = null
 
+    /** The height the scenario last asked of the child, and granted it. */
+    internal var lastAskedHeight: Int = 0
+
     override fun layoutContainer(parent: Container) {
-        layouts++
-        place(parent.getComponent(0), parent.width)
+        super.layoutContainer(parent)
+        placeChild(parent.getComponent(0), parent.width)
     }
-
-    override fun preferredLayoutSize(parent: Container): Dimension =
-        sizeOf?.invoke(parent) ?: parent.getComponent(0).preferredSize
-
-    override fun minimumLayoutSize(parent: Container): Dimension =
-        sizeOf?.invoke(parent) ?: parent.getComponent(0).minimumSize
 
     override fun maximumLayoutSize(target: Container): Dimension = Dimension(Int.MAX_VALUE, Int.MAX_VALUE)
 
     override fun getLayoutAlignmentX(target: Container): Float = 0f
 
     override fun getLayoutAlignmentY(target: Container): Float = 0f
-
-    override fun invalidateLayout(target: Container): Unit = Unit
-
-    override fun addLayoutComponent(
-        comp: Component,
-        constraints: Any?,
-    ): Unit = Unit
-
-    override fun addLayoutComponent(
-        name: String?,
-        comp: Component,
-    ): Unit = Unit
-
-    override fun removeLayoutComponent(comp: Component): Unit = Unit
 }
 
 /** A public four-hook policy with scenario-supplied intrinsic results and measured size. */

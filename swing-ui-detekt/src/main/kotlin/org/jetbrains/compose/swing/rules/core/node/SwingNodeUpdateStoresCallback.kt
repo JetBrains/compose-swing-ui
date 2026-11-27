@@ -6,6 +6,7 @@ import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
 import org.jetbrains.compose.swing.rules.core.RuleFinding
+import org.jetbrains.compose.swing.rules.core.availableListenerModifier
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.resolution.KaCallableMemberCall
@@ -406,48 +407,14 @@ private fun KaSession.isOwnerScope(
         else -> false
     }
 
-/**
- * The modifier that `addXListener` maps to, `xListener`, when `SwingModifier` declares it, from the files of its
- * `modifier/listener` package.
- */
-private fun modifierFor(registration: String): String? {
-    val declared =
-        setOf(
-            "actionListener",
-            "adjustmentListener",
-            "caretListener",
-            "changeListener",
-            "componentListener",
-            "containerListener",
-            "documentListener",
-            "focusListener",
-            "hierarchyListener",
-            "hyperlinkListener",
-            "internalFrameListener",
-            "itemListener",
-            "keyListener",
-            "listSelectionListener",
-            "mouseListener",
-            "mouseMotionListener",
-            "mouseWheelListener",
-            "propertyChangeListener",
-            "treeExpansionListener",
-            "treeSelectionListener",
-            "treeWillExpandListener",
-        )
-    return registration
-        .removePrefix("add")
-        .replaceFirstChar { it.lowercaseChar() }
-        .takeIf { it in declared }
-}
-
-private fun storedCallbackMessage(
+private fun KaSession.storedCallbackMessage(
     property: String,
     component: String?,
     registration: String,
 ): String {
+    val modifier = registration.removePrefix("add").replaceFirstChar(Char::lowercaseChar)
     val advice =
-        modifierFor(registration)?.let { "`SwingModifier.$it`" }
+        availableListenerModifier(modifier)?.let { "`SwingModifier.$it`" }
             ?: "`SwingModifier.listener` with a `CallbackRegistration`"
     val owner = component?.let { "`$it`" } ?: "The component"
     return "$owner listens to its own events to call `$property`. Swing components publish events to listeners. " +

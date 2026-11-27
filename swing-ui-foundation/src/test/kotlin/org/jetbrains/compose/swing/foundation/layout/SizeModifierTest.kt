@@ -250,8 +250,8 @@ class SizeModifierTest {
 
             for ((declared, expected) in declarations.zip(bounds)) {
                 val (modifier, name) = declared
-                assertEquals(name, modifier.lastElement().name, "$name must report its public name")
-                assertEquals(expected, modifier.lastElement().declaredValues, "$name must report what it bounds")
+                assertEquals(name, lastElementOf(modifier).name, "$name must report its public name")
+                assertEquals(expected, lastElementOf(modifier).declaredValues, "$name must report what it bounds")
             }
         }
     }
@@ -270,16 +270,16 @@ class SizeModifierTest {
                 )
 
             for ((modifier, expected) in declarations) {
-                val name = modifier.lastElement().name
+                val name = lastElementOf(modifier).name
                 assertEquals(
                     expected,
-                    modifier.lastElement().declaredValues,
+                    lastElementOf(modifier).declaredValues,
                     "$name must report its alignment and unboundedness",
                 )
             }
             assertEquals(
                 listOf("wrapContentWidth", "wrapContentHeight", "wrapContentSize"),
-                declarations.map { it.first.lastElement().name },
+                declarations.map { lastElementOf(it.first).name },
                 "each wrap-content builder must report its own name",
             )
         }

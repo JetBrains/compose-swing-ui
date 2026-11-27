@@ -119,6 +119,39 @@ style:
         reason: 'Reflection is forbidden here. A missing member can cause a runtime failure without a compiler error. Move the reflective access to the experimental adapter.'
       - value: 'kotlin.reflect.jvm.*'
         reason: 'Reflection is forbidden here. A missing member can cause a runtime failure without a compiler error. Move the reflective access to the experimental adapter.'
+  ForbiddenImport/production:
+    active: true
+    # Shipped modules and sample apps; tests and benchmarks may use RepaintManager.
+    includes: ['**/swing-ui*/src/main/**', '**/samples/**/src/main/**']
+    forbiddenImports:
+      - value: 'javax.swing.RepaintManager'
+        reason: 'Production code must avoid importing RepaintManager. Operations on the shared manager can repaint or revalidate unrelated components. Call repaint() or revalidate() on the component that changed.'
+  ForbiddenMethodCall/production:
+    active: true
+    # Shipped modules and sample apps; tests and benchmarks may use these.
+    includes: ['**/swing-ui*/src/main/**', '**/samples/**/src/main/**']
+    methods:
+      - value: 'java.lang.Class.getDeclaredField'
+        reason: 'Looking up declared members reaches members outside the public API of JDK and third-party classes, which have no stability or compatibility guarantee. Look up public members with getField instead.'
+      - value: 'java.lang.Class.getDeclaredMethod'
+        reason: 'Looking up declared members reaches members outside the public API of JDK and third-party classes, which have no stability or compatibility guarantee. Look up public members with getMethod instead.'
+      - value: 'java.lang.Class.getDeclaredFields'
+        reason: 'Looking up declared members reaches members outside the public API of JDK and third-party classes, which have no stability or compatibility guarantee. Look up public members with getFields instead.'
+      - value: 'java.lang.Class.getDeclaredMethods'
+        reason: 'Looking up declared members reaches members outside the public API of JDK and third-party classes, which have no stability or compatibility guarantee. Look up public members with getMethods instead.'
+      - value: 'java.lang.Class.getDeclaredConstructor'
+        reason: 'Looking up declared members reaches members outside the public API of JDK and third-party classes, which have no stability or compatibility guarantee. Look up public members with getConstructor instead.'
+      - value: 'java.lang.Class.getDeclaredConstructors'
+        reason: 'Looking up declared members reaches members outside the public API of JDK and third-party classes, which have no stability or compatibility guarantee. Look up public members with getConstructors instead.'
+      - value: 'javax.swing.RepaintManager.currentManager'
+        reason: 'Production code must avoid looking up the repaint manager. Operations on the shared manager can repaint or revalidate unrelated components. Call repaint() or revalidate() on the component that changed.'
+  ForbiddenMethodCall/everywhere:
+    active: true
+    methods:
+      - value: 'java.lang.reflect.AccessibleObject.setAccessible'
+        reason: 'Opening JDK and third-party internals depends on members outside their public API, which have no stability or compatibility guarantee. Use their public API instead.'
+      - value: 'java.lang.reflect.AccessibleObject.trySetAccessible'
+        reason: 'Opening JDK and third-party internals depends on members outside their public API, which have no stability or compatibility guarantee. Use their public API instead.'
   ForbiddenMethodCall/reflection:
     active: true
     # The adapter folder is the one place the module reflects into the Analysis API.

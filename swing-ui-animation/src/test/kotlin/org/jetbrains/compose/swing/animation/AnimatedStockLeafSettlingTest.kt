@@ -50,7 +50,9 @@ class AnimatedStockLeafSettlingTest {
                     },
                 ) {
                     if (it) {
-                        Leaves.getValue(leafName)(SwingModifier.testTag(CONTENT).aspectRatio(RATIO))
+                        val modifier = SwingModifier.testTag(CONTENT).aspectRatio(RATIO)
+                        val leaf = Leaves[leafName]
+                        if (leaf != null) leaf(modifier) else WrappingTexts.getValue(leafName)(modifier)
                     } else {
                         Label("Hi")
                     }
@@ -75,7 +77,7 @@ class AnimatedStockLeafSettlingTest {
         const val CONTAINER = "container"
         const val CONTENT = "content"
 
-        /** A label that keeps its size, then the stock components whose height follows their width. */
+        /** The stock leaves tested alongside the wrapping text components. */
         val Leaves: Map<String, @Composable (SwingModifier) -> Unit> =
             mapOf<String, @Composable (SwingModifier) -> Unit>(
                 "Label" to { Label("Preview", modifier = it) },
@@ -85,9 +87,9 @@ class AnimatedStockLeafSettlingTest {
                 "JScrollPane holding a JList" to {
                     SwingNode(factory = { JScrollPane(JList(arrayOf("One", "Two", "Three"))) }, modifier = it)
                 },
-            ) + WrappingTexts
+            )
 
         @JvmStatic
-        fun leafNames(): List<String> = Leaves.keys.toList()
+        fun leafNames(): List<String> = (Leaves.keys + WrappingTexts.keys).toList()
     }
 }

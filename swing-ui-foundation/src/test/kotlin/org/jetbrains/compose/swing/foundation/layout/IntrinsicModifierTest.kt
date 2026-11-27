@@ -61,11 +61,11 @@ class IntrinsicModifierTest {
             )
 
         for ((modifier, name) in declarations) {
-            assertEquals(name, modifier.lastElement().name, "$name must report its public name")
+            assertEquals(name, lastElementOf(modifier).name, "$name must report its public name")
         }
         assertEquals(
             listOf(IntrinsicSize.Min, IntrinsicSize.Max, IntrinsicSize.Max, IntrinsicSize.Min),
-            declarations.map { (modifier) -> modifier.lastElement().declaredValues["intrinsicSize"] },
+            declarations.map { (modifier) -> lastElementOf(modifier).declaredValues["intrinsicSize"] },
             "each must report the intrinsic result it selects",
         )
     }

@@ -262,10 +262,10 @@ class OffsetTest {
     fun testOffsetInspectableValue() {
         val declared = with(BoxScopeInstance) { SwingModifier.offset(INSPECTED_X, INSPECTED_Y) }
 
-        assertEquals("offset", declared.lastElement().name, "offset must report itself under its own name")
+        assertEquals("offset", lastElementOf(declared).name, "offset must report itself under its own name")
         assertEquals(
             mapOf("x" to INSPECTED_X, "y" to INSPECTED_Y),
-            declared.lastElement().declaredValues,
+            lastElementOf(declared).declaredValues,
             "and must report the move it was declared with",
         )
     }
@@ -276,12 +276,12 @@ class OffsetTest {
 
         assertEquals(
             "absoluteOffset",
-            declared.lastElement().name,
+            lastElementOf(declared).name,
             "absoluteOffset must report itself under its own name",
         )
         assertEquals(
             mapOf("x" to INSPECTED_X, "y" to INSPECTED_Y),
-            declared.lastElement().declaredValues,
+            lastElementOf(declared).declaredValues,
             "and must report the move it was declared with",
         )
     }

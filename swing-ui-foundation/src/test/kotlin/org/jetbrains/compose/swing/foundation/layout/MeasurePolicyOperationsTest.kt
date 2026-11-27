@@ -70,7 +70,7 @@ class MeasurePolicyOperationsTest {
                 val placeable = measurables.first().measure(constraints)
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }
             }
-        val panel = policyPanel(policy, NarrowWrappingComponent())
+        val panel = policyPanel(policy, narrowWrappingComponent())
         panel.setSize(heldWidth, 10)
         assertEquals(
             Dimension(expectedWidth, expectedHeight),

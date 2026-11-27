@@ -34,23 +34,20 @@ import java.awt.Window as AwtWindow
 class WindowLifecycleTeardownFailureTest {
     @TestFactory
     fun aWindowLeavingWhileATeardownStepFailsStillEndsItsOwnerAndReleasesItsPeer(): List<DynamicTest> = listOf(
-        leaves("its content's effect disposal throws") { failure ->
+        leaves("its content's effect disposal throws", content = { failure ->
             DisposableEffect(Unit) { onDispose { throw failure } }
-        },
-        leaves("a mounted root's listener removal throws") { failure ->
-            val window = checkNotNull(LocalWindow.current)
-            DisposableEffect(window) {
-                val mounted = FailingRemovalPanel(listenerRemoval = failure)
-                (window as RootPaneContainer).layeredPane.add(mounted)
-                mounted.setContent {}
-                onDispose {}
-            }
-        },
+        }),
+        leaves("a mounted root's listener removal throws", mount = { window, failure ->
+            val mounted = FailingRemovalPanel(listenerRemoval = failure)
+            (window as RootPaneContainer).layeredPane.add(mounted)
+            mounted.setContent {}
+        }),
     )
 
     private fun leaves(
         name: String,
-        content: @Composable (failure: Throwable) -> Unit,
+        content: @Composable (failure: Throwable) -> Unit = {},
+        mount: (window: AwtWindow, failure: Throwable) -> Unit = { _, _ -> },
     ) = DynamicTest.dynamicTest(name) {
         runComposeSwingTest {
             assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
@@ -72,6 +69,8 @@ class WindowLifecycleTeardownFailureTest {
             val window = assertNotNull(peer)
             assertTrue(window.isDisplayable)
             assertTrue(window.windowListeners.isNotEmpty())
+            mount(window, thrown)
+            awaitIdle()
 
             declared = false
 

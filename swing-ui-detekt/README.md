@@ -37,6 +37,26 @@ Run `detektMain`, `detektTest`, or the type-resolving task for your source set t
 
 Set `failOnSeverity` to `Warning` to make warnings fail the build, or to `Info` to make every report fail it.
 
+## Platform-specific calls
+
+Use `additionalReportedFunctions` under a rule to include platform methods with the same behavior as its built-in calls. List fully qualified function names. Each entry matches all overloads of that declaration and its overrides, including calls through import aliases.
+
+```yaml
+compose-swing-core:
+  BlockingCallInComposition:
+    additionalReportedFunctions:
+      - com.example.storage.Archive.loadBlocking
+```
+
+| Rule | Calls to add |
+|---|---|
+| `BlockingCallInComposition` | Functions that can block the event dispatch thread |
+| `DirectSchedulingInSwingNode` | Functions that defer node work outside the node's validation queue |
+| `SwingComponentTreeChangedInComposition` | Functions that change the Swing component tree or its layout |
+| `SwingInvalidationInComposition` | Functions that request Swing layout or validation |
+| `SynchronousRecursiveValidation` | Functions that synchronously validate or lay out a whole component subtree |
+| `WorkScheduledDuringComposition` | Functions that enqueue or start work during composition |
+
 ## Related
 
 - [`swing-ui-core`](../swing-ui-core/README.md) - the core library.

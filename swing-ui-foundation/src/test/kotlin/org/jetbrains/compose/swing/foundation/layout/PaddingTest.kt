@@ -331,7 +331,7 @@ class PaddingTest {
                 SwingModifier.padding(INSPECTED_START, INSPECTED_TOP, INSPECTED_END, INSPECTED_BOTTOM)
             }
 
-        assertEquals("padding", declared.lastElement().name, "padding must report itself under its own name")
+        assertEquals("padding", lastElementOf(declared).name, "padding must report itself under its own name")
         assertEquals(
             mapOf(
                 "start" to INSPECTED_START,
@@ -339,7 +339,7 @@ class PaddingTest {
                 "end" to INSPECTED_END,
                 "bottom" to INSPECTED_BOTTOM,
             ),
-            declared.lastElement().declaredValues,
+            lastElementOf(declared).declaredValues,
             "and must report the four sides it was declared with, each under the edge it reserves",
         )
     }
@@ -353,7 +353,7 @@ class PaddingTest {
 
         assertEquals(
             "absolutePadding",
-            declared.lastElement().name,
+            lastElementOf(declared).name,
             "absolutePadding must report itself under its own name",
         )
         assertEquals(
@@ -363,7 +363,7 @@ class PaddingTest {
                 "right" to INSPECTED_END,
                 "bottom" to INSPECTED_BOTTOM,
             ),
-            declared.lastElement().declaredValues,
+            lastElementOf(declared).declaredValues,
             "and must name its sides left and right, the edges it reserves whatever the orientation",
         )
     }

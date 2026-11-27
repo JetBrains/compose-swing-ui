@@ -14,16 +14,26 @@ import org.jetbrains.compose.swing.rules.androidx.RestrictedApi
 import org.jetbrains.compose.swing.rules.androidx.VisibleForTests
 import org.jetbrains.compose.swing.rules.animation.UnusedAnimatedContentTargetState
 import org.jetbrains.compose.swing.rules.animation.UnusedTransitionTargetState
+import org.jetbrains.compose.swing.rules.components.RevealApiBypassed
 import org.jetbrains.compose.swing.rules.components.SwingNodeFactoryBuildsWrappedComponent
 import org.jetbrains.compose.swing.rules.components.UnheldColumnComparator
+import org.jetbrains.compose.swing.rules.core.BlockingCallInComposition
 import org.jetbrains.compose.swing.rules.core.ComposableNestingDepth
 import org.jetbrains.compose.swing.rules.core.ConditionHoist
 import org.jetbrains.compose.swing.rules.core.ContentEmitterReturningValues
+import org.jetbrains.compose.swing.rules.core.DirectSchedulingInSwingNode
 import org.jetbrains.compose.swing.rules.core.LambdaParameterEventTrailing
+import org.jetbrains.compose.swing.rules.core.ListenerAddedInComposition
 import org.jetbrains.compose.swing.rules.core.MultipleContentEmitters
+import org.jetbrains.compose.swing.rules.core.StateHolderApiBypassed
 import org.jetbrains.compose.swing.rules.core.SwingComponentInComposableSignature
+import org.jetbrains.compose.swing.rules.core.SwingComponentTreeChangedInComposition
+import org.jetbrains.compose.swing.rules.core.SwingInvalidationInComposition
 import org.jetbrains.compose.swing.rules.core.SwingStyleWithoutDefault
+import org.jetbrains.compose.swing.rules.core.SynchronousRecursiveValidation
+import org.jetbrains.compose.swing.rules.core.WorkScheduledDuringComposition
 import org.jetbrains.compose.swing.rules.core.modifier.ComposableSwingModifierFactory
+import org.jetbrains.compose.swing.rules.core.modifier.ContentLambdaTakesModifier
 import org.jetbrains.compose.swing.rules.core.modifier.ModifierComposed
 import org.jetbrains.compose.swing.rules.core.modifier.ModifierMissing
 import org.jetbrains.compose.swing.rules.core.modifier.ModifierNaming
@@ -33,11 +43,13 @@ import org.jetbrains.compose.swing.rules.core.modifier.ModifierReused
 import org.jetbrains.compose.swing.rules.core.modifier.ModifierShouldBeForwardedToEveryBranch
 import org.jetbrains.compose.swing.rules.core.modifier.MultipleSwingModifierParameters
 import org.jetbrains.compose.swing.rules.core.modifier.ParameterOrder
+import org.jetbrains.compose.swing.rules.core.modifier.RememberedSwingModifier
 import org.jetbrains.compose.swing.rules.core.modifier.SwingModifierFactoryExtensionFunction
 import org.jetbrains.compose.swing.rules.core.modifier.SwingModifierFactoryReturnType
 import org.jetbrains.compose.swing.rules.core.modifier.SwingModifierThen
 import org.jetbrains.compose.swing.rules.core.modifier.SwingModifierUnreferencedReceiver
 import org.jetbrains.compose.swing.rules.core.modifier.SwingModifierWithoutDefault
+import org.jetbrains.compose.swing.rules.core.node.MirrorStateBypassed
 import org.jetbrains.compose.swing.rules.core.node.SwingNodeFactoryReadsDeclaredValue
 import org.jetbrains.compose.swing.rules.core.node.SwingNodeFactoryReusesComponent
 import org.jetbrains.compose.swing.rules.core.node.SwingNodeMixedWithContent
@@ -92,6 +104,7 @@ public object ComposeSwingRuleSets {
         mapOf(
             "compose-swing-core" to
                 listOf(
+                    BlockingCallInComposition,
                     ComposeRulesRule(
                         id = "ComposableNestingDepth",
                         severity = ComposeSwingRule.Severity.Info,
@@ -103,12 +116,16 @@ public object ComposeSwingRuleSets {
                     ComposableSwingModifierFactory,
                     ConditionHoist,
                     ContentEmitterReturningValues,
+                    ContentLambdaTakesModifier,
+                    DirectSchedulingInSwingNode,
                     ComposeRulesRule(
                         id = "LambdaParameterEventTrailing",
                         severity = ComposeSwingRule.Severity.Info,
                         description = "Event lambda parameters should be placed at the end of parameter list",
                         configuredVisitor = ::LambdaParameterEventTrailing,
                     ),
+                    ListenerAddedInComposition,
+                    MirrorStateBypassed,
                     ModifierComposed,
                     ModifierMissing,
                     ComposeRulesRule(
@@ -138,7 +155,11 @@ public object ComposeSwingRuleSets {
                     PreviewNeedsComposableAnnotation,
                     PreviewPublic,
                     PreviewSignature,
+                    RememberedSwingModifier,
+                    StateHolderApiBypassed,
                     SwingComponentInComposableSignature,
+                    SwingComponentTreeChangedInComposition,
+                    SwingInvalidationInComposition,
                     SwingModifierFactoryExtensionFunction,
                     SwingModifierFactoryReturnType,
                     SwingModifierThen,
@@ -152,9 +173,12 @@ public object ComposeSwingRuleSets {
                     SwingNodeUpdateStoresCallback,
                     SwingNodeUpdateWritesComponentPart,
                     SwingStyleWithoutDefault,
+                    SynchronousRecursiveValidation,
+                    WorkScheduledDuringComposition,
                 ),
             "compose-swing-components" to
                 listOf(
+                    RevealApiBypassed,
                     SwingNodeFactoryBuildsWrappedComponent,
                     UnheldColumnComparator,
                 ),

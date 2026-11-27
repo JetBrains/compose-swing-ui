@@ -27,7 +27,6 @@ import org.junit.jupiter.params.provider.MethodSource
 import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.Dimension
-import java.awt.GridBagConstraints
 import java.awt.LayoutManager
 import java.awt.Shape
 import java.awt.event.ComponentAdapter
@@ -69,21 +68,21 @@ class SwingParentParityTest {
                                 .assertProperty(areaHeight, "$name, $stepName: row holds area") { height }
                         }
                     },
-                ) { modifier, area ->
-                    Column(modifier = modifier) {
+                ) {
+                    Column(modifier = SwingModifier.placed()) {
                         val height = if (intrinsic) SwingModifier.height(IntrinsicSize.Min) else SwingModifier
                         Row(modifier = height.testTag("row")) {
-                            area(SwingModifier.weight(1f))
+                            Area(SwingModifier.weight(1f))
                             Label("|", modifier = SwingModifier.fillMaxHeight())
                         }
                     }
                 }
             }
         val column =
-            settlingOf(name, slot) { modifier, area ->
-                Column(modifier = modifier) { area(SwingModifier.fillMaxWidth()) }
+            settlingOf(name, slot) {
+                Column(modifier = SwingModifier.placed()) { Area(SwingModifier.fillMaxWidth()) }
             }
-        val raw = settlingOf(name, slot) { modifier, area -> area(modifier) }
+        val raw = settlingOf(name, slot) { Area(SwingModifier.placed()) }
         assertEquals(raw.map { it.name }, column.map { it.name }, "$name: raw comparison steps")
         assertEquals(rows[0].map { it.name }, rows[1].map { it.name }, "$name: intrinsic comparison steps")
         for ((control, actual) in raw.zip(column)) {
@@ -116,8 +115,8 @@ class SwingParentParityTest {
         var width by mutableIntStateOf(WIDTH)
         val policy = RecordingMeasurePolicy()
         setContent {
-            slot(width) { modifier ->
-                Column(modifier = modifier.testTag("container")) {
+            slot(width) {
+                Column(modifier = SwingModifier.placed().testTag("container")) {
                     Layout(
                         content = {
                             SwingNode(
@@ -217,8 +216,8 @@ class SwingParentParityTest {
         var width by mutableIntStateOf(WIDTH)
         var sibling by mutableStateOf("1")
         setContent {
-            slot(width) { modifier ->
-                Column(modifier = modifier.testTag("column")) {
+            slot(width) {
+                Column(modifier = SwingModifier.placed().testTag("column")) {
                     SwingNode(
                         factory = { CountingLabel() },
                         modifier = if (padded) SwingModifier.padding(4) else SwingModifier,
@@ -257,12 +256,12 @@ class SwingParentParityTest {
         runComposeSwingTest {
             val policy = RecordingMeasurePolicy()
             setContent {
-                case.slot(WIDTH) { modifier ->
+                case.slot(WIDTH) {
                     Layout(
                         content = {
                             Label("<html>$WRAPPING_TEXT</html>", modifier = case.textModifier(this).testTag("text"))
                         },
-                        modifier = modifier.testTag("container"),
+                        modifier = SwingModifier.placed().testTag("container"),
                         measurePolicy = policy,
                     )
                 }
@@ -360,10 +359,10 @@ class SwingParentParityTest {
         val name = "BorderLayout $region, preferring ${widths.joinToString(" then ")}"
         var preferred by mutableIntStateOf(widths.first())
         setContent {
-            borderLayoutSlot(region)(160) { modifier ->
+            borderLayoutSlot(region)(160) {
                 Layout(
                     content = {},
-                    modifier = modifier.testTag("container"),
+                    modifier = SwingModifier.placed().testTag("container"),
                     measurePolicy =
                         EmptySizePolicy(
                             preferredWidth = { preferred },
@@ -577,7 +576,7 @@ class SwingParentParityTest {
                         modifier = SwingModifier.north(),
                         style = { preferredSize(width, squeezedHeight) },
                     ) {
-                        subject(SwingModifier.item(weightx = 1.0, weighty = 1.0, fill = GridBagConstraints.HORIZONTAL))
+                        HostedScope.GridBagPlacement(this, weighty = 1.0).subject()
                     }
                 }
             }
@@ -615,7 +614,7 @@ class SwingParentParityTest {
             slotName: String,
             slot: Slot,
             afterSettling: ComposeSwingTest.(stepName: String, areaHeight: Int) -> Unit = { _, _ -> },
-            subject: @Composable (SwingModifier, @Composable (SwingModifier) -> Unit) -> Unit,
+            subject: @Composable SettlingScope.() -> Unit,
         ): List<Settled> {
             val steps = mutableListOf<Settled>()
             runComposeSwingTest {
@@ -694,31 +693,34 @@ private fun SettlingContent(
     slot: Slot,
     width: Int,
     text: String,
-    subject: @Composable (SwingModifier, @Composable (SwingModifier) -> Unit) -> Unit,
+    subject: @Composable SettlingScope.() -> Unit,
 ) {
-    slot(width) { modifier ->
-        subject(modifier.testTag("subject")) { areaModifier ->
-            LineBreakCountingAreaNode(areaModifier, text)
-        }
+    slot(width) {
+        SettlingScope(this, text).subject()
     }
 }
 
-@Composable
-private fun LineBreakCountingAreaNode(
-    modifier: SwingModifier,
-    text: String,
+/** What a slot hands the subject under test: the chain it places the subject under, and the area it holds. */
+private class SettlingScope(
+    private val placement: HostedScope,
+    private val text: String,
 ) {
-    SwingNode(
-        factory = { LineBreakCountingTextArea() },
-        modifier = modifier,
-        update = {
-            set(text) { this.text = it }
-            set(true) {
-                lineWrap = it
-                wrapStyleWord = it
-            }
-        },
-    )
+    /** This chain, then the one the slot derives for the subject. */
+    fun SwingModifier.placed(): SwingModifier = this then with(placement) { SwingModifier.placed().testTag("subject") }
+
+    @Composable
+    fun Area(modifier: SwingModifier) =
+        SwingNode(
+            factory = { LineBreakCountingTextArea() },
+            modifier = modifier,
+            update = {
+                set(text) { this.text = it }
+                set(true) {
+                    lineWrap = it
+                    wrapStyleWord = it
+                }
+            },
+        )
 }
 
 /**

@@ -1,6 +1,9 @@
 # Default rules and settings for consumers of this artifact.
 
 compose-swing-core:
+  BlockingCallInComposition:
+    active: true
+    additionalReportedFunctions: []
   ComposableNestingDepth:
     active: false
     severity: info
@@ -28,12 +31,25 @@ compose-swing-core:
     severity: warning
     contentEmitters: []
     contentEmittersDenylist: []
+  ContentLambdaTakesModifier:
+    active: true
+    severity: info
+  DirectSchedulingInSwingNode:
+    active: true
+    severity: info
+    additionalReportedFunctions: []
   LambdaParameterEventTrailing:
     active: true
     severity: info
     customModifiers: []
     contentEmitters: []
     contentEmittersDenylist: []
+  ListenerAddedInComposition:
+    active: true
+    severity: warning
+  MirrorStateBypassed:
+    active: true
+    severity: warning
   ModifierComposed:
     active: true
     severity: warning
@@ -92,8 +108,20 @@ compose-swing-core:
     severity: warning
   PreviewSignature:
     active: true
+  RememberedSwingModifier:
+    active: true
+    severity: warning
+  StateHolderApiBypassed:
+    active: true
+    severity: info
   SwingComponentInComposableSignature:
     active: true
+  SwingComponentTreeChangedInComposition:
+    active: true
+    additionalReportedFunctions: []
+  SwingInvalidationInComposition:
+    active: true
+    additionalReportedFunctions: []
   SwingModifierFactoryExtensionFunction:
     active: true
     severity: warning
@@ -126,8 +154,19 @@ compose-swing-core:
   SwingStyleWithoutDefault:
     active: true
     severity: warning
+  SynchronousRecursiveValidation:
+    active: true
+    severity: warning
+    additionalReportedFunctions: []
+  WorkScheduledDuringComposition:
+    active: true
+    severity: warning
+    additionalReportedFunctions: []
 
 compose-swing-components:
+  RevealApiBypassed:
+    active: true
+    severity: info
   SwingNodeFactoryBuildsWrappedComponent:
     active: true
     severity: info

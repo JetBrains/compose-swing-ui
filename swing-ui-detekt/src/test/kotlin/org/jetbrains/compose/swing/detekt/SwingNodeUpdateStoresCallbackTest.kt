@@ -2,9 +2,11 @@
 package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.test.lintWithContext
+import dev.detekt.test.utils.KotlinEnvironmentContainer
 import dev.detekt.test.utils.createEnvironment
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -21,11 +23,17 @@ class SwingNodeUpdateStoresCallbackTest {
         assertEquals(positions, lint(source).textsIn(source), label)
     }
 
-    @ParameterizedTest(name = "names {0}")
-    @MethodSource("messages")
+    @ParameterizedTest(name = "names {0}, Components present = {2}")
+    @CsvSource(
+        "addActionListener, `SwingModifier.actionListener`, true",
+        "addActionListener, `SwingModifier.listener` with a `CallbackRegistration`, false",
+        "addPropertyChangeListener, `SwingModifier.propertyChangeListener`, false",
+        "addVetoableChangeListener, `SwingModifier.listener` with a `CallbackRegistration`, true",
+    )
     fun `names the property, the component, the registration and the modifier`(
         registration: String,
         advice: String,
+        includeComponents: Boolean,
     ) {
         val code =
             """
@@ -40,7 +48,8 @@ class SwingNodeUpdateStoresCallbackTest {
             }
             """.trimIndent()
 
-        val finding = lint("$HEADER\n$code").single()
+        val analysisEnvironment = if (includeComponents) environment else environment.withoutComponents()
+        val finding = lint("$HEADER\n$code", analysisEnvironment).single()
 
         assertEquals(
             "`ActionButton` listens to its own events to call `onClick`. Swing components publish events to " +
@@ -104,23 +113,11 @@ typealias Callback = () -> Unit
             }
         """
 
-        internal fun lint(source: String) =
-            assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("SwingNodeUpdateStoresCallback"))
-                .lintWithContext(environment, source, COMPOSABLE_STUBS, NODE_UPDATER_STUBS, UPDATING_NODE_STUBS)
-
-        @JvmStatic
-        fun messages(): List<Arguments> =
-            listOf(
-                Arguments.of("addActionListener", "`SwingModifier.actionListener`"),
-                Arguments.of(
-                    "addPropertyChangeListener",
-                    "`SwingModifier.propertyChangeListener`",
-                ),
-                Arguments.of(
-                    "addVetoableChangeListener",
-                    "`SwingModifier.listener` with a `CallbackRegistration`",
-                ),
-            )
+        internal fun lint(
+            source: String,
+            analysisEnvironment: KotlinEnvironmentContainer = environment,
+        ) = assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("SwingNodeUpdateStoresCallback"))
+            .lintWithContext(analysisEnvironment, source, COMPOSABLE_STUBS, NODE_UPDATER_STUBS, UPDATING_NODE_STUBS)
 
         @JvmStatic
         fun reported(): List<Arguments> =

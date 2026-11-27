@@ -43,8 +43,8 @@ class ClipToBoundsTest {
     fun clipToBoundsReportsItselfUnderItsOwnName() {
         val declared = with(BoxScopeInstance) { SwingModifier.clipToBounds() }
 
-        assertEquals("clipToBounds", declared.lastElement().name, "clipToBounds must report itself under its own name")
-        assertEquals(emptyMap(), declared.lastElement().declaredValues, "and must report no declared value")
+        assertEquals("clipToBounds", lastElementOf(declared).name, "clipToBounds must report itself under its own name")
+        assertEquals(emptyMap(), lastElementOf(declared).declaredValues, "and must report no declared value")
     }
 
     @Test

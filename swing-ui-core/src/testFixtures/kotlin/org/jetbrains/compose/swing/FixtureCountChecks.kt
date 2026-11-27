@@ -34,17 +34,21 @@ import kotlin.test.assertTrue
  * A non-null [maxRepaints], [maxRevalidations] or [maxLayouts] replaces what raw Swing asks for as the ceiling of that
  * count for every alternative; a null one keeps raw Swing as the ceiling.
  *
+ * [duringChange] runs on the EDT while the composed side's first change is recorded, after the composition has settled,
+ * so a request the test makes from its body is counted as the composed side's; it does not run for the raw side.
+ *
  * Return it from a `@TestFactory` function, so a fixture's test class adds the checks in one line.
  */
 fun ComposableFixture<*, *>.countTests(
     maxRepaints: Int? = null,
     maxRevalidations: Int? = null,
     maxLayouts: Int? = null,
+    duringChange: () -> Unit = {},
 ): List<DynamicTest> {
     require(alternatives.isNotEmpty()) {
         "${this::class.simpleName} declares no alternatives, so no check compares its arms; add at least one"
     }
-    return accept(CountTests(Pins(maxRepaints, maxRevalidations, maxLayouts)))
+    return accept(CountTests(Pins(maxRepaints, maxRevalidations, maxLayouts), duringChange))
 }
 
 /** The ceilings [countTests] was given in place of raw Swing's counts; null keeps raw Swing's. */
@@ -57,6 +61,7 @@ private class Pins(
 /** Runs the request counting of [countTests] on the fixture it visits. */
 private class CountTests(
     private val pins: Pins,
+    private val duringChange: () -> Unit,
 ) : FixtureVisitor<List<DynamicTest>> {
     override fun <P : Any, C : Component> visit(fixture: ComposableFixture<P, C>): List<DynamicTest> =
         fixture.alternatives.zip(alternativeNames(fixture)).map { (alternative, name) ->
@@ -80,6 +85,8 @@ private class CountTests(
                         val composed =
                             Counts.record(raw::isComposed, composedLayouts) {
                                 parameters = alternative
+                                awaitIdle()
+                                duringChange()
                                 awaitIdle()
                             }
                         val plain =

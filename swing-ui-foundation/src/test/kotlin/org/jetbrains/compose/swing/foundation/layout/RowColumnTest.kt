@@ -68,7 +68,7 @@ class RowColumnTest {
         runSwingTest {
             val laidOut =
                 measuredUnder(
-                    rowPolicy(),
+                    RowMeasurePolicy(Arrangement.Start, Alignment.Top),
                     Constraints(minWidth = 100, maxWidth = Int.MAX_VALUE),
                     FixedSizeChild(30) to null,
                     FixedSizeChild(30) to null,
@@ -92,7 +92,7 @@ class RowColumnTest {
         runSwingTest {
             val laidOut =
                 measuredUnder(
-                    columnPolicy(),
+                    ColumnMeasurePolicy(Arrangement.Top, Alignment.Start),
                     Constraints(minHeight = 100, maxHeight = Int.MAX_VALUE),
                     FixedSizeChild(height = 30) to null,
                     FixedSizeChild(height = 30) to null,
@@ -116,7 +116,7 @@ class RowColumnTest {
         runSwingTest {
             val laidOut =
                 measuredUnder(
-                    rowPolicy(),
+                    RowMeasurePolicy(Arrangement.Start, Alignment.Top),
                     Constraints.Unbounded,
                     FixedSizeChild(1 shl 23) to null,
                     FixedSizeChild(1 shl 23) to LinearConstraint(weight = WeightPlacement(1f, fill = true)),
@@ -2740,10 +2740,10 @@ class RowColumnTest {
     fun testRow_AlignInspectableValue() {
         val declared = with(RowScopeInstance) { SwingModifier.align(Alignment.Bottom) }
 
-        assertEquals("align", declared.lastElement().name, "align must report itself under its own name")
+        assertEquals("align", lastElementOf(declared).name, "align must report itself under its own name")
         assertEquals(
             mapOf("alignment" to VerticalAxisAlignment(Alignment.Bottom)),
-            declared.lastElement().declaredValues,
+            lastElementOf(declared).declaredValues,
             "and must report the cross-axis placement it was declared with",
         )
     }
@@ -2754,12 +2754,12 @@ class RowColumnTest {
 
         assertEquals(
             "align",
-            declared.lastElement().name,
+            lastElementOf(declared).name,
             "a placement on a shared line stands where an align does, so it reports that name",
         )
         assertEquals(
             mapOf("alignment" to AlignmentLineValue(FirstBaseline)),
-            declared.lastElement().declaredValues,
+            lastElementOf(declared).declaredValues,
             "and must report the line it places the child by as the placement it declared",
         )
     }
@@ -2768,10 +2768,10 @@ class RowColumnTest {
     fun testRow_WeightInspectableValue() {
         val declared = with(RowScopeInstance) { SwingModifier.weight(2f, fill = false) }
 
-        assertEquals("weight", declared.lastElement().name, "weight must report itself under its own name")
+        assertEquals("weight", lastElementOf(declared).name, "weight must report itself under its own name")
         assertEquals(
             mapOf("weight" to WeightPlacement(2f, fill = false)),
-            declared.lastElement().declaredValues,
+            lastElementOf(declared).declaredValues,
             "and must report both the share it claims and that the child is not to fill what it is granted",
         )
     }
@@ -2780,10 +2780,10 @@ class RowColumnTest {
     fun testColumn_AlignInspectableValue() {
         val declared = with(ColumnScopeInstance) { SwingModifier.align(Alignment.Start) }
 
-        assertEquals("align", declared.lastElement().name, "align must report itself under its own name")
+        assertEquals("align", lastElementOf(declared).name, "align must report itself under its own name")
         assertEquals(
             mapOf("alignment" to HorizontalAxisAlignment(Alignment.Start)),
-            declared.lastElement().declaredValues,
+            lastElementOf(declared).declaredValues,
             "and must report the cross-axis placement it was declared with",
         )
     }
@@ -2794,12 +2794,12 @@ class RowColumnTest {
 
         assertEquals(
             "align",
-            declared.lastElement().name,
+            lastElementOf(declared).name,
             "a placement on a shared line stands where an align does, so it reports that name",
         )
         assertEquals(
             mapOf("alignment" to AlignmentLineValue(TestVerticalLine)),
-            declared.lastElement().declaredValues,
+            lastElementOf(declared).declaredValues,
             "and must report the line it places the child by as the placement it declared",
         )
     }
@@ -2808,10 +2808,10 @@ class RowColumnTest {
     fun testColumn_WeightInspectableValue() {
         val declared = with(ColumnScopeInstance) { SwingModifier.weight(2f, fill = false) }
 
-        assertEquals("weight", declared.lastElement().name, "weight must report itself under its own name")
+        assertEquals("weight", lastElementOf(declared).name, "weight must report itself under its own name")
         assertEquals(
             mapOf("weight" to WeightPlacement(2f, fill = false)),
-            declared.lastElement().declaredValues,
+            lastElementOf(declared).declaredValues,
             "and must report both the share it claims and that the child is not to fill what it is granted",
         )
     }

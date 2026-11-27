@@ -228,10 +228,10 @@ class FillMaxTest {
                 )
 
             for ((modifier, name) in declarations) {
-                assertEquals(name, modifier.lastElement().name, "$name must report its public name")
+                assertEquals(name, lastElementOf(modifier).name, "$name must report its public name")
                 assertEquals(
                     mapOf("fraction" to HALF),
-                    modifier.lastElement().declaredValues,
+                    lastElementOf(modifier).declaredValues,
                     "$name must report the fraction it was declared with",
                 )
             }

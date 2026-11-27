@@ -146,20 +146,20 @@ class SwingParentBorderRegionParityTest {
     @Test
     fun scriptedPreferredSizeQueriesFollowTheEntirePrescribedWidthHistory() {
         val leaf = {
-            object : JComponent() {
-                override fun getPreferredSize(): Dimension {
+            HeldSizeLeaf(
+                preferred = { held ->
                     val nextWidth =
-                        when (width) {
+                        when (held.width) {
                             0 -> PrescribedWidths[0]
                             PrescribedWidths[0] -> PrescribedWidths[1]
                             PrescribedWidths[1] -> PrescribedWidths[2]
                             PrescribedWidths[2] -> PrescribedWidths[3]
                             PrescribedWidths[3] -> PrescribedWidths[4]
-                            else -> error("Unexpected granted width: $width")
+                            else -> error("Unexpected granted width: ${held.width}")
                         }
-                    return Dimension(1, nextWidth / 2)
-                }
-            }
+                    Dimension(1, nextWidth / 2)
+                },
+            )
         }
         assertEquals(
             PrescribedWidths,
@@ -227,21 +227,28 @@ class SwingParentBorderRegionParityTest {
     }
 
     private fun nativeEastHtmlAtWidths(widths: List<Int>): List<MarkupCycle> =
-        eastHtmlAtWidths(widths) { modifier, width ->
-            SwingNode(factory = {
-                JPanel(
-                    SwingParentLayout(preferred = { Dimension() }) { parent ->
-                        val component = parent.getComponent(0)
-                        component.setBounds(0, 0, parent.width, parent.width / 2)
-                        component.getBaseline(component.width, component.height)
-                    },
-                ).apply { add(RowCountingHtmlLabel()) }
-            }, modifier = modifier.styleable { preferredSize(width, width / 2) })
+        eastHtmlAtWidths(widths) { width ->
+            SwingNode(
+                factory = {
+                    JPanel(
+                        SwingParentLayout(preferred = { Dimension() }) { parent ->
+                            val component = parent.getComponent(0)
+                            component.setBounds(0, 0, parent.width, parent.width / 2)
+                            component.getBaseline(component.width, component.height)
+                        },
+                    ).apply { add(RowCountingHtmlLabel()) }
+                },
+                modifier =
+                    SwingModifier.layoutConstraint(BorderLayout.EAST).styleable { preferredSize(width, width / 2) },
+            )
         }
 
     private fun columnEastHtmlAtWidths(widths: List<Int>): List<MarkupCycle> =
-        eastHtmlAtWidths(widths) { modifier, width ->
-            Column(modifier = modifier.styleable { preferredSize(width, width / 2) }) {
+        eastHtmlAtWidths(widths) { width ->
+            Column(
+                modifier =
+                    SwingModifier.layoutConstraint(BorderLayout.EAST).styleable { preferredSize(width, width / 2) },
+            ) {
                 SwingNode(
                     factory = { RowCountingHtmlLabel() },
                     modifier = SwingModifier.fillMaxWidth().aspectRatio(2f),
@@ -251,17 +258,14 @@ class SwingParentBorderRegionParityTest {
 
     private fun eastHtmlAtWidths(
         widths: List<Int>,
-        subject: @Composable (SwingModifier, Int) -> Unit,
+        subject: @Composable (width: Int) -> Unit,
     ): List<MarkupCycle> {
         val cycles = mutableListOf<MarkupCycle>()
         runComposeSwingTest {
             var width by mutableIntStateOf(widths.first())
             setContent {
                 Panel(PanelLayout.Border(), style = { preferredSize(1000, 600) }) {
-                    subject(
-                        SwingModifier.layoutConstraint(BorderLayout.EAST),
-                        width,
-                    )
+                    subject(width)
                 }
             }
             val component = onNodeOfType<RowCountingHtmlLabel>().onParent().fetch<JComponent>()
@@ -306,8 +310,8 @@ class SwingParentBorderRegionParityTest {
         runComposeSwingTest {
             var width by mutableIntStateOf(widths.first())
             setContent {
-                borderLayoutSlot(BorderLayout.NORTH)(width) { modifier ->
-                    Column(modifier = modifier) {
+                borderLayoutSlot(BorderLayout.NORTH)(width) {
+                    Column(modifier = SwingModifier.placed()) {
                         SwingNode(
                             factory = { RowCountingHtmlLabel() },
                             modifier = SwingModifier.fillMaxWidth().aspectRatio(2f),

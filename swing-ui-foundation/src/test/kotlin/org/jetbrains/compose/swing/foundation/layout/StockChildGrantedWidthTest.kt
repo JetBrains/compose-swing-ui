@@ -162,12 +162,12 @@ class StockChildGrantedWidthTest {
             var width by mutableIntStateOf(WIDTH)
             var baseline = -1
             setContent {
-                borderLayoutSlot(BorderLayout.CENTER)(width) { modifier ->
+                borderLayoutSlot(BorderLayout.CENTER)(width) {
                     Layout(
                         content = {
                             SwingNode(factory = { ResizeCountingTextArea() }, modifier = SwingModifier.fillMaxWidth())
                         },
-                        modifier = modifier.testTag("parent"),
+                        modifier = SwingModifier.placed().testTag("parent"),
                         measurePolicy = { measurables, constraints ->
                             layout(constraints.maxWidth, constraints.maxHeight) {
                                 val child =
@@ -207,7 +207,7 @@ class StockChildGrantedWidthTest {
             var width by mutableIntStateOf(WIDTH)
             var placed by mutableStateOf(true)
             setContent {
-                borderLayoutSlot(BorderLayout.CENTER)(width) { modifier ->
+                borderLayoutSlot(BorderLayout.CENTER)(width) {
                     Layout(
                         content = {
                             Box(modifier = SwingModifier.testTag("box")) {
@@ -219,7 +219,7 @@ class StockChildGrantedWidthTest {
                                 )
                             }
                         },
-                        modifier = modifier.testTag("parent"),
+                        modifier = SwingModifier.placed().testTag("parent"),
                         measurePolicy =
                             MeasurePolicy { measurables, constraints ->
                                 val placeables = measurables.map { it.measure(constraints) }
@@ -260,8 +260,8 @@ class StockChildGrantedWidthTest {
             var width by mutableIntStateOf(WIDTH)
             var resizes = 0
             setContent {
-                borderLayoutSlot(if (foreignPanel) BorderLayout.NORTH else BorderLayout.CENTER)(width) { modifier ->
-                    Column(modifier = modifier.testTag("column")) {
+                borderLayoutSlot(if (foreignPanel) BorderLayout.NORTH else BorderLayout.CENTER)(width) {
+                    Column(modifier = SwingModifier.placed().testTag("column")) {
                         SwingNode<JComponent>(
                             factory = {
                                 if (foreignPanel) {

@@ -40,8 +40,6 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import java.awt.BorderLayout
 import java.awt.Color
-import java.awt.Component
-import java.awt.Container
 import java.awt.Dimension
 import java.awt.FlowLayout
 import java.awt.LayoutManager
@@ -458,7 +456,7 @@ class SwingParentBoundaryTest {
     fun aStockParentGatheringItsChildrensSizesSurvivesAnInvalidationThePreferenceReadCauses(
         name: String,
         layout: (JPanel) -> LayoutManager,
-        holder: @Composable (SwingModifier, @Composable () -> Unit) -> Unit,
+        holder: @Composable (@Composable () -> Unit) -> Unit,
     ) {
         val text = "A text area that wraps its lines sizes its view while its size is read. ".repeat(6)
         assertStockParentSurvivesContainerContent(name, layout, holder) {
@@ -471,7 +469,7 @@ class SwingParentBoundaryTest {
     fun aStockParentSurvivesAChildThatRevalidatesWhileItsSizePreferencesAreRead(
         name: String,
         layout: (JPanel) -> LayoutManager,
-        holder: @Composable (SwingModifier, @Composable () -> Unit) -> Unit,
+        holder: @Composable (@Composable () -> Unit) -> Unit,
     ) = assertStockParentSurvivesContainerContent(name, layout, holder) {
         SwingNode(factory = { SizeQueryCause { revalidate() } })
     }
@@ -481,7 +479,7 @@ class SwingParentBoundaryTest {
     fun aStockParentSurvivesAChildThatInvalidatesWhileItsSizePreferencesAreRead(
         name: String,
         layout: (JPanel) -> LayoutManager,
-        holder: @Composable (SwingModifier, @Composable () -> Unit) -> Unit,
+        holder: @Composable (@Composable () -> Unit) -> Unit,
     ) = assertStockParentSurvivesContainerContent(name, layout, holder) {
         SwingNode(factory = { SizeQueryCause { invalidate() } })
     }
@@ -493,7 +491,7 @@ class SwingParentBoundaryTest {
     private fun assertStockParentSurvivesContainerContent(
         name: String,
         layout: (JPanel) -> LayoutManager,
-        holder: @Composable (SwingModifier, @Composable () -> Unit) -> Unit,
+        holder: @Composable (@Composable () -> Unit) -> Unit,
         content: @Composable () -> Unit,
     ) {
         runComposeSwingTest {
@@ -504,7 +502,7 @@ class SwingParentBoundaryTest {
                         factory = { JPanel().apply { this.layout = layout(this) } },
                         modifier = SwingModifier.testTag("stock"),
                     ) {
-                        holder(SwingModifier.testTag("container"), content)
+                        holder(content)
                     }
                 }
             }
@@ -556,7 +554,7 @@ class SwingParentBoundaryTest {
             var width by mutableIntStateOf(320)
             setContent {
                 Panel(PanelLayout.Grid(), style = { preferredSize(width, 600) }) {
-                    SwingNode(factory = { JPanel(InvalidatingHeightForWidthLayout()) }) {
+                    SwingNode(factory = { JPanel(invalidatingHeightForWidthLayout()) }) {
                         Box(modifier = SwingModifier.testTag("box")) {
                             TextArea(
                                 WRAPPING_TEXT,
@@ -616,10 +614,12 @@ class SwingParentBoundaryTest {
                     "OverlayLayout" to { OverlayLayout(it) },
                 )
             val holders =
-                mapOf<String, @Composable (SwingModifier, @Composable () -> Unit) -> Unit>(
-                    "a Column in a Box" to { modifier, held -> Box(modifier = modifier) { Column { held() } } },
-                    "a Box holding a Column in a Box" to { modifier, held ->
-                        Box(modifier = modifier) { Box { Column { held() } } }
+                mapOf<String, @Composable (@Composable () -> Unit) -> Unit>(
+                    "a Column in a Box" to { held ->
+                        Box(modifier = SwingModifier.testTag("container")) { Column { held() } }
+                    },
+                    "a Box holding a Column in a Box" to { held ->
+                        Box(modifier = SwingModifier.testTag("container")) { Box { Column { held() } } }
                     },
                 )
             return layouts.flatMap { (layoutName, layout) ->
@@ -668,25 +668,12 @@ private class SizeQueryCause(
  * Lays its one [Constrainable] child out at the container's width and the child's max intrinsic height there,
  * invalidating the child first where that width is not the one it holds.
  */
-private class InvalidatingHeightForWidthLayout : LayoutManager {
-    override fun layoutContainer(parent: Container) {
-        val child = parent.getComponent(0)
-        if (child.width != parent.width) child.invalidate()
+private fun invalidatingHeightForWidthLayout(): ScriptedStockLayout =
+    ScriptedStockLayout { child, width ->
+        if (child.width != width) child.invalidate()
         val constrainable = assertIs<Constrainable>(child, "expected a constrainable child")
-        child.setBounds(0, 0, parent.width, constrainable.maxIntrinsicHeight(parent.width))
+        child.setBounds(0, 0, width, constrainable.maxIntrinsicHeight(width))
     }
-
-    override fun preferredLayoutSize(parent: Container): Dimension = parent.getComponent(0).preferredSize
-
-    override fun minimumLayoutSize(parent: Container): Dimension = parent.getComponent(0).minimumSize
-
-    override fun addLayoutComponent(
-        name: String?,
-        component: Component,
-    ) = Unit
-
-    override fun removeLayoutComponent(component: Component) = Unit
-}
 
 /** Prefers 200 wide and can shrink to 50, and needs 20000 square pixels, so its height is 20000 over its width. */
 private object ConstantAreaPolicy : MeasurePolicy {

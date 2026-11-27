@@ -18,21 +18,27 @@ class AnimatedStockContainerResizeTest {
     fun `text in a stock container is laid out once at a narrower width when a measure runs before it reflows`() =
         assertStockContainerLaysTextOutOnceAtANarrowerWidth(
             mapOf<String, Holder>(
-                "AnimatedVisibility" to { modifier, content ->
-                    Box(modifier = modifier) { AnimatedVisibility(visible = true) { Box { content() } } }
+                "AnimatedVisibility" to { content ->
+                    Box(modifier = SwingModifier.placed()) {
+                        AnimatedVisibility(visible = true) { Box { content() } }
+                    }
                 },
-                "AnimatedContent" to { modifier, content ->
-                    Box(modifier = modifier) {
+                "AnimatedContent" to { content ->
+                    Box(modifier = SwingModifier.placed()) {
                         AnimatedContent(targetState = true) { state ->
                             Box { key(state) { content() } }
                         }
                     }
                 },
-                "Box with animateContentSize" to { modifier, content ->
-                    Box(modifier = modifier) { Box(modifier = SwingModifier.animateContentSize()) { content() } }
+                "Box with animateContentSize" to { content ->
+                    Box(modifier = SwingModifier.placed()) {
+                        Box(modifier = SwingModifier.animateContentSize()) { content() }
+                    }
                 },
-                "Column with animateContentSize" to { modifier, content ->
-                    Box(modifier = modifier) { Column(modifier = SwingModifier.animateContentSize()) { content() } }
+                "Column with animateContentSize" to { content ->
+                    Box(modifier = SwingModifier.placed()) {
+                        Column(modifier = SwingModifier.animateContentSize()) { content() }
+                    }
                 },
             ),
         )

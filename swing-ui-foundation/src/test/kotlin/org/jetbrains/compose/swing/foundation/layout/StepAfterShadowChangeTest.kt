@@ -87,9 +87,15 @@ class StepAfterShadowChangeTest {
             setContent {
                 Column {
                     Row(modifier = SwingModifier.testTag("row")) {
-                        val haloed = SwingModifier.testTag("box").then(HaloElement(reach)).size(20, 20)
-                        val placed = haloed.then(ReachingElement(inner, whilePlacing = true))
-                        Box(modifier = if (reach == 4) placed else haloed)
+                        fun haloed() = SwingModifier.testTag("box").then(HaloElement(reach)).size(20, 20)
+                        Box(
+                            modifier =
+                                if (reach == 4) {
+                                    haloed().then(ReachingElement(inner, whilePlacing = true))
+                                } else {
+                                    haloed()
+                                },
+                        )
                     }
                 }
             }
@@ -193,9 +199,11 @@ class StepAfterShadowChangeTest {
             setContent {
                 Column {
                     Row {
-                        val asking = SwingModifier.then(AskingElement(tick, read)).size(20, 20)
-                        val placed = asking.then(ReachingElement(inner, whilePlacing = true))
-                        Box(modifier = if (tick == 0) placed else asking)
+                        fun asking() = SwingModifier.then(AskingElement(tick, read)).size(20, 20)
+                        Box(
+                            modifier =
+                                if (tick == 0) asking().then(ReachingElement(inner, whilePlacing = true)) else asking(),
+                        )
                     }
                 }
             }

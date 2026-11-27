@@ -9,7 +9,7 @@ import org.jetbrains.compose.swing.assertAskedToRepaint
 import org.jetbrains.compose.swing.assertPixelColor
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.foundation.layout.Box
-import org.jetbrains.compose.swing.foundation.layout.lastElement
+import org.jetbrains.compose.swing.foundation.layout.lastElementOf
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.node.SwingNode
@@ -465,10 +465,10 @@ class DecorationModifiersTest {
     fun eachBuiltInDecorationDescribesItselfByTheValuesItDeclares() {
         val brush = Brush.of(Color.BLUE)
 
-        val clip = SwingModifier.clip(CircleShape, antialias = true).lastElement()
-        val blur = SwingModifier.blur(4).lastElement()
-        val shadow = SwingModifier.shadow(4, Color.BLACK, offsetX = 1, offsetY = 2).lastElement()
-        val border = SwingModifier.border(2, brush, CircleShape).lastElement()
+        val clip = lastElementOf(SwingModifier.clip(CircleShape, antialias = true))
+        val blur = lastElementOf(SwingModifier.blur(4))
+        val shadow = lastElementOf(SwingModifier.shadow(4, Color.BLACK, offsetX = 1, offsetY = 2))
+        val border = lastElementOf(SwingModifier.border(2, brush, CircleShape))
 
         assertEquals(
             "clip" to mapOf("shape" to CircleShape, "antialias" to true),

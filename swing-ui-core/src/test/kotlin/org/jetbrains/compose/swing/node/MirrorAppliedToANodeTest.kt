@@ -4,7 +4,12 @@ package org.jetbrains.compose.swing.node
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.listener.itemListener
+import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
+import java.awt.event.ItemEvent
+import java.awt.event.ItemListener
 import javax.swing.JCheckBox
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,19 +23,17 @@ class MirrorAppliedToANodeTest {
         val boom = IllegalStateException("boom")
         var declared by mutableStateOf(false)
         lateinit var mirror: MirrorState<Boolean>
-        val widget = JCheckBox()
+        val listener = ItemListener { mirror.report(it.stateChange == ItemEvent.SELECTED) { throw boom } }
         setContent {
             mirror = rememberMirrorState(false)
             SwingNode(
-                factory = {
-                    widget.apply {
-                        addItemListener { mirror.report(isSelected) { throw boom } }
-                    }
-                },
+                factory = { JCheckBox() },
+                modifier = SwingModifier.itemListener(listener),
                 update = { declare(declared, mirror, JCheckBox::isSelected, JCheckBox::setSelected) },
             )
         }
 
+        val widget = onNodeOfType<JCheckBox>().fetch()
         widget.isSelected = true
         assertSame(
             boom,
@@ -107,26 +110,24 @@ class MirrorAppliedToANodeTest {
         var declared by mutableStateOf(false)
         var adopt = true
         val reports = mutableListOf<Boolean>()
-        val widget = JCheckBox()
         lateinit var mirror: MirrorState<Boolean>
         val nested =
             composeInNestedComposition {
                 mirror = rememberMirrorState(false)
                 SwingNode(
-                    factory = {
-                        widget.apply {
-                            addItemListener {
-                                mirror.report(isSelected) { selected ->
-                                    reports += selected
-                                    if (adopt) declared = selected
-                                }
+                    factory = { JCheckBox() },
+                    modifier =
+                        SwingModifier.itemListener<JCheckBox> {
+                            mirror.report(isSelected) { selected ->
+                                reports += selected
+                                if (adopt) declared = selected
                             }
-                        }
-                    },
+                        },
                     update = { declare(declared, mirror, JCheckBox::isSelected, JCheckBox::setSelected) },
                 )
             }
 
+        val widget = onNodeOfType<JCheckBox>().fetch()
         nested.moveContentOut()
         awaitIdle()
         nested.dispose()

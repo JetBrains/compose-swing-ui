@@ -30,12 +30,13 @@ import javax.swing.JComponent
 import javax.swing.JPanel
 import kotlin.test.assertTrue
 
-enum class FadeParent(
-    val modifier: SwingModifier = SwingModifier,
-) {
+enum class FadeParent {
     Foundation,
     Stock,
-    Shadowed(SwingModifier.shadow(4, Color.BLACK)),
+    Shadowed,
+    ;
+
+    val modifier: SwingModifier get() = if (this == Shadowed) SwingModifier.shadow(4, Color.BLACK) else SwingModifier
 }
 
 // Alternates, so every version differs from the one before.

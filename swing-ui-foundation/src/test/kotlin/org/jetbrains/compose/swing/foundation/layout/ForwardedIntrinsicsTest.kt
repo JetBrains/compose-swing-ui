@@ -27,11 +27,11 @@ class ForwardedIntrinsicsTest {
     @Test
     fun fillWidthOffersSurviveForwardingInsideAndOutsideTheModifier() {
         for (fraction in listOf(1f, 0.5f)) {
-            for (outside in listOf(false, true)) {
+            for (order in ForwardingOrder.entries) {
                 assertOffers(
-                    OfferScenario("fill $fraction, outside $outside", forwardingOutside = outside) { outer, leaf ->
-                        Box(modifier = outer) {
-                            leaf(SwingModifier.fillMaxWidth(fraction))
+                    OfferScenario("fill $fraction, ${order.name.lowercase()}", order = order) { size, leaf ->
+                        Box(modifier = SwingModifier.containerReading(size)) {
+                            leaf.Placed(OfferPlacement(this, WidthOffer.Fill, fraction))
                         }
                     },
                 )
@@ -42,20 +42,22 @@ class ForwardedIntrinsicsTest {
     @Test
     fun weightedWidthOffersSurviveForwarding() =
         assertOffers(
-            OfferScenario("row weighted share") { outer, leaf ->
-                Row(modifier = outer) { leaf(SwingModifier.weight(1f)) }
+            OfferScenario("row weighted share") { size, leaf ->
+                Row(modifier = SwingModifier.containerReading(size)) { leaf.Placed(RowOffer(this)) }
             },
-            OfferScenario("column weighted share") { outer, leaf ->
-                Column(modifier = outer) { leaf(SwingModifier.weight(1f).fillMaxWidth()) }
+            OfferScenario("column weighted share") { size, leaf ->
+                Column(modifier = SwingModifier.containerReading(size)) {
+                    leaf.Placed(ColumnOffer(this))
+                }
             },
         )
 
     @Test
     fun baselineAlignedWidthOffersSurviveForwarding() =
         assertOffers(
-            OfferScenario("baseline aligned share") { outer, leaf ->
-                Row(modifier = outer) {
-                    leaf(SwingModifier.weight(1f).alignByBaseline())
+            OfferScenario("baseline aligned share") { size, leaf ->
+                Row(modifier = SwingModifier.containerReading(size)) {
+                    leaf.Placed(RowOffer(this, FirstBaseline))
                     Label("Side", modifier = SwingModifier.alignByBaseline())
                 }
             },
@@ -64,16 +66,18 @@ class ForwardedIntrinsicsTest {
     @Test
     fun propagatedMinimumWidthOffersSurviveForwarding() =
         assertOffers(
-            OfferScenario("propagated minimum") { outer, leaf ->
-                Box(modifier = outer, propagateMinConstraints = true) { leaf(SwingModifier) }
+            OfferScenario("propagated minimum") { size, leaf ->
+                Box(modifier = SwingModifier.containerReading(size), propagateMinConstraints = true) {
+                    leaf.Placed()
+                }
             },
         )
 
     @Test
     fun aConstrainedPanelsDefaultPolicyOffersTheLeafItsWidthThroughForwardingModifiers() =
         assertOffers(
-            OfferScenario("public panel content") { outer, leaf ->
-                ConstrainedContentHost(modifier = outer) { leaf(SwingModifier) }
+            OfferScenario("public panel content") { size, leaf ->
+                ConstrainedContentHost(modifier = SwingModifier.containerReading(size)) { leaf.Placed() }
             },
         )
 
@@ -94,14 +98,20 @@ class ForwardedIntrinsicsTest {
             )
         for ((nestedName, container) in nested) {
             assertOffers(
-                OfferScenario("$nestedName filling box") { outer, leaf ->
-                    Box(modifier = outer) { container(SwingModifier.fillMaxWidth()) { leaf(SwingModifier) } }
+                OfferScenario("$nestedName filling box") { size, leaf ->
+                    Box(modifier = SwingModifier.containerReading(size)) {
+                        container(SwingModifier.fillMaxWidth()) { leaf.Placed() }
+                    }
                 },
-                OfferScenario("$nestedName filling column") { outer, leaf ->
-                    Column(modifier = outer) { container(SwingModifier.fillMaxWidth()) { leaf(SwingModifier) } }
+                OfferScenario("$nestedName filling column") { size, leaf ->
+                    Column(modifier = SwingModifier.containerReading(size)) {
+                        container(SwingModifier.fillMaxWidth()) { leaf.Placed() }
+                    }
                 },
-                OfferScenario("$nestedName row share") { outer, leaf ->
-                    Row(modifier = outer) { container(SwingModifier.weight(1f)) { leaf(SwingModifier) } }
+                OfferScenario("$nestedName row share") { size, leaf ->
+                    Row(modifier = SwingModifier.containerReading(size)) {
+                        container(SwingModifier.weight(1f)) { leaf.Placed() }
+                    }
                 },
             )
         }
@@ -117,19 +127,25 @@ class ForwardedIntrinsicsTest {
             )
         for ((containerName, container) in containers) {
             assertOffers(
-                OfferScenario("required fixed width in $containerName") { outer, leaf ->
-                    container(outer) { leaf(SwingModifier.requiredWidth(width = 200)) }
+                OfferScenario("required fixed width in $containerName") { size, leaf ->
+                    container(SwingModifier.containerReading(size)) {
+                        leaf.Placed(OfferPlacement(this, WidthOffer.RequiredWidth))
+                    }
                 },
             )
-            val minimums: Map<String, ConstrainedScope.() -> SwingModifier> =
+            val minimums =
                 mapOf(
-                    "requiredWidthIn" to { SwingModifier.requiredWidthIn(min = 200) },
-                    "requiredSizeIn" to { SwingModifier.requiredSizeIn(minWidth = 200) },
+                    "requiredWidthIn" to WidthOffer.RequiredWidthMinimum,
+                    "requiredSizeIn" to WidthOffer.RequiredSizeMinimum,
                 )
             for ((name, minimum) in minimums) {
                 assertOffers(
-                    OfferScenario("$name minimum in $containerName", stockOnly = true) { outer, leaf ->
-                        container(outer) { leaf(minimum()) }
+                    OfferScenario(
+                        "$name minimum in $containerName",
+                        leaves = StockLeaves,
+                        forwardings = listOf(Forwarding.Unchanged, Forwarding.Stacked),
+                    ) { size, leaf ->
+                        container(SwingModifier.containerReading(size)) { leaf.Placed(OfferPlacement(this, minimum)) }
                     },
                 )
             }
@@ -138,17 +154,19 @@ class ForwardedIntrinsicsTest {
 
     @Test
     fun boundedWidthOffersSurviveForwarding() {
-        val bounds: Map<String, ConstrainedScope.() -> SwingModifier> =
+        val bounds =
             mapOf(
-                "sizeIn minimum" to { SwingModifier.sizeIn(minWidth = 200) },
-                "requiredWidthIn explicit minimum" to { SwingModifier.requiredWidthIn(min = 0, max = WIDTH) },
-                "requiredSizeIn explicit minimum" to { SwingModifier.requiredSizeIn(minWidth = 0, maxWidth = WIDTH) },
-                "requiredWidthIn maximum" to { SwingModifier.requiredWidthIn(max = WIDTH) },
+                "sizeIn minimum" to WidthOffer.SizeMinimum,
+                "requiredWidthIn explicit minimum" to WidthOffer.RequiredWidthRange,
+                "requiredSizeIn explicit minimum" to WidthOffer.RequiredSizeRange,
+                "requiredWidthIn maximum" to WidthOffer.RequiredWidthMaximum,
             )
         for ((name, bound) in bounds) {
             assertOffers(
-                OfferScenario(name) { outer, leaf ->
-                    Box(modifier = outer, propagateMinConstraints = true) { leaf(bound()) }
+                OfferScenario(name) { size, leaf ->
+                    Box(modifier = SwingModifier.containerReading(size), propagateMinConstraints = true) {
+                        leaf.Placed(OfferPlacement(this, bound))
+                    }
                 },
             )
         }
@@ -157,11 +175,8 @@ class ForwardedIntrinsicsTest {
     private fun assertOffers(vararg scenarios: OfferScenario) {
         for (size in IntrinsicSize.entries) {
             for (scenario in scenarios) {
-                val leaves = if (scenario.stockOnly) StockLeaves else Leaves
-                val forwardings =
-                    if (scenario.stockOnly) listOf(Forwarding.Unchanged, Forwarding.Stacked) else Forwarding.entries
-                for ((leafName, leaf) in leaves) {
-                    for (forwarding in forwardings) {
+                for ((leafName, leaf) in scenario.leaves) {
+                    for (forwarding in scenario.forwardings) {
                         assertForwardingKeepsTheLayout(
                             "$size, ${scenario.name}, $leafName, $forwarding",
                             size,
@@ -169,11 +184,9 @@ class ForwardedIntrinsicsTest {
                         ) { forwarded ->
                             scenario.content(
                                 this,
-                                SwingModifier.testTag(CONTAINER_TAG).width(WIDTH).height(size),
-                            ) { modifier ->
-                                val chain = with(forwarding) { SwingModifier.modifier(forwarded) }
-                                leaf(if (scenario.forwardingOutside) chain then modifier else modifier then chain)
-                            }
+                                size,
+                                LeafUnderOffer(leaf, this, forwarding, forwarded, scenario.order),
+                            )
                         }
                     }
                 }
@@ -190,16 +203,8 @@ class ForwardedIntrinsicsTest {
                         modifier = SwingModifier.testTag(CONTAINER_TAG).width(WIDTH).height(size),
                         propagateMinConstraints = true,
                     ) {
-                        leaf(
-                            if (forwarded) {
-                                MinimumDroppingElement
-                            } else {
-                                SwingModifier.requiredWidthIn(
-                                    min = 0,
-                                    max = WIDTH,
-                                )
-                            },
-                        )
+                        val offer = if (forwarded) WidthOffer.DroppingMinimum else WidthOffer.RequiredWidthRange
+                        OfferPlacement(this, offer).leaf()
                     }
                 }
             }
@@ -232,11 +237,7 @@ class ForwardedIntrinsicsTest {
 
     @Test
     fun aLayoutHasTheSamePreferencesAsTheBoxThatMeasuresItsChildAlike() {
-        val offers: Map<String, ConstrainedScope.() -> SwingModifier> =
-            mapOf(
-                "no offer" to { SwingModifier },
-                "fillMaxWidth()" to { SwingModifier.fillMaxWidth() },
-            )
+        val offers = mapOf("no offer" to WidthOffer.None, "fillMaxWidth()" to WidthOffer.Fill)
         for (size in IntrinsicSize.entries) {
             for (policy in CustomPolicy.entries) {
                 for ((offerName, offer) in offers) {
@@ -245,10 +246,12 @@ class ForwardedIntrinsicsTest {
                         assertForwardingKeepsTheLayout(case, size, trailing = 0) { forwarded ->
                             val modifier = SwingModifier.testTag(CONTAINER_TAG).width(WIDTH).height(size)
                             if (forwarded) {
-                                Layout(measurePolicy = policy.policy, modifier = modifier) { leaf(offer()) }
+                                Layout(measurePolicy = policy.policy, modifier = modifier) {
+                                    OfferPlacement(this, offer).leaf()
+                                }
                             } else {
                                 Box(modifier = modifier, propagateMinConstraints = policy.propagatesMinimum) {
-                                    leaf(offer())
+                                    OfferPlacement(this, offer).leaf()
                                 }
                             }
                         }
@@ -268,12 +271,12 @@ class ForwardedIntrinsicsTest {
                 }
                 val relaxed =
                     laidOut(size, CONTAINER_TAG, LEAF_TAG) {
-                        Box(modifier = modifier(), propagateMinConstraints = false) { leaf(SwingModifier) }
+                        Box(modifier = modifier(), propagateMinConstraints = false) { HostedScope.NoPlacement.leaf() }
                     }
                 val forwarded =
                     laidOut(size, CONTAINER_TAG, LEAF_TAG) {
                         Layout(ForwardingPolicy(keepsMinimum = true, passesOffer = false), modifier()) {
-                            leaf(SwingModifier)
+                            HostedScope.NoPlacement.leaf()
                         }
                     }
                 assertEquals(
@@ -290,9 +293,113 @@ class ForwardedIntrinsicsTest {
         }
     }
 
+    /** The sizing used at the leaf's declaration site. */
+    private enum class WidthOffer {
+        None,
+        Fill,
+        RequiredWidth,
+        RequiredWidthMinimum,
+        RequiredSizeMinimum,
+        SizeMinimum,
+        RequiredWidthRange,
+        RequiredSizeRange,
+        RequiredWidthMaximum,
+        DroppingMinimum,
+    }
+
+    private class OfferPlacement(
+        private val parent: ConstrainedScope,
+        private val offer: WidthOffer,
+        private val fraction: Float = 1f,
+    ) : HostedScope() {
+        override fun SwingModifier.placed(): SwingModifier {
+            val offerWidth = 200
+            val sizing =
+                with(parent) {
+                    when (offer) {
+                        WidthOffer.None -> SwingModifier
+                        WidthOffer.Fill -> SwingModifier.fillMaxWidth(fraction)
+                        WidthOffer.RequiredWidth -> SwingModifier.requiredWidth(width = offerWidth)
+                        WidthOffer.RequiredWidthMinimum -> SwingModifier.requiredWidthIn(min = offerWidth)
+                        WidthOffer.RequiredSizeMinimum -> SwingModifier.requiredSizeIn(minWidth = offerWidth)
+                        WidthOffer.SizeMinimum -> SwingModifier.sizeIn(minWidth = offerWidth)
+                        WidthOffer.RequiredWidthRange -> SwingModifier.requiredWidthIn(min = 0, max = WIDTH)
+                        WidthOffer.RequiredSizeRange -> SwingModifier.requiredSizeIn(minWidth = 0, maxWidth = WIDTH)
+                        WidthOffer.RequiredWidthMaximum -> SwingModifier.requiredWidthIn(max = WIDTH)
+                        WidthOffer.DroppingMinimum -> MinimumDroppingElement
+                    }
+                }
+            return this then sizing
+        }
+    }
+
+    private class RowOffer(
+        private val row: RowScope,
+        private val alignmentLine: HorizontalAlignmentLine? = null,
+    ) : HostedScope() {
+        override fun SwingModifier.placed(): SwingModifier {
+            val sizing =
+                with(row) {
+                    val weighted = SwingModifier.weight(1f)
+                    if (alignmentLine == null) weighted else weighted.alignBy(alignmentLine)
+                }
+            return this then sizing
+        }
+    }
+
+    private class ColumnOffer(
+        private val column: ColumnScope,
+    ) : HostedScope() {
+        override fun SwingModifier.placed(): SwingModifier =
+            this then with(column) { SwingModifier.weight(1f).fillMaxWidth() }
+    }
+
+    private enum class ForwardingOrder { Inside, Outside }
+
+    /** Composes a [leaf] with the [forwarding] chain in the requested [order] relative to the offer. */
+    private class LeafUnderOffer(
+        private val leaf: StockLeaf,
+        private val scope: ConstrainedScope,
+        private val forwarding: Forwarding,
+        private val forwarded: Boolean,
+        private val order: ForwardingOrder,
+    ) {
+        @Composable
+        fun Placed(offer: HostedScope = HostedScope.NoPlacement) {
+            ForwardedPlacement(offer).leaf()
+        }
+
+        private inner class ForwardedPlacement(
+            private val offer: HostedScope,
+        ) : HostedScope() {
+            override fun SwingModifier.placed(): SwingModifier {
+                val chain = with(scope) { with(forwarding) { SwingModifier.modifier(forwarded) } }
+                val sizing = with(offer) { SwingModifier.placed() }
+                return when (order) {
+                    ForwardingOrder.Inside -> this then (sizing then chain)
+                    ForwardingOrder.Outside -> this then (chain then sizing)
+                }
+            }
+        }
+    }
+
+    /** A tree laid out for each leaf and forwarding, with the forwarding placed in the specified order. */
+    private class OfferScenario(
+        val name: String,
+        val leaves: Map<String, StockLeaf> = Leaves,
+        val forwardings: List<Forwarding> = Forwarding.entries,
+        val order: ForwardingOrder = ForwardingOrder.Inside,
+        val content: @Composable ConstrainedScope.(size: IntrinsicSize, leaf: LeafUnderOffer) -> Unit,
+    )
+
     private companion object {
         const val CONTAINER_TAG = "container"
         const val LEAF_TAG = "leaf"
+
+        /** The modifier of the container under test, which reads its [size] intrinsic height. */
+        context(scope: ConstrainedScope)
+        fun SwingModifier.containerReading(size: IntrinsicSize): SwingModifier =
+            testTag(CONTAINER_TAG).width(WIDTH).height(size)
 
         /** The width-to-height ratio of a container leaf's content. */
         const val CONTENT_RATIO = 2f
@@ -301,40 +408,40 @@ class ForwardedIntrinsicsTest {
          * A stock leaf that prefers less than [WIDTH] and whose height follows the width it holds, so a minimum width
          * offered to it changes its height.
          */
-        val NarrowLeaf: Map<String, @Composable (SwingModifier) -> Unit> =
+        val NarrowLeaf: Map<String, StockLeaf> =
             mapOf(
-                "a narrow wrapping widget" to { modifier ->
+                "a narrow wrapping widget" to {
                     SwingNode(
-                        factory = { NarrowWrappingComponent() },
-                        modifier = SwingModifier.testTag(LEAF_TAG) then modifier,
+                        factory = { narrowWrappingComponent() },
+                        modifier = SwingModifier.testTag(LEAF_TAG).placed(),
                     )
                 },
             )
 
-        /** Stock leaves whose height follows their width, tagged [LEAF_TAG] and declared with the modifier given. */
-        val StockLeaves: Map<String, @Composable (SwingModifier) -> Unit> =
-            mapOf<String, @Composable (SwingModifier) -> Unit>(
-                "a wrapping text area" to { modifier ->
+        /** Stock leaves whose height follows their width, tagged [LEAF_TAG] before applying their placement. */
+        val StockLeaves: Map<String, StockLeaf> =
+            mapOf<String, StockLeaf>(
+                "a wrapping text area" to {
                     TextArea(
                         WRAPPING_TEXT,
                         {},
-                        modifier = SwingModifier.testTag(LEAF_TAG) then modifier,
+                        modifier = SwingModifier.testTag(LEAF_TAG).placed(),
                         columns = 10,
                         lineWrap = true,
                         wrapStyleWord = true,
                     )
                 },
-                "an HTML label" to { modifier ->
-                    Label("<html>$WRAPPING_TEXT</html>", modifier = SwingModifier.testTag(LEAF_TAG) then modifier)
+                "an HTML label" to {
+                    Label("<html>$WRAPPING_TEXT</html>", modifier = SwingModifier.testTag(LEAF_TAG).placed())
                 },
             ) + NarrowLeaf
 
         /** The [StockLeaves], and a container whose one child's height follows its width. */
-        val Leaves: Map<String, @Composable (SwingModifier) -> Unit> =
+        val Leaves: Map<String, StockLeaf> =
             StockLeaves +
                 mapOf(
-                    "a nested column" to { modifier ->
-                        Column(modifier = SwingModifier.testTag(LEAF_TAG) then modifier) {
+                    "a nested column" to {
+                        Column(modifier = SwingModifier.testTag(LEAF_TAG).placed()) {
                             Label("Preview", modifier = SwingModifier.fillMaxWidth().aspectRatio(CONTENT_RATIO))
                         }
                     },
@@ -379,16 +486,6 @@ class ForwardedIntrinsicsTest {
         }
     }
 }
-
-private class OfferScenario(
-    val name: String,
-    val stockOnly: Boolean = false,
-    val forwardingOutside: Boolean = false,
-    val content: @Composable ConstrainedScope.(
-        outer: SwingModifier,
-        leaf: @Composable (SwingModifier) -> Unit,
-    ) -> Unit,
-)
 
 /**
  * A modifier written against the public API that reads its child for each intrinsic read, and its built-in twin, which

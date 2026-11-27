@@ -345,10 +345,10 @@ class BoxTest {
     fun testAlignInspectableValue() {
         val declared = with(BoxScopeInstance) { SwingModifier.align(Alignment.Center) }
 
-        assertEquals("align", declared.lastElement().name, "align must report itself under its own name")
+        assertEquals("align", lastElementOf(declared).name, "align must report itself under its own name")
         assertEquals(
             mapOf("alignment" to Alignment.Center),
-            declared.lastElement().declaredValues,
+            lastElementOf(declared).declaredValues,
             "and must report the alignment it was declared with",
         )
     }
@@ -359,12 +359,12 @@ class BoxTest {
 
         assertEquals(
             "matchParentSize",
-            declared.lastElement().name,
+            lastElementOf(declared).name,
             "matchParentSize must report itself under its own name",
         )
         assertEquals(
             emptyMap<String, Any?>(),
-            declared.lastElement().declaredValues,
+            lastElementOf(declared).declaredValues,
             "and declares no value of its own",
         )
     }

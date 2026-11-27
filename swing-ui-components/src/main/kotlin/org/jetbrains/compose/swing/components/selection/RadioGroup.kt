@@ -73,11 +73,10 @@ public fun RadioGroup(
             ButtonGroupOption(
                 group,
                 index,
-                option.modifier,
                 selected,
                 onSelectionChange,
-            ) { optionModifier, mirror ->
-                RadioButtonNode(option.text, optionModifier, option.style, selected, mirror, group)
+            ) {
+                RadioButtonNode(option.text, option.modifier.member(), option.style, selected, mirror, group)
             }
         }
     }
@@ -109,7 +108,8 @@ public sealed interface RadioGroupScope {
 /** One declared choice: its label, the [SwingModifier] and the [SwingStyle] for its button. */
 private class RadioOption(
     val text: @Nls String,
-    val modifier: SwingModifier,
+    // The caller's modifier for one option, read in the pass that collected it: the scope is rebuilt on every pass.
+    @Suppress("RememberedSwingModifier") val modifier: SwingModifier,
     val style: SwingStyle<SelectableStyleScope>,
 )
 

@@ -8,7 +8,6 @@ import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.style.preferredSize
 import org.jetbrains.compose.swing.test.onNodeOfType
@@ -19,8 +18,8 @@ import javax.swing.JComponent
 import javax.swing.JPanel
 import kotlin.test.assertEquals
 
-/** A container under the modifier given, holding the content handed to it. */
-public typealias Holder = @Composable (SwingModifier, @Composable ConstrainedScope.() -> Unit) -> Unit
+/** A container placed under the chain its [HostedScope] gives, holding the content handed to it. */
+typealias Holder = @Composable HostedScope.(@Composable ConstrainedScope.() -> Unit) -> Unit
 
 /**
  * Shows a stock container holding wrapping text in each of [holders], under a stock parent that narrows twice with no
@@ -34,7 +33,7 @@ public fun assertStockContainerLaysTextOutOnceAtANarrowerWidth(holders: Map<Stri
             var width by mutableIntStateOf(320)
             setContent {
                 Panel(PanelLayout.Border(), style = { preferredSize(width, SLOT_HEIGHT) }) {
-                    holder(SwingModifier.north().testTag("holder")) {
+                    HostedScope.BorderPlacement(this, HostedScope.BorderPlacement.BorderRegion.North, "holder").holder {
                         SwingNode(
                             factory = { JPanel(BorderLayout()).apply { add(ResizeCountingTextArea()) } },
                             modifier = SwingModifier.fillMaxWidth(),

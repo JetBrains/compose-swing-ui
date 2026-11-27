@@ -1476,6 +1476,8 @@ public class SwingModifierState internal constructor() {
      * because a write threw, it equals no declaration, so the next declaration is diffed and every slot is
      * written again.
      */
+    @Suppress("RememberedSwingModifier")
+    // The node owns its applied chain: each finished pass replaces it, and it dies with the node.
     private var applied: SwingModifier = SwingModifier
 
     /** Whether the last application completed without leaving an unfinished write. */

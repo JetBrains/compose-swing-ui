@@ -69,7 +69,7 @@ class LayoutModifierUpdateTest {
         assertFollows(
             first = { SwingModifier.fillMaxSize().wrapContentWidth(Alignment.End) },
             second = { SwingModifier.fillMaxSize().wrapContentHeight(Alignment.Bottom, unbounded = true) },
-            child = { Child(0, 30, BOX_EXTENT + 50, it) },
+            child = ChildKind.Offset,
         )
 
     @Test
@@ -98,7 +98,7 @@ class LayoutModifierUpdateTest {
         assertFollows(
             first = { SwingModifier.width(IntrinsicSize.Min) },
             second = { SwingModifier.requiredWidth(IntrinsicSize.Max) },
-            child = { IntrinsicChild(it) },
+            child = ChildKind.Intrinsic,
             boxExtent = INTRINSIC_BOX_EXTENT,
         )
 
@@ -107,7 +107,7 @@ class LayoutModifierUpdateTest {
         assertFollows(
             first = { SwingModifier.height(IntrinsicSize.Min) },
             second = { SwingModifier.requiredHeight(IntrinsicSize.Max) },
-            child = { IntrinsicChild(it) },
+            child = ChildKind.Intrinsic,
             boxExtent = INTRINSIC_BOX_EXTENT,
         )
 
@@ -458,16 +458,16 @@ class LayoutModifierUpdateTest {
         first: ConstrainedScope.() -> SwingModifier,
         second: ConstrainedScope.() -> SwingModifier,
         orientation: ComponentOrientation = ComponentOrientation.LEFT_TO_RIGHT,
-        child: @Composable (SwingModifier) -> Unit = { SizedChild(0, it) },
+        child: ChildKind = ChildKind.Sized,
         boxExtent: Int = BOX_EXTENT,
     ) = runComposeSwingTest {
         var declaresSecond by mutableStateOf(false)
         setContent {
             Column {
                 Box(modifier = SwingModifier.boxModifier(UPDATED_TAG, boxExtent, orientation)) {
-                    child(if (declaresSecond) second() else first())
+                    child.Content(if (declaresSecond) second() else first())
                 }
-                Box(modifier = SwingModifier.boxModifier(FRESH_TAG, boxExtent, orientation)) { child(second()) }
+                Box(modifier = SwingModifier.boxModifier(FRESH_TAG, boxExtent, orientation)) { child.Content(second()) }
             }
         }
         val before = childBoundsOf(UPDATED_TAG)
@@ -577,20 +577,37 @@ class LayoutModifierUpdateTest {
     private fun ComposeSwingTest.childBoundsOf(tag: String): Rectangle =
         onNodeWithTag(tag).fetch<Container>().getComponent(0).bounds
 
-    /** A child whose least width and height are below the ones it prefers. */
-    @Composable
-    private fun IntrinsicChild(modifier: SwingModifier) {
-        Label(
-            "intrinsic",
-            modifier = modifier,
-            style = {
-                minimumSize(20, 15)
-                preferredSize(CHILD_WIDTH, CHILD_HEIGHT)
-            },
-        )
+    /** How [assertFollows] declares the child the modifier is applied to. */
+    private enum class ChildKind {
+        Sized,
+        Offset,
+        Intrinsic,
+        ;
+
+        @Composable
+        fun Content(modifier: SwingModifier) {
+            when (this) {
+                Sized -> SizedChild(0, modifier)
+                Offset -> Child(0, 30, BOX_EXTENT + 50, modifier)
+                Intrinsic -> IntrinsicChild(modifier)
+            }
+        }
     }
 
     private companion object {
+        /** A child whose least width and height are below the ones it prefers. */
+        @Composable
+        private fun IntrinsicChild(modifier: SwingModifier) {
+            Label(
+                "intrinsic",
+                modifier = modifier,
+                style = {
+                    minimumSize(20, 15)
+                    preferredSize(CHILD_WIDTH, CHILD_HEIGHT)
+                },
+            )
+        }
+
         /**
          * The style of a row sized for a box and a child on one baseline 20 below the box's own: a row's preferred
          * height does not hold a line a box's children put.

@@ -4,16 +4,20 @@ package org.jetbrains.compose.swing.foundation.layout
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.BorderPanelScope
+import org.jetbrains.compose.swing.components.layout.GridBagPanelScope
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.layout.ScrollPane
 import org.jetbrains.compose.swing.components.layout.SplitPane
+import org.jetbrains.compose.swing.components.layout.SplitPaneScope
 import org.jetbrains.compose.swing.components.selection.ListBox
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
+import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.style.preferredSize
 import org.jetbrains.compose.swing.test.ComposeSwingTest
@@ -21,6 +25,7 @@ import org.jetbrains.compose.swing.test.interaction.onDescendants
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.jetbrains.compose.swing.withRecordedRepaints
 import java.awt.Component
+import java.awt.GridBagConstraints
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
 import javax.swing.BoxLayout
@@ -28,68 +33,177 @@ import javax.swing.JComponent
 import kotlin.test.assertEquals
 import kotlin.time.Duration
 
-/** A Foundation container, placed under a modifier, holding the stock component it is handed. */
-public typealias ContainerContent = @Composable (SwingModifier, @Composable (SwingModifier) -> Unit) -> Unit
+/** Placement supplied by the fixture to the composable it hosts. */
+abstract class HostedScope {
+    /** Adds the placement to the hosted composable's own chain. */
+    abstract fun SwingModifier.placed(): SwingModifier
+
+    internal object NoPlacement : HostedScope() {
+        override fun SwingModifier.placed(): SwingModifier = this
+    }
+
+    internal data class BorderPlacement(
+        private val parent: BorderPanelScope,
+        private val region: BorderRegion,
+        private val tag: String? = null,
+    ) : HostedScope() {
+        enum class BorderRegion { North, East, West }
+
+        override fun SwingModifier.placed(): SwingModifier =
+            with(parent) {
+                when (region) {
+                    BorderRegion.North -> north()
+                    BorderRegion.East -> east()
+                    BorderRegion.West -> west()
+                }
+            }.let { if (tag == null) it else it.testTag(tag) }
+    }
+
+    internal data class RawBorder(
+        private val region: String,
+    ) : HostedScope() {
+        override fun SwingModifier.placed(): SwingModifier = layoutConstraint(region)
+    }
+
+    internal data class GridBagPlacement(
+        private val parent: GridBagPanelScope,
+        private val weighty: Double = 0.0,
+    ) : HostedScope() {
+        override fun SwingModifier.placed(): SwingModifier =
+            with(parent) {
+                item(weightx = 1.0, weighty = this@GridBagPlacement.weighty, fill = GridBagConstraints.HORIZONTAL)
+            }
+    }
+
+    internal data class SplitPanePlacement(
+        private val parent: SplitPaneScope,
+    ) : HostedScope() {
+        override fun SwingModifier.placed(): SwingModifier = with(parent) { first() }
+    }
+
+    internal class StockLeafPlacement(
+        private val parent: ConstrainedScope,
+        private val placement: LeafPlacement,
+    ) : HostedScope() {
+        override fun SwingModifier.placed(): SwingModifier =
+            with(parent) {
+                when (placement) {
+                    LeafPlacement.Preferred -> this@placed
+                    LeafPlacement.FillWidth -> fillMaxWidth()
+                    LeafPlacement.Weight -> with(parent as RowScope) { weight(1f) }
+                    LeafPlacement.WidthIn -> widthIn(max = 200)
+                    LeafPlacement.RequiredWidthIn -> requiredWidthIn(min = 200, max = 400)
+                    LeafPlacement.Padding -> padding(all = 8).fillMaxWidth()
+                    LeafPlacement.FilledAspectRatio -> fillMaxWidth().aspectRatio(2f)
+                    LeafPlacement.AspectRatio -> aspectRatio(2f)
+                }
+            }.testTag("leaf")
+    }
+}
+
+/** Sizing cases for a stock leaf within a Foundation container. */
+enum class LeafPlacement {
+    /** Uses the leaf's preferred size. */
+    Preferred,
+
+    /** Fills the available width. */
+    FillWidth,
+
+    /** Takes one share of a row's remaining width. */
+    Weight,
+
+    /** Caps the leaf's width at 200 pixels. */
+    WidthIn,
+
+    /** Requires a width between 200 and 400 pixels. */
+    RequiredWidthIn,
+
+    /** Fills the width inside eight pixels of padding on each edge. */
+    Padding,
+
+    /** Fills the available width at a 2:1 aspect ratio. */
+    FilledAspectRatio,
+
+    /** Sizes the leaf at a 2:1 aspect ratio. */
+    AspectRatio,
+}
+
+/** A stock component a fixture holds in a container. */
+typealias StockLeaf = @Composable HostedScope.() -> Unit
+
+/** The placement of a container under its stock parent and the leaf it hosts. */
+class ContainerScope internal constructor(
+    private val placement: HostedScope,
+    private val leaf: StockLeaf,
+) {
+    /** Places the container and tags it for the fixture's size and validation checks. */
+    fun SwingModifier.placed(): SwingModifier =
+        this then with(placement) { SwingModifier.placed().testTag("container") }
+
+    /** Composes the stock leaf with the sizing required by the scenario. */
+    @Composable
+    context(parent: ConstrainedScope)
+    fun Leaf(placement: LeafPlacement = LeafPlacement.Preferred) {
+        remember(parent, placement) { HostedScope.StockLeafPlacement(parent, placement) }.leaf()
+    }
+}
+
+/** A Foundation container, placed under the chain its [ContainerScope] gives, holding the stock leaf it offers. */
+typealias ContainerContent = @Composable ContainerScope.() -> Unit
 
 internal const val NARROWING_STEP = 60
 
-/**
- * The [PreferenceSlots] whose parent takes the width of the container it holds from the width the container
- * prefers.
- */
+/** The slots whose parent takes its width from the width its child prefers. */
 private val PreferredWidthSlots: Map<String, Slot> =
     widthTakingSlots(listOf(400)) +
-        mapOf<String, BorderPanelScope.() -> SwingModifier>(
-            "BorderLayout EAST" to { SwingModifier.east() },
-            "BorderLayout WEST" to { SwingModifier.west() },
-        ).mapValues<String, BorderPanelScope.() -> SwingModifier, Slot> { (_, placement) ->
-            { width: Int, subject: @Composable (SwingModifier) -> Unit ->
-                Panel(PanelLayout.Border(), style = { preferredSize(width, SLOT_HEIGHT) }) {
-                    subject(placement())
-                }
-            }
-        } +
         mapOf<String, Slot>(
-            "BoxLayout X_AXIS" to { width, subject ->
-                Panel(PanelLayout.Border(), style = { preferredSize(width, SLOT_HEIGHT) }) {
-                    Panel(PanelLayout.Box(BoxLayout.X_AXIS), modifier = SwingModifier.north()) {
-                        subject(SwingModifier)
-                    }
-                }
-            },
+            "BorderLayout EAST" to preferenceBorderSlot(HostedScope.BorderPlacement.BorderRegion.East),
+            "BorderLayout WEST" to preferenceBorderSlot(HostedScope.BorderPlacement.BorderRegion.West),
+            "BoxLayout X_AXIS" to boxLayoutSlot(BoxLayout.X_AXIS),
             "JSplitPane first side" to { width, subject ->
                 SplitPane(style = { preferredSize(width, SLOT_HEIGHT) }) {
-                    subject(SwingModifier.first())
+                    HostedScope.SplitPanePlacement(this).subject()
                     Label("Second", modifier = SwingModifier.second())
                 }
             },
         )
 
+private fun preferenceBorderSlot(region: HostedScope.BorderPlacement.BorderRegion): Slot =
+    { width, subject ->
+        Panel(PanelLayout.Border(), style = { preferredSize(width, SLOT_HEIGHT) }) {
+            HostedScope.BorderPlacement(this, region).subject()
+        }
+    }
+
 /** The slots of Swing layout managers whose parent reads a container's size, and lays it out at the size it grants. */
-public val PreferenceSlots: Map<String, Slot> = WidthSettingSlots + PreferredWidthSlots
+val PreferenceSlots: Map<String, Slot> = WidthSettingSlots + PreferredWidthSlots
 
 /** The name of the [DefaultLeaves] leaf holding a [ResizeCountingTextArea] in a `JPanel`. */
-public const val WRAPPING_TEXT_AREA_PANEL: String = "JPanel holding a wrapping JTextArea"
+const val WRAPPING_TEXT_AREA_PANEL: String = "JPanel holding a wrapping JTextArea"
 
 /**
  * The stock components a layout resizes with the width it grants: those whose height follows their width, and
  * containers that lay their children out again at a new width, as a scroll pane revalidates when its view is resized.
  */
-public val DefaultLeaves: Map<String, @Composable (SwingModifier) -> Unit> =
-    mapOf<String, @Composable (SwingModifier) -> Unit>(
-        "JScrollPane holding a JList" to { modifier ->
-            ScrollPane(modifier = modifier) {
+val DefaultLeaves: Map<String, StockLeaf> =
+    mapOf<String, StockLeaf>(
+        "JScrollPane holding a JList" to {
+            ScrollPane(modifier = SwingModifier.placed()) {
                 Viewport {
                     ListBox(items = listOf("One", "Two", "Three"))
                 }
             }
         },
-        WRAPPING_TEXT_AREA_PANEL to { modifier ->
-            Panel(PanelLayout.Border(), modifier) {
+        WRAPPING_TEXT_AREA_PANEL to {
+            Panel(PanelLayout.Border(), SwingModifier.placed()) {
                 SwingNode(factory = { ResizeCountingTextArea() }, modifier = SwingModifier.center())
             }
         },
-    ) + WrappingTexts
+    ) +
+        WrappingTexts.mapValues { (_, text) ->
+            val leaf: StockLeaf = { text(SwingModifier.placed()) }
+            leaf
+        }
 
 /**
  * Exercises every compatible container under each of [slots], named as in [PreferenceSlots], with the leaves given for
@@ -109,9 +223,9 @@ public val DefaultLeaves: Map<String, @Composable (SwingModifier) -> Unit> =
  * change can change the result and keep the container from settling. The test's `Constrainable` returns a size for
  * that query independently of its held bounds.
  */
-public fun assertPreferencesSettle(
+fun assertPreferencesSettle(
     containers: Map<String, ContainerContent>,
-    slots: Map<String, Map<String, @Composable (SwingModifier) -> Unit>> = PreferenceSlots.mapValues { DefaultLeaves },
+    slots: Map<String, Map<String, StockLeaf>> = PreferenceSlots.mapValues { DefaultLeaves },
     transitionTime: Duration? = null,
     sizeProblems: (container: JComponent, leaf: JComponent) -> List<String> = { _, _ -> emptyList() },
     widthFromLeafHeight: Map<String, ContainerContent> = emptyMap(),
@@ -123,15 +237,14 @@ public fun assertPreferencesSettle(
     require(unknownSlots.isEmpty()) { "$unknownSlots are not among the PreferenceSlots ${PreferenceSlots.keys}" }
     val unsettled = mutableListOf<String>()
     for ((slotName, slotLeaves) in slots) {
-        val slot = PreferenceSlots.getValue(slotName)
         for ((containerName, containerContent) in containers + widthFromLeafHeight) {
             val needsConstrainable = containerName in widthFromLeafHeight && slotName in PreferredWidthSlots
             if (needsConstrainable) {
                 unsettled +=
                     unsettledAfterNarrowing(
-                        slot,
+                        slotName,
                         containerContent,
-                        leaf = { modifier ->
+                        leaf = {
                             SwingNode(
                                 factory = {
                                     object : JComponent(), Constrainable {
@@ -165,7 +278,7 @@ public fun assertPreferencesSettle(
                                         }
                                     }
                                 },
-                                modifier = modifier,
+                                modifier = SwingModifier.placed(),
                             )
                         },
                         transitionTime,
@@ -181,7 +294,7 @@ public fun assertPreferencesSettle(
             for ((leafName, leaf) in selectedLeaves) {
                 unsettled +=
                     unsettledAfterNarrowing(
-                        slot,
+                        slotName,
                         containerContent,
                         leaf,
                         transitionTime,
@@ -194,19 +307,22 @@ public fun assertPreferencesSettle(
 }
 
 private fun unsettledAfterNarrowing(
-    slot: Slot,
+    slotName: String,
     containerContent: ContainerContent,
-    leaf: @Composable (SwingModifier) -> Unit,
+    leaf: StockLeaf,
     transitionTime: Duration?,
     sizeProblems: (container: JComponent, leaf: JComponent) -> List<String>,
 ): List<String> {
     val problems = mutableListOf<String>()
+    val slot = PreferenceSlots.getValue(slotName)
     runComposeSwingTest {
         var width by mutableIntStateOf(320)
         runCatching {
             mainClock.autoAdvance = transitionTime == null
             setContent {
-                slot(width) { modifier -> containerContent(modifier.testTag("container")) { leaf(it.testTag("leaf")) } }
+                slot(width) {
+                    remember(this, leaf) { ContainerScope(this, leaf) }.containerContent()
+                }
             }
             if (transitionTime != null) {
                 mainClock.advanceTimeBy(transitionTime)

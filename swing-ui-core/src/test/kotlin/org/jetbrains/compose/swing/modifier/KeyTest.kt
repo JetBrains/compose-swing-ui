@@ -175,9 +175,8 @@ class KeyTest {
         var trailing by mutableStateOf(1)
         var duplicated by mutableStateOf(false)
         setContent {
-            var chain = SwingModifier.key(leading).then(ProbeElement(counts)).key(trailing)
-            if (duplicated) chain = chain.key(trailing)
-            Label("X", modifier = chain)
+            val chain = SwingModifier.key(leading).then(ProbeElement(counts)).key(trailing)
+            Label("X", modifier = if (duplicated) chain.key(trailing) else chain)
         }
         assertEquals(1, counts.attaches.get())
 

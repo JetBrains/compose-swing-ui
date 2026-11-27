@@ -64,14 +64,19 @@ class PopupAnchorTest {
         var onFirst by mutableStateOf(false)
         setContent {
             val anchor = rememberPopupAnchor()
-            val binding = SwingModifier.popupAnchor(anchor)
             Label(
                 "first",
-                modifier = SwingModifier.testTag(FIRST).then(if (onFirst) binding else SwingModifier),
+                modifier =
+                    SwingModifier
+                        .testTag(FIRST)
+                        .then(if (onFirst) SwingModifier.popupAnchor(anchor) else SwingModifier),
             )
             Label(
                 "second",
-                modifier = SwingModifier.testTag(SECOND).then(if (onFirst) SwingModifier else binding),
+                modifier =
+                    SwingModifier
+                        .testTag(SECOND)
+                        .then(if (onFirst) SwingModifier else SwingModifier.popupAnchor(anchor)),
             )
             ContextMenu(anchor, display = { popup, _, _, _ -> captured = popup }) {
                 MenuItem("Cut", onClick = { })

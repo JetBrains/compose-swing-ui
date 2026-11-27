@@ -38,32 +38,41 @@ internal fun rememberButtonGroup(): ButtonGroup = remember { ButtonGroup() }
  *
  * @param group the group shared by every option of the same selection
  * @param index the option's zero-based position, which is what a user selection reports
- * @param modifier the modifier declared for this option
  * @param selected whether this option is the one the composition declares as selected
  * @param onSelectionChange callback invoked with [index] when the user selects this option
- * @param content receives the [SwingModifier] the option's node has to apply - [modifier], the
- *   listener watching the option, and the membership that enrolls the node in [group] - along with the
- *   [MirrorState] its node settles [selected] against
+ * @param content declares the option's node in a [ButtonGroupOptionScope], which supplies the listener and the
+ *   membership to put on that node's own modifier, and the [MirrorState] the node settles [selected] against
  */
 @Composable
 internal fun ButtonGroupOption(
     group: ButtonGroup,
     index: Int,
-    modifier: SwingModifier,
     selected: Boolean,
     onSelectionChange: (Int) -> Unit,
-    content: @Composable (SwingModifier, MirrorState<Boolean>) -> Unit,
+    content: @Composable ButtonGroupOptionScope.() -> Unit,
 ) {
     key(index) {
         val mirror = rememberMirrorState(selected)
-        content(
-            modifier
-                .actionListener<AbstractButton> {
-                    if (isSelected) mirror.report { onSelectionChange(index) }
-                }.buttonGroup(group),
-            mirror,
-        )
+        ButtonGroupOptionScope(group, index, mirror, onSelectionChange).content()
     }
+}
+
+/**
+ * The receiver of a [ButtonGroupOption]'s content. The content builds its node's modifier itself and
+ * extends it with [member], so the option never hands a modifier it built to the content. The option's
+ * node settles its selection against [mirror].
+ */
+internal class ButtonGroupOptionScope(
+    private val group: ButtonGroup,
+    private val index: Int,
+    internal val mirror: MirrorState<Boolean>,
+    private val onSelectionChange: (Int) -> Unit,
+) {
+    /** This modifier with the listener watching the option and the membership that enrolls the node in the group. */
+    internal fun SwingModifier.member(): SwingModifier =
+        actionListener<AbstractButton> {
+            if (isSelected) mirror.report { onSelectionChange(index) }
+        }.buttonGroup(group)
 }
 
 /**

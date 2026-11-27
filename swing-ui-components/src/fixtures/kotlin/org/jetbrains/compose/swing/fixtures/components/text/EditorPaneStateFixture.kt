@@ -9,7 +9,9 @@ import org.jetbrains.compose.swing.fixtures.ComposableFixture
 import org.jetbrains.compose.swing.style.SwingStyle
 import org.jetbrains.compose.swing.style.enabled
 import org.jetbrains.compose.swing.style.foreground
+import java.io.StringReader
 import javax.swing.JEditorPane
+import javax.swing.text.DefaultEditorKit
 import javax.swing.text.PlainDocument
 
 /**
@@ -42,7 +44,7 @@ public object EditorPaneStateFixture : ComposableFixture<EditorPaneStateParamete
     @Composable
     public fun Content(text: String) {
         val settings = EditorPaneFixture.initial
-        val document = remember(text) { PlainDocument().apply { insertString(0, text, null) } }
+        val document = remember(text) { PlainDocument().also { DefaultEditorKit().read(StringReader(text), it, 0) } }
         val state = rememberDocumentState(document = document)
         EditorPane(
             state = state,

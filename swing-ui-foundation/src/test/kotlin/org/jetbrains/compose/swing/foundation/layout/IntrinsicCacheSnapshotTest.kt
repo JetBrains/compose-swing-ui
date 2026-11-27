@@ -22,7 +22,6 @@ import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import javax.swing.JLabel
-import javax.swing.JPanel
 import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -348,12 +347,10 @@ private fun ComposeSwingTest.assertInnerStockChildHeight(
     message: String,
 ) = innerStockChild().assertProperty(height, message) { this.height }
 
-private fun widthFollowingStockPanel(): JPanel =
-    object : JPanel() {
-        override fun getPreferredSize(): Dimension = Dimension(100, this.width)
-
-        override fun getMinimumSize(): Dimension = preferredSize
-    }
+private fun widthFollowingStockPanel(): HeldSizePanel {
+    val sized: (Dimension) -> Dimension = { held -> Dimension(100, held.width) }
+    return HeldSizePanel(preferred = sized, minimum = sized)
+}
 
 private fun ConstrainedPanel.query(
     hook: Int,

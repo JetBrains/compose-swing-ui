@@ -169,12 +169,12 @@ class AspectRatioTest {
 
         assertEquals(
             "aspectRatio",
-            declared.lastElement().name,
+            lastElementOf(declared).name,
             "a ratio must report itself under its own name",
         )
         assertEquals(
             mapOf("ratio" to 2f, "matchHeightConstraintsFirst" to false),
-            declared.lastElement().declaredValues,
+            lastElementOf(declared).declaredValues,
             "and must report the ratio it was declared with, and whether it takes a size from the height first",
         )
     }

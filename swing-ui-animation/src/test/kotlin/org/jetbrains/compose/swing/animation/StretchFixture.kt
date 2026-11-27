@@ -2,13 +2,14 @@
 package org.jetbrains.compose.swing.animation
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.animation.core.MutableTransitionState
 import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.components.layout.BorderPanelScope
+import org.jetbrains.compose.swing.components.layout.GridBagPanelScope
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.foundation.layout.ConstrainedScope
@@ -94,12 +95,48 @@ internal class Entering(
 internal fun List<Dimension>.shrinkages(): List<Pair<Dimension, Dimension>> =
     zipWithNext().filter { (before, after) -> after.width < before.width || after.height < before.height }
 
-internal typealias StockParent = @Composable (child: @Composable (SwingModifier) -> Unit) -> Unit
+internal typealias StockParent = @Composable (visibility: State<Boolean>, child: EnteringContainer) -> Unit
 
-/** An animated container under `modifier` that enters its content once `shown`. */
-internal typealias EnteringContainer = @Composable (modifier: SwingModifier, shown: Boolean) -> Unit
+/** The stock parent's placement and the visibility of the container it hosts. */
+internal open class EnteringScope(
+    private val visibility: State<Boolean>,
+) {
+    val shown: Boolean get() = visibility.value
 
-internal typealias TaggedContent = @Composable ConstrainedScope.(modifier: SwingModifier) -> Unit
+    /** Places and tags the container so the test can read its size on each frame. */
+    open fun SwingModifier.placed(): SwingModifier = testTag(Stretch.CONTAINER)
+
+    class StretchBorderPlacement(
+        visibility: State<Boolean>,
+        private val parent: BorderPanelScope,
+        private val region: BorderRegion,
+    ) : EnteringScope(visibility) {
+        enum class BorderRegion { North, West }
+
+        override fun SwingModifier.placed(): SwingModifier =
+            with(parent) {
+                when (region) {
+                    BorderRegion.North -> north()
+                    BorderRegion.West -> west()
+                }
+            }.testTag(Stretch.CONTAINER)
+    }
+
+    class GridBag(
+        visibility: State<Boolean>,
+        private val parent: GridBagPanelScope,
+        private val fill: Int,
+        private val weight: Double = 0.0,
+    ) : EnteringScope(visibility) {
+        override fun SwingModifier.placed(): SwingModifier =
+            with(parent) { item(weightx = weight, weighty = weight, fill = fill) }.testTag(Stretch.CONTAINER)
+    }
+}
+
+/** An animated container that enters its content once its [EnteringScope] is `shown`. */
+internal typealias EnteringContainer = @Composable EnteringScope.() -> Unit
+
+internal typealias TaggedContent = @Composable ConstrainedScope.() -> Unit
 
 /** What the tests of an animated container directly under a stock parent share. */
 internal object Stretch {
@@ -169,10 +206,10 @@ internal object Stretch {
             ParentCase("BoxLayout X_AXIS", boxParent(BoxLayout.X_AXIS), Dimension(160, 90)),
             ParentCase(
                 "GridBagLayout fill BOTH",
-                { child ->
+                { visibility, child ->
                     Panel(PanelLayout.Flow()) {
                         Panel(PanelLayout.GridBag, style = { preferredSize(NARROW, WIDE) }) {
-                            child(SwingModifier.item(weightx = 1.0, weighty = 1.0, fill = GridBagConstraints.BOTH))
+                            EnteringScope.GridBag(visibility, this, GridBagConstraints.BOTH, weight = 1.0).child()
                         }
                     }
                 },
@@ -182,10 +219,10 @@ internal object Stretch {
         )
 
     private fun boxParent(axis: Int): StockParent =
-        { child ->
+        { visibility, child ->
             Panel(PanelLayout.Flow()) {
                 Panel(PanelLayout.Box(axis), style = { preferredSize(NARROW, WIDE) }) {
-                    child(SwingModifier)
+                    EnteringScope(visibility).child()
                 }
             }
         }
@@ -193,15 +230,17 @@ internal object Stretch {
     val FlowLayoutParent =
         ParentCase(
             "FlowLayout",
-            { child -> Panel(PanelLayout.Flow()) { child(SwingModifier) } },
+            { visibility, child -> Panel(PanelLayout.Flow()) { EnteringScope(visibility).child() } },
             Dimension(320, 180),
         )
 
     private val BoxYAtPreferredSize =
         ParentCase(
             "BoxLayout Y_AXIS at its preferred size",
-            { child ->
-                Panel(PanelLayout.Flow()) { Panel(PanelLayout.Box(BoxLayout.Y_AXIS)) { child(SwingModifier) } }
+            { visibility, child ->
+                Panel(PanelLayout.Flow()) {
+                    Panel(PanelLayout.Box(BoxLayout.Y_AXIS)) { EnteringScope(visibility).child() }
+                }
             },
             Dimension(320, 180),
         )
@@ -213,10 +252,15 @@ internal object Stretch {
     val NorthSlot =
         ParentCase(
             "BorderLayout NORTH",
-            { child ->
+            { visibility, child ->
                 Panel(PanelLayout.Flow()) {
                     Panel(PanelLayout.Border(), style = { preferredSize(NARROW, WIDE) }) {
-                        child(SwingModifier.north())
+                        EnteringScope
+                            .StretchBorderPlacement(
+                                visibility,
+                                this,
+                                EnteringScope.StretchBorderPlacement.BorderRegion.North,
+                            ).child()
                     }
                 }
             },
@@ -227,10 +271,15 @@ internal object Stretch {
     val WestSlot =
         ParentCase(
             "BorderLayout WEST",
-            { child ->
+            { visibility, child ->
                 Panel(PanelLayout.Flow()) {
                     Panel(PanelLayout.Border(), style = { preferredSize(WIDE + NARROW, WIDE) }) {
-                        child(SwingModifier.west())
+                        EnteringScope
+                            .StretchBorderPlacement(
+                                visibility,
+                                this,
+                                EnteringScope.StretchBorderPlacement.BorderRegion.West,
+                            ).child()
                     }
                 }
             },
@@ -249,8 +298,8 @@ internal object Stretch {
         )
 
     /** Prefers [WIDE] by 20, and keeps a 16:9 aspect ratio at the width it is offered. */
-    val WideContent: TaggedContent = { modifier ->
-        Label("", modifier = modifier.aspectRatio(RATIO), style = { preferredSize(WIDE, 20) })
+    val WideContent: TaggedContent = {
+        Label("", modifier = SwingModifier.testTag(CONTENT).aspectRatio(RATIO), style = { preferredSize(WIDE, 20) })
     }
 
     fun atAspect(width: Int): Dimension = Dimension(width, (width / RATIO).roundToInt())
@@ -287,10 +336,10 @@ internal object Stretch {
     ): ResizedFrames {
         val width = mutableIntStateOf(resize.from)
         val entering =
-            container { modifier ->
+            container {
                 Label(
                     "",
-                    modifier = modifier.testTag(CONTENT).aspectRatio(RATIO),
+                    modifier = SwingModifier.testTag(CONTENT).aspectRatio(RATIO),
                     style = { preferredSize(width.intValue, 20) },
                 )
             }
@@ -315,12 +364,12 @@ internal object Stretch {
     ): List<FrameSizes> {
         val sizes = mutableListOf<FrameSizes>()
         runComposeSwingTest {
-            var shown by mutableStateOf(false)
+            val visibility = mutableStateOf(false)
             setContent {
-                parent { modifier -> container(modifier.testTag(CONTAINER), shown) }
+                parent(visibility, container)
             }
             mainClock.autoAdvance = false
-            shown = true
+            visibility.value = true
             var paintedSize: Dimension? = null
             repeat(frames) { frame ->
                 mainClock.advanceTimeByFrame()

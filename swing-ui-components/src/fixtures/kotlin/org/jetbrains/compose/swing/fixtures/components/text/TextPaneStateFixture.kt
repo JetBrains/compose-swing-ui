@@ -10,8 +10,10 @@ import org.jetbrains.compose.swing.style.SwingStyle
 import org.jetbrains.compose.swing.style.enabled
 import org.jetbrains.compose.swing.style.foreground
 import java.awt.Color
+import java.io.StringReader
 import javax.swing.JTextPane
 import javax.swing.text.DefaultStyledDocument
+import javax.swing.text.StyledEditorKit
 
 /**
  * The parameters [TextPaneStateFixture] varies: the text of the document the state adopts.
@@ -44,7 +46,8 @@ public object TextPaneStateFixture : ComposableFixture<TextPaneStateParameters, 
     /** Composes a [TextPane] rendering a document state over a document remembered for [text]. */
     @Composable
     public fun Content(text: String) {
-        val document = remember(text) { DefaultStyledDocument().apply { insertString(0, text, null) } }
+        val document =
+            remember(text) { DefaultStyledDocument().also { StyledEditorKit().read(StringReader(text), it, 0) } }
         val state = rememberDocumentState(document = document)
         TextPane(
             state = state,

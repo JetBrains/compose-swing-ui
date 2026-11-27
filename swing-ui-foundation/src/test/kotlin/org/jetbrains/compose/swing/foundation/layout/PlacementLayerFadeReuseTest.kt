@@ -236,17 +236,14 @@ class PlacementLayerFadeReuseTest {
         val tap = TapElement()
         val captures = TapElement()
         val effect = if (containerLayer) FadeEffect.ContainerLayer else FadeEffect.ModifierLayer
-        fixture.contentModifier =
-            SwingModifier
-                .shadow(8, Color(0, 0, 0, 150))
-                .then(captures)
-                .placementLayer { alpha = if (oneState) fixture.alpha else second.floatValue }
+        val write: PlacementLayerScope.() -> Unit = { alpha = if (oneState) fixture.alpha else second.floatValue }
         showWindow {
             FadeContent(
                 fixture,
                 effect,
                 tap = tap,
                 leaf = leaf,
+                steps = { shadow(8, Color(0, 0, 0, 150)).then(captures).placementLayer(write) },
             )
         }
         waitUntil { tap.created.isNotEmpty() && tap.node.paints > 0 }
@@ -513,7 +510,7 @@ class PlacementLayerFadeReuseTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("alphaEndpointCases")
     fun alphaReadsAtTheEndpointsStartAFreshFade(
-        content: @Composable (SwingModifier, DrawScope.() -> Unit, PlacementLayerScope.() -> Unit) -> Unit,
+        content: @Composable (DrawScope.() -> Unit, PlacementLayerScope.() -> Unit) -> Unit,
         endpoint: Float,
     ) = runComposeSwingTest {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
@@ -523,7 +520,6 @@ class PlacementLayerFadeReuseTest {
         setWindowContent {
             Row {
                 content(
-                    SwingModifier.testTag("endpointContent").styleable { preferredSize(40, 40) },
                     {
                         paints++
                         graphics.color = tint
@@ -550,16 +546,21 @@ class PlacementLayerFadeReuseTest {
     }
 
     companion object {
+        private fun SwingModifier.endpointBase(): SwingModifier =
+            testTag("endpointContent").styleable { preferredSize(40, 40) }
+
         @JvmStatic
         fun alphaEndpointCases(): List<Arguments> =
             listOf<
-                Pair<String, @Composable (SwingModifier, DrawScope.() -> Unit, PlacementLayerScope.() -> Unit) -> Unit>,
+                Pair<String, @Composable (DrawScope.() -> Unit, PlacementLayerScope.() -> Unit) -> Unit>,
             >(
-                "Box" to { modifier, draw, layer -> Box(modifier.placementLayer(layer).drawBehind(draw)) },
-                "Canvas" to { modifier, draw, layer -> Canvas(modifier.placementLayer(layer).drawBehind(draw)) {} },
-                "policy placeWithLayer" to { modifier, draw, layer ->
+                "Box" to { draw, layer -> Box(SwingModifier.endpointBase().placementLayer(layer).drawBehind(draw)) },
+                "Canvas" to { draw, layer ->
+                    Canvas(SwingModifier.endpointBase().placementLayer(layer).drawBehind(draw)) {}
+                },
+                "policy placeWithLayer" to { draw, layer ->
                     Layout(
-                        content = { Canvas(modifier.drawBehind(draw)) {} },
+                        content = { Canvas(SwingModifier.endpointBase().drawBehind(draw)) {} },
                         measurePolicy = { measurables, _ ->
                             val child = measurables.single().measure(Constraints.fixed(40, 40))
                             layout(40, 40) { child.placeWithLayer(0, 0, layerBlock = layer) }

@@ -126,6 +126,29 @@ class ConstrainedPanelTest {
                 .assertProperty(Rectangle(0, 0, 60, 70)) { glassPane?.bounds }
         }
 
+    @Test
+    fun aResizedPanelAndItsGlassPaneAreValidOnceTheLayoutSettles() =
+        runComposeSwingTest {
+            setContent {
+                Box(modifier = SwingModifier.testTag("container-under-test").styleable { preferredSize(40, 50) }) {
+                    Box(modifier = SwingModifier.placementLayer { scaleX = 2f }.styleable { preferredSize(20, 20) })
+                }
+            }
+
+            val panel =
+                onAllNodesOfType<ConstrainedPanel>().filterToOne(SwingMatcher.hasTestTag("container-under-test"))
+            val resized = panel.fetch()
+            val glass = checkNotNull(resized.glassPane)
+            resized.setBounds(3, 4, 60, 70)
+            awaitIdle()
+
+            panel
+                .assertProperty(true, "The panel is valid once the resize has laid it out.") { isValid }
+                .assertProperty(true, "The glass pane is valid once the resize has laid it out.") { glass.isValid }
+            glass.invalidate()
+            panel.assertProperty(true, "Invalidating the glass pane does not invalidate its panel.") { isValid }
+        }
+
     @ParameterizedTest
     @MethodSource("scaledChildSteps")
     fun theTreeStaysValidWhileAScaledChildOrItsWidthChanges(case: ScaledChildCase) =

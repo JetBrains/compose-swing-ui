@@ -6,7 +6,6 @@ import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.layout.ScrollPane
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
 import org.jetbrains.compose.swing.style.preferredSize
 import org.jetbrains.compose.swing.test.ComposeSwingTest
 import org.jetbrains.compose.swing.test.screenshot.captureToImage
@@ -15,21 +14,21 @@ import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.Container
 import java.awt.Dimension
-import java.awt.GridBagConstraints
 import java.awt.LayoutManager
+import java.awt.LayoutManager2
 import javax.swing.BoxLayout
 import javax.swing.JComponent
 
 internal const val SLOT_HEIGHT = 600
 
-/** A slot of a Swing layout manager: given its width, it places the subject it is handed under a modifier. */
-public typealias Slot = @Composable (Int, @Composable (SwingModifier) -> Unit) -> Unit
+/** A Swing layout manager slot that supplies its content with a placement scope at the given width. */
+typealias Slot = @Composable (Int, @Composable HostedScope.() -> Unit) -> Unit
 
 /**
  * The slots of Swing layout managers a container is shown in: the [WidthSettingSlots] and the [widthTakingSlots] at
  * each of [viewportHeights].
  */
-public fun swingParentSlots(viewportHeights: List<Int>): Map<String, Slot> =
+fun swingParentSlots(viewportHeights: List<Int>): Map<String, Slot> =
     WidthSettingSlots + widthTakingSlots(viewportHeights)
 
 /**
@@ -40,17 +39,11 @@ internal val WidthSettingSlots: Map<String, Slot> =
     mapOf(
         "BorderLayout NORTH" to borderLayoutSlot(BorderLayout.NORTH),
         "BorderLayout SOUTH" to borderLayoutSlot(BorderLayout.SOUTH),
-        "BoxLayout Y_AXIS" to { width, subject ->
-            Panel(PanelLayout.Border(), style = { preferredSize(width, SLOT_HEIGHT) }) {
-                Panel(PanelLayout.Box(BoxLayout.Y_AXIS), modifier = SwingModifier.north()) {
-                    subject(SwingModifier)
-                }
-            }
-        },
+        "BoxLayout Y_AXIS" to boxLayoutSlot(BoxLayout.Y_AXIS),
         "GridBagLayout fill HORIZONTAL" to { width, subject ->
             Panel(PanelLayout.Border(), style = { preferredSize(width, SLOT_HEIGHT) }) {
                 Panel(PanelLayout.GridBag, modifier = SwingModifier.north()) {
-                    subject(SwingModifier.item(weightx = 1.0, fill = GridBagConstraints.HORIZONTAL))
+                    HostedScope.GridBagPlacement(this).subject()
                 }
             }
         },
@@ -59,7 +52,14 @@ internal val WidthSettingSlots: Map<String, Slot> =
 internal fun borderLayoutSlot(region: String): Slot =
     { width, subject ->
         Panel(PanelLayout.Border(), style = { preferredSize(width, SLOT_HEIGHT) }) {
-            subject(SwingModifier.layoutConstraint(region))
+            HostedScope.RawBorder(region).subject()
+        }
+    }
+
+internal fun boxLayoutSlot(axis: Int): Slot =
+    { width, subject ->
+        Panel(PanelLayout.Border(), style = { preferredSize(width, SLOT_HEIGHT) }) {
+            Panel(PanelLayout.Box(axis), modifier = SwingModifier.north()) { HostedScope.NoPlacement.subject() }
         }
     }
 
@@ -73,13 +73,13 @@ internal fun widthTakingSlots(viewportHeights: List<Int>): Map<String, Slot> =
         for (height in viewportHeights) {
             this["JScrollPane $height high"] = { width, subject ->
                 ScrollPane(style = { preferredSize(width, height) }) {
-                    Viewport { subject(SwingModifier) }
+                    Viewport { HostedScope.NoPlacement.subject() }
                 }
             }
         }
         this["FlowLayout"] = { width, subject ->
             Panel(PanelLayout.Border(), style = { preferredSize(width, SLOT_HEIGHT) }) {
-                Panel(PanelLayout.Flow(), modifier = SwingModifier.north()) { subject(SwingModifier) }
+                Panel(PanelLayout.Flow(), modifier = SwingModifier.north()) { HostedScope.NoPlacement.subject() }
             }
         }
     }
@@ -106,21 +106,45 @@ public suspend fun ComposeSwingTest.cyclesUntilStable(subject: JComponent): Int 
     error("${subject.javaClass.simpleName} never settles within $validationLimit validations ($cycles attempted)")
 }
 
-internal class SwingParentLayout(
+/**
+ * A stock Swing parent whose size preferences and child placement are supplied by the scenario. The defaults of
+ * [LayoutManager2] match those a plain [java.awt.LayoutManager] gets from its container.
+ */
+open class SwingParentLayout(
     private val preferred: (Container) -> Dimension,
     private val minimum: (Container) -> Dimension = preferred,
     private val place: (Container) -> Unit,
-) : LayoutManager {
+) : LayoutManager2 {
+    /** Number of parent layouts. */
+    var layouts: Int = 0
+
     override fun preferredLayoutSize(parent: Container): Dimension = preferred(parent)
 
     override fun minimumLayoutSize(parent: Container): Dimension = minimum(parent)
 
-    override fun layoutContainer(parent: Container): Unit = place(parent)
+    override fun layoutContainer(parent: Container) {
+        layouts++
+        place(parent)
+    }
+
+    override fun maximumLayoutSize(target: Container): Dimension =
+        Dimension(Short.MAX_VALUE.toInt(), Short.MAX_VALUE.toInt())
+
+    override fun getLayoutAlignmentX(target: Container): Float = Component.CENTER_ALIGNMENT
+
+    override fun getLayoutAlignmentY(target: Container): Float = Component.CENTER_ALIGNMENT
+
+    override fun invalidateLayout(target: Container): Unit = Unit
+
+    override fun addLayoutComponent(
+        comp: Component,
+        constraints: Any?,
+    ): Unit = Unit
 
     override fun addLayoutComponent(
         name: String?,
-        component: Component?,
+        comp: Component,
     ): Unit = Unit
 
-    override fun removeLayoutComponent(component: Component?): Unit = Unit
+    override fun removeLayoutComponent(comp: Component): Unit = Unit
 }

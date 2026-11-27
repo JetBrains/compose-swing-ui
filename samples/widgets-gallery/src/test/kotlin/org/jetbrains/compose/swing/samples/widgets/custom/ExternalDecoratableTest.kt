@@ -332,15 +332,15 @@ internal class ExternalDecoratableTest {
     @ParameterizedTest(name = "{0}, {1}, {2} repaint")
     @MethodSource("repaintCases")
     fun decoratedComponentsRepaintTheAreaTheirDecorationChanges(
-        node: @Composable (SwingModifier) -> Unit,
+        component: String,
         decorate: (SwingModifier) -> SwingModifier,
         repaint: Repaint,
         expected: RepaintExpectation,
-    ) = assertRepaintPaints(node, decorate, repaint.ask, expected)
+    ) = assertRepaintPaints(component, decorate, repaint.ask, expected)
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("componentNodes")
-    fun takingGraphicsShowsChangedContentInALaterPaint(node: @Composable (SwingModifier) -> Unit) =
+    fun takingGraphicsShowsChangedContentInALaterPaint(component: String) =
         runComposeSwingTest {
             var fill = Color.RED
             val draw: DrawScope.() -> Unit = {
@@ -349,7 +349,7 @@ internal class ExternalDecoratableTest {
             }
             setContent {
                 Box {
-                    node(
+                    components().getValue(component)(
                         SwingModifier
                             .testTag("component")
                             .styleable {
@@ -360,14 +360,14 @@ internal class ExternalDecoratableTest {
                     )
                 }
             }
-            val component = onNodeWithTag("component").fetch<JComponent>()
-            val outsets = (component as Decoratable).decoration.paintOutsets()
+            val swingComponent = onNodeWithTag("component").fetch<JComponent>()
+            val outsets = (swingComponent as Decoratable).decoration.paintOutsets()
             val inside = Point(outsets.left + 10, outsets.top + 10)
             val before = onNodeWithTag("component").captureToImage()
             before.assertPixelColor(Color.RED, inside.x, inside.y, "initial content is red")
 
             fill = Color.BLUE
-            component.graphics?.dispose()
+            swingComponent.graphics?.dispose()
 
             onNodeWithTag(
                 "component",
@@ -383,24 +383,24 @@ internal class ExternalDecoratableTest {
     @Test
     fun aChildsRepaintInAPanelBlurredBehindAClipPaintsWhatTheBlurSpreadsItsChangeInto() =
         assertRepaintPaints(
-            { PanelNode(it) },
-            BlurredBehindAClip,
+            "Panel",
+            SwingModifier::blurredBehindAClip,
             ChildRepaint,
             RepaintExpectation({ it.blurred }),
         )
 
     @Test
     fun aChildsRepaintInATurnedPanelRepaintsThePanelWhole() =
-        assertRepaintPaints({ PanelNode(it) }, Turned, ChildRepaint, RepaintExpectation({ it.extent }))
+        assertRepaintPaints("Panel", SwingModifier::turned, ChildRepaint, RepaintExpectation({ it.extent }))
 
     /**
-     * Composes the component [decoratable] composes, decorated by [decorate], in a window, marks a 10 by 10 area of
+     * Composes the component named [component], decorated by [decorate], in a window, marks a 10 by 10 area of
      * it and has [ask] repaint that area. Checks the repaint request and that the painted areas cover
      * [RepaintExpectation.requiredArea] and match [RepaintExpectation.exactPaintedArea], both in the layout coordinates
      * of the component, and that Swing records [RepaintExpectation.dirtyRegion], in its own, as dirty.
      */
     private fun assertRepaintPaints(
-        decoratable: @Composable (SwingModifier) -> Unit,
+        component: String,
         decorate: (SwingModifier) -> SwingModifier,
         ask: (Marked) -> Unit,
         expected: RepaintExpectation,
@@ -416,7 +416,7 @@ internal class ExternalDecoratableTest {
                 Box(modifier = SwingModifier.testTag("root")) {
                     Box(modifier = SwingModifier.padding(40)) {
                         val recorded = SwingModifier.testTag("decoratable").drawBehind(marked.record)
-                        decoratable(decorate(recorded).drawBehind(marked.draw))
+                        components().getValue(component)(decorate(recorded).drawBehind(marked.draw))
                     }
                 }
             }
@@ -481,11 +481,11 @@ internal class ExternalDecoratableTest {
         fun repaintCases(): Stream<Arguments> {
             val decorations = repaintDecorations()
             val cases =
-                components().flatMap { (component, node) ->
+                components().keys.flatMap { component ->
                     decorations.flatMap { case ->
                         Repaint.entries.map { repaint ->
                             Arguments.of(
-                                Named.of(component, node),
+                                component,
                                 Named.of(case.name, case.decorate),
                                 repaint,
                                 case.expecting(repaint),
@@ -533,7 +533,7 @@ internal class ExternalDecoratableTest {
                 // The clip cuts the blur's reach at the component bounds.
                 DecorationCase(
                     name = "blur behind clip",
-                    decorate = BlurredBehindAClip,
+                    decorate = SwingModifier::blurredBehindAClip,
                     own = RepaintExpectation({ it.blurred }, { it.blurred }, exactPaintedArea = null),
                     merged =
                         RepaintExpectation(
@@ -549,7 +549,7 @@ internal class ExternalDecoratableTest {
                 // A turn takes paint outsets and repaints all of them.
                 DecorationCase(
                     name = "turned",
-                    decorate = Turned,
+                    decorate = SwingModifier::turned,
                     own = RepaintExpectation({ it.extent }, { Rectangle(it.component.size) }),
                     merged = RepaintExpectation({ it.extent }, { Rectangle(it.component.size) }),
                     atOnce = RepaintExpectation({ it.extent }),
@@ -557,8 +557,7 @@ internal class ExternalDecoratableTest {
             )
 
         @JvmStatic
-        fun componentNodes(): Stream<Arguments> =
-            components().map { (component, node) -> Arguments.of(Named.of(component, node)) }.stream()
+        fun componentNodes(): Collection<String> = components().keys
 
         private fun components(): Map<String, @Composable (SwingModifier) -> Unit> =
             mapOf("Card" to { CardNode(it) }, "Panel" to { PanelNode(it) })
@@ -753,7 +752,7 @@ internal class Marked {
             )
 
     /**
-     * The [mark] grown by the reach of [BlurredBehindAClip]'s blur, cut at [extent], in the component's layout
+     * The [mark] grown by the reach of [blurredBehindAClip]'s blur, cut at [extent], in the component's layout
      * coordinates.
      */
     val blurred: Rectangle
@@ -824,9 +823,10 @@ private data class DecorationCase(
 }
 
 private const val BLUR_RADIUS = 6
-private val BlurredBehindAClip: (SwingModifier) -> SwingModifier = { it.clip(RectangleShape).blur(BLUR_RADIUS) }
 
-private val Turned: (SwingModifier) -> SwingModifier = { it.then(PlacementLayerElement { rotationZ = 30f }) }
+private fun SwingModifier.blurredBehindAClip(): SwingModifier = clip(RectangleShape).blur(BLUR_RADIUS)
+
+private fun SwingModifier.turned(): SwingModifier = then(PlacementLayerElement { rotationZ = 30f })
 
 private val ChildRepaint: (Marked) -> Unit = {
     val child = checkNotNull(it.child)

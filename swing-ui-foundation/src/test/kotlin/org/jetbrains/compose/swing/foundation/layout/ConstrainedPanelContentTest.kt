@@ -34,7 +34,6 @@ import org.junit.jupiter.params.provider.MethodSource
 import java.awt.Color
 import java.awt.Component
 import java.awt.ComponentOrientation
-import java.awt.Container
 import java.awt.Dimension
 import java.awt.FlowLayout
 import java.awt.LayoutManager
@@ -246,7 +245,7 @@ class ConstrainedPanelContentTest {
     internal fun wrappingContentReportsPreferredAndNaturalMinimumHeightAsWidthsChange(case: WrappingCase) {
         val wrapping = WrappingTexts.getValue(case.kind)
         val widths = listOf(320, 160, 400)
-        val inSlot = { HeightForWidthLayout({ it / case.askedWidthDivisor }, HeightQueries.getValue(case.query)) }
+        val inSlot = { heightForWidthLayout({ it / case.askedWidthDivisor }, HeightQueries.getValue(case.query)) }
         val areaGrants = grants(inSlot(), widths, { SwingNode(factory = { plainTextArea() }) })
         val panelGrants =
             grants(
@@ -311,7 +310,7 @@ class ConstrainedPanelContentTest {
         val wrapping = WrappingTexts.getValue(kind)
         val ask = IntrinsicHeightQueries.getValue(query)
         hostInGrid(
-            HeightForWidthLayout { it.preferredSize.height },
+            heightForWidthLayout { it.preferredSize.height },
             { ConstrainedContentHost(parent = null) { wrapping(SwingModifier.testTag("text")) } },
             320,
             600,
@@ -349,7 +348,7 @@ class ConstrainedPanelContentTest {
         runComposeSwingTest {
             val width =
                 hostInGrid(
-                    HeightForWidthLayout(height = HeightQueries.getValue(query)),
+                    heightForWidthLayout(height = HeightQueries.getValue(query)),
                     { ConstrainedContentHost(parent = null) { Label("x", style = { preferredSize(80, 80) }) } },
                     320,
                     600,
@@ -371,7 +370,7 @@ class ConstrainedPanelContentTest {
     fun aParentAskingTheHeightAtAnotherWidthThanItGrantsCostsNoMoreValidationsThanForATextArea() {
         val widths = listOf(320, 160, 400, 320)
         val heights = listOf(40, 20, 50, 40)
-        val inSlot = { HeightForWidthLayout({ it / 4 }) { it.preferredSize.height } }
+        val inSlot = { heightForWidthLayout({ it / 4 }) { it.preferredSize.height } }
         val areaGrants = grants(inSlot(), widths, { SwingNode(factory = { plainTextArea() }) })
         val panelGrants =
             grants(
@@ -409,9 +408,9 @@ class ConstrainedPanelContentTest {
         askedWidthDivisor: Int,
     ) {
         val widths = listOf(320, 160, 400)
-        val inSlot = { HeightForWidthLayout({ it / askedWidthDivisor }, HeightQueries.getValue(query)) }
+        val inSlot = { heightForWidthLayout({ it / askedWidthDivisor }, HeightQueries.getValue(query)) }
         val plainGrants =
-            grants(inSlot(), widths, { SwingNode(factory = { HalfAsTallAsItHolds(preferredWidth = 640) }) })
+            grants(inSlot(), widths, { SwingNode(factory = { halfAsTallAsItHolds() }) })
         val areaGrants = grants(inSlot(), widths, { SwingNode(factory = { plainTextArea() }) })
         val panelGrants =
             grants(
@@ -420,7 +419,7 @@ class ConstrainedPanelContentTest {
                 {
                     ConstrainedContentHost(parent = null) {
                         SwingNode(
-                            factory = { HalfAsTallAsItHolds(preferredWidth = 640) },
+                            factory = { halfAsTallAsItHolds() },
                             modifier = SwingModifier.testTag("text").fillMaxWidth(),
                         )
                     }
@@ -458,9 +457,9 @@ class ConstrainedPanelContentTest {
             setContent {
                 Panel(PanelLayout.Grid(), style = { preferredSize(400, 600) }) {
                     SwingNode(factory = { JPanel(null) }) {
-                        SwingNode(factory = { JPanel(HeightForWidthLayout(height = { height(it) })) }) {
+                        SwingNode(factory = { JPanel(heightForWidthLayout(height = { height(it) })) }) {
                             ConstrainedContentHost(parent = null) {
-                                SwingNode(factory = { MinimumFollowsWidth() }, modifier = SwingModifier.fillMaxWidth())
+                                SwingNode(factory = { minimumFollowsWidth() }, modifier = SwingModifier.fillMaxWidth())
                             }
                         }
                     }
@@ -470,7 +469,7 @@ class ConstrainedPanelContentTest {
             val parent = assertIs<JPanel>(panel.parent, "the panel sits in the height-asking parent")
             parent.setBounds(0, 0, 320, 600)
             awaitIdle()
-            val content = onNodeOfType<MinimumFollowsWidth>().fetch()
+            val content = onNodeOfType<HeldSizeLeaf>().fetch()
             captureToImage()
             awaitIdle()
             assertEquals(Dimension(320, 40), panel.size, "the parent lays the panel out at the height it asked")
@@ -767,7 +766,7 @@ class ConstrainedPanelContentTest {
  * once the paints that ask for a validation have settled.
  */
 private fun grants(
-    layout: HeightForWidthLayout,
+    layout: ScriptedStockLayout,
     widths: List<Int>,
     subject: @Composable () -> Unit,
     assertText: ComposeSwingTest.(width: Int, subjectSize: Dimension) -> Unit = { _, _ -> },
@@ -784,7 +783,7 @@ private fun grants(
 }
 
 private fun composedBoxGrants(
-    layout: HeightForWidthLayout,
+    layout: ScriptedStockLayout,
     widths: List<Int>,
     case: WrappingCase,
 ): List<Grant> {
@@ -822,7 +821,7 @@ private class WidthSweep(
 )
 
 private suspend fun ComposeSwingTest.recordGrants(
-    layout: HeightForWidthLayout,
+    layout: ScriptedStockLayout,
     sweep: WidthSweep,
     parent: JComponent,
     subject: JComponent,
@@ -1053,48 +1052,29 @@ private class Grant(
  * Lays its one child out at the container's width and the height [height] works out for it after the child is sized to
  * the width [asksAt] maps the container's to, as a stock parent asks a wrapping text its height.
  */
-private class HeightForWidthLayout(
-    private val asksAt: (Int) -> Int = { it },
-    private val height: (Component) -> Int,
-) : LayoutManager {
-    var layouts = 0
-    var lastAskedHeight = 0
-
-    override fun layoutContainer(parent: Container) {
-        layouts++
-        val child = parent.getComponent(0)
-        child.setSize(asksAt(parent.width), child.height)
+private fun heightForWidthLayout(
+    asksAt: (Int) -> Int = { it },
+    height: (Component) -> Int,
+): ScriptedStockLayout =
+    ScriptedStockLayout { child, width ->
+        child.setSize(asksAt(width), child.height)
         lastAskedHeight = height(child)
-        child.setBounds(0, 0, parent.width, lastAskedHeight)
+        child.setBounds(0, 0, width, lastAskedHeight)
     }
 
-    override fun preferredLayoutSize(parent: Container): Dimension = parent.getComponent(0).preferredSize
-
-    override fun minimumLayoutSize(parent: Container): Dimension = parent.getComponent(0).minimumSize
-
-    override fun addLayoutComponent(
-        name: String?,
-        component: Component,
-    ) = Unit
-
-    override fun removeLayoutComponent(component: Component) = Unit
-}
-
 /** Prefers a height of half the width it holds, and never revalidates itself as that width changes. */
-private class HalfAsTallAsItHolds(
-    private val preferredWidth: Int = 10,
-) : JComponent() {
-    override fun getPreferredSize(): Dimension = Dimension(preferredWidth, width / 2)
-
-    override fun getMinimumSize(): Dimension = Dimension(10, 10)
-}
+private fun halfAsTallAsItHolds(): HeldSizeLeaf =
+    HeldSizeLeaf(
+        preferred = { held -> Dimension(640, held.width / 2) },
+        minimum = { Dimension(10, 10) },
+    )
 
 /** Prefers a fixed size, and can shrink to a height of a quarter of the width it holds. */
-private class MinimumFollowsWidth : JComponent() {
-    override fun getPreferredSize(): Dimension = Dimension(10, 40)
-
-    override fun getMinimumSize(): Dimension = Dimension(10, width / 4)
-}
+private fun minimumFollowsWidth(): HeldSizeLeaf =
+    HeldSizeLeaf(
+        preferred = { Dimension(10, 40) },
+        minimum = { held -> Dimension(10, held.width / 4) },
+    )
 
 /**
  * Content set on a panel under a stock parent, the panel's expected bounds, and each tagged child's, each with why.

@@ -212,9 +212,6 @@ class ModifierChainFailureTest {
     ) {
         private val watched = nodes.firstNotNullOfOrNull { it.watched }
 
-        private val chain =
-            nodes.fold<ProbeNode, SwingModifier>(SwingModifier) { modifier, node -> modifier.then(NodeOf(node)) }
-
         fun run() {
             SwingUtilities.invokeAndWait { isDebugInspectorInfoEnabled = inspector }
             try {
@@ -229,7 +226,13 @@ class ModifierChainFailureTest {
             var present by mutableStateOf(true)
             setContent {
                 val content: @Composable () -> Unit = {
-                    SwingNode(factory = { TeardownPanel(primary, inspector) }, modifier = chain)
+                    SwingNode(
+                        factory = { TeardownPanel(primary, inspector) },
+                        modifier =
+                            nodes.fold<ProbeNode, SwingModifier>(SwingModifier) { modifier, node ->
+                                modifier.then(NodeOf(node))
+                            },
+                    )
                 }
                 if (trigger == Trigger.Reuse) {
                     ReusableContentHost(active = present, content)
@@ -267,7 +270,13 @@ class ModifierChainFailureTest {
             val recomposer = SwingRecomposer.create(JPanel(), effectContext = diagnostics ?: EmptyCoroutineContext)
             val content =
                 JPanel().setContent(parent = recomposer.compositionContext) {
-                    SwingNode(factory = { TeardownPanel(primary, inspector) }, modifier = chain)
+                    SwingNode(
+                        factory = { TeardownPanel(primary, inspector) },
+                        modifier =
+                            nodes.fold<ProbeNode, SwingModifier>(SwingModifier) { modifier, node ->
+                                modifier.then(NodeOf(node))
+                            },
+                    )
                 }
             try {
                 val reported = reportedUncaught { verify(assertFailsWith<Throwable> { content.dispose() }) }

@@ -70,14 +70,16 @@ class CaretStyleTest {
                     remember {
                         movableContentOf {
                             SwingNode(
-                                factory = {
-                                    JTextField("hello world").apply {
+                                factory = { JTextField("hello world") },
+                                modifier = SwingModifier.styleable(TestTextNodeKind) { caret(caret) },
+                                update = {
+                                    // The listener must throw from the caret setter itself, including during a move.
+                                    init {
                                         addPropertyChangeListener("caret") {
                                             if (armed && it.newValue === caret) throw failure
                                         }
                                     }
                                 },
-                                modifier = SwingModifier.styleable(TestTextNodeKind) { caret(caret) },
                             )
                         }
                     }

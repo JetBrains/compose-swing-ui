@@ -72,12 +72,17 @@ class ComposeSwingRuleSetProviderTest {
         mapOf(
             "compose-swing-core" to
                 setOf(
+                    "BlockingCallInComposition",
                     "ComposableNestingDepth",
                     "ComposableParamOrder",
                     "ComposableSwingModifierFactory",
                     "ConditionHoist",
                     "ContentEmitterReturningValues",
+                    "ContentLambdaTakesModifier",
+                    "DirectSchedulingInSwingNode",
                     "LambdaParameterEventTrailing",
+                    "ListenerAddedInComposition",
+                    "MirrorStateBypassed",
                     "ModifierComposed",
                     "ModifierMissing",
                     "ModifierNaming",
@@ -92,7 +97,11 @@ class ComposeSwingRuleSetProviderTest {
                     "PreviewNeedsComposableAnnotation",
                     "PreviewPublic",
                     "PreviewSignature",
+                    "RememberedSwingModifier",
+                    "StateHolderApiBypassed",
                     "SwingComponentInComposableSignature",
+                    "SwingComponentTreeChangedInComposition",
+                    "SwingInvalidationInComposition",
                     "SwingModifierFactoryExtensionFunction",
                     "SwingModifierFactoryReturnType",
                     "SwingModifierThen",
@@ -106,9 +115,12 @@ class ComposeSwingRuleSetProviderTest {
                     "SwingNodeUpdateStoresCallback",
                     "SwingNodeUpdateWritesComponentPart",
                     "SwingStyleWithoutDefault",
+                    "SynchronousRecursiveValidation",
+                    "WorkScheduledDuringComposition",
                 ),
             "compose-swing-components" to
                 setOf(
+                    "RevealApiBypassed",
                     "SwingNodeFactoryBuildsWrappedComponent",
                     "UnheldColumnComparator",
                 ),

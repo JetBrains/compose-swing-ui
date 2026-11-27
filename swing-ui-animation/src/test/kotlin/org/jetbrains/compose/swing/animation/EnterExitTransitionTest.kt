@@ -108,10 +108,34 @@ class EnterExitTransitionTest {
     @Test
     fun `slide factories offset by half the content by default`() {
         val fullSize = Dimension(100, 50)
-        assertEquals(Point(-50, 0), slideInHorizontally().config.slide?.offsetFor(fullSize))
-        assertEquals(Point(0, -25), slideInVertically().config.slide?.offsetFor(fullSize))
-        assertEquals(Point(-50, 0), slideOutHorizontally().config.slide?.offsetFor(fullSize))
-        assertEquals(Point(0, -25), slideOutVertically().config.slide?.offsetFor(fullSize))
+        assertEquals(
+            Point(-50, 0),
+            slideInHorizontally()
+                .config.slide
+                ?.slideOffset
+                ?.invoke(fullSize),
+        )
+        assertEquals(
+            Point(0, -25),
+            slideInVertically()
+                .config.slide
+                ?.slideOffset
+                ?.invoke(fullSize),
+        )
+        assertEquals(
+            Point(-50, 0),
+            slideOutHorizontally()
+                .config.slide
+                ?.slideOffset
+                ?.invoke(fullSize),
+        )
+        assertEquals(
+            Point(0, -25),
+            slideOutVertically()
+                .config.slide
+                ?.slideOffset
+                ?.invoke(fullSize),
+        )
     }
 
     @Test
@@ -151,8 +175,20 @@ class EnterExitTransitionTest {
     @Test
     fun `expanding and shrinking start and end empty by default`() {
         val fullSize = Dimension(100, 50)
-        assertEquals(Dimension(0, 0), expandIn().config.changeSize?.sizeFor(fullSize))
-        assertEquals(Dimension(0, 0), shrinkOut().config.changeSize?.sizeFor(fullSize))
+        assertEquals(
+            Dimension(0, 0),
+            expandIn()
+                .config.changeSize
+                ?.size
+                ?.invoke(fullSize),
+        )
+        assertEquals(
+            Dimension(0, 0),
+            shrinkOut()
+                .config.changeSize
+                ?.size
+                ?.invoke(fullSize),
+        )
     }
 
     @Test

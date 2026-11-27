@@ -10,7 +10,7 @@ import org.jetbrains.compose.swing.assertPixelColor
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.foundation.layout.Box
-import org.jetbrains.compose.swing.foundation.layout.lastElement
+import org.jetbrains.compose.swing.foundation.layout.lastElementOf
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.name
 import org.jetbrains.compose.swing.modifier.appearance.testTag
@@ -350,7 +350,7 @@ class DecorationModifierTest {
     fun aDecorationElementDescribesItselfByTheDecoratorItDeclares() {
         val decorator = Fill(Color.RED)
 
-        val declared = SwingModifier.decoration(decorator).lastElement()
+        val declared = lastElementOf(SwingModifier.decoration(decorator))
 
         assertEquals(
             "decoration" to mapOf("decorator" to decorator),

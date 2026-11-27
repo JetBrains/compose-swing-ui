@@ -141,9 +141,10 @@ class DeclaredValueSettlesInOnePassTest {
     ) {
         val mirror = rememberMirrorState(MIN)
         SwingNode(
-            factory = { JSlider(MIN, MAX, MIN).apply { addChangeListener { mirror.observed(value) } } },
+            factory = { JSlider(MIN, MAX, MIN) },
             modifier = modifier,
             update = {
+                init { addChangeListener { mirror.observed(value) } }
                 onPass()
                 declare(declared, mirror, JSlider::getValue, JSlider::setValue)
             },

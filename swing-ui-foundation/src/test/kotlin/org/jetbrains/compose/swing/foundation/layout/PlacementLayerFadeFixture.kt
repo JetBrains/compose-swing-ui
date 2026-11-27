@@ -40,7 +40,6 @@ internal class FadeFixture {
     var clip by mutableStateOf(false)
     var scaleX by mutableFloatStateOf(1f)
     var layered by mutableStateOf(true)
-    var contentModifier: SwingModifier = SwingModifier
 
     // The versions have colors of different hues.
     val color: Color get() = listOf(Color.RED, Color.BLUE, Color.GREEN)[version % 3]
@@ -131,7 +130,7 @@ internal fun layerReads(): List<Arguments> = LayerRead.entries.map { Arguments.o
 internal enum class FadeEffect(
     val containerLayer: Boolean,
     val modifierLayer: Boolean,
-    val outer: SwingModifier = SwingModifier,
+    val outer: () -> SwingModifier = { SwingModifier },
     val reach: Int = 0,
 ) {
     ModifierLayer(containerLayer = false, modifierLayer = true),
@@ -140,20 +139,21 @@ internal enum class FadeEffect(
     ModifierLayerInShadow(
         containerLayer = false,
         modifierLayer = true,
-        outer = SwingModifier.shadow(8, Color(0, 0, 0, 150)),
+        outer = { SwingModifier.shadow(8, Color(0, 0, 0, 150)) },
         reach = 8,
     ),
-    ModifierLayerInBlur(containerLayer = false, modifierLayer = true, outer = SwingModifier.blur(4), reach = 4),
+    ModifierLayerInBlur(containerLayer = false, modifierLayer = true, outer = { SwingModifier.blur(4) }, reach = 4),
 }
 
 internal enum class FadeLeaf { NodeLeaf, CanvasLeaf, CanvasChild }
 
-/** [tap] stands outermost among the content's steps. */
+/** [tap] stands outermost among the content's steps; [steps] extends the content's chain after the effect's own. */
 @Composable
 internal fun FadeContent(
     fixture: FadeFixture,
     effect: FadeEffect,
     tap: TapElement? = null,
+    steps: SwingModifier.() -> SwingModifier = { this },
     side: Int = FADE_SIDE,
     child: (@Composable () -> Unit)? = null,
     leaf: FadeLeaf = FadeLeaf.NodeLeaf,
@@ -177,13 +177,13 @@ internal fun FadeContent(
                 }
             }
         }) {
-            val modifier =
+            val content =
                 SwingModifier
                     .testTag("content")
                     .styleable { preferredSize(side, side) }
                     .then(tap ?: SwingModifier)
-                    .then(effect.outer)
-                    .then(fixture.contentModifier)
+                    .then(effect.outer())
+                    .steps()
                     .then(if (effect.modifierLayer) SwingModifier.placementLayer(layer) else SwingModifier)
                     .then(
                         if (child == null && leaf == FadeLeaf.NodeLeaf) {
@@ -194,15 +194,15 @@ internal fun FadeContent(
                     )
             when (leaf) {
                 FadeLeaf.NodeLeaf -> {
-                    Box(modifier, propagateMinConstraints = true) { child?.invoke() }
+                    Box(content, propagateMinConstraints = true) { child?.invoke() }
                 }
 
                 FadeLeaf.CanvasLeaf -> {
-                    Canvas(modifier) { fixture.paintVersion(graphics, width, height) }
+                    Canvas(content) { fixture.paintVersion(graphics, width, height) }
                 }
 
                 FadeLeaf.CanvasChild -> {
-                    Box(modifier, propagateMinConstraints = true) {
+                    Box(content, propagateMinConstraints = true) {
                         Canvas(SwingModifier.size(side, side)) { fixture.paintVersion(graphics, width, height) }
                     }
                 }

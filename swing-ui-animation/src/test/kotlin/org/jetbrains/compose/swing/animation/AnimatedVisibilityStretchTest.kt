@@ -111,7 +111,10 @@ internal class AnimatedVisibilityStretchTest {
             observeFrameSizes(
                 parent.parent,
                 visibility(enter.enter) {
-                    SwingNode(factory = { wrappingTextPanel(100).recordSizesInto(leafSizes) }, modifier = it)
+                    SwingNode(
+                        factory = { wrappingTextPanel(100).recordSizesInto(leafSizes) },
+                        modifier = SwingModifier.testTag(CONTENT),
+                    )
                 },
                 settle = true,
             )
@@ -205,8 +208,8 @@ internal class AnimatedVisibilityStretchTest {
             recordEntering(
                 InViewport,
                 // Prefers the width of its text, and fills the width it is offered at a 16:9 aspect ratio.
-                visibility(enter.enter) { modifier ->
-                    Label("Preview", modifier = modifier.fillMaxWidth().aspectRatio(RATIO))
+                visibility(enter.enter) {
+                    Label("Preview", modifier = SwingModifier.testTag(CONTENT).fillMaxWidth().aspectRatio(RATIO))
                 },
             )
 
@@ -237,8 +240,7 @@ internal class AnimatedVisibilityStretchTest {
         assertLayoutsSettle(frames)
     }
 
-    private fun plainBox(content: TaggedContent): EnteringContainer =
-        { modifier, _ -> Box(modifier) { content(SwingModifier.testTag(CONTENT)) } }
+    private fun plainBox(content: TaggedContent): EnteringContainer = { Box(SwingModifier.placed()) { content() } }
 
     private fun resizedWhile(
         resize: ResizeCase,
@@ -284,10 +286,10 @@ internal class AnimatedVisibilityStretchTest {
                 Stretch.WestSlot +
                 ParentCase(
                     "GridBagLayout fill NONE",
-                    { child ->
+                    { visibility, child ->
                         Panel(PanelLayout.Flow()) {
                             Panel(PanelLayout.GridBag, style = { preferredSize(WIDE + NARROW, WIDE) }) {
-                                child(SwingModifier.item(fill = GridBagConstraints.NONE))
+                                EnteringScope.GridBag(visibility, this, GridBagConstraints.NONE).child()
                             }
                         }
                     },
@@ -318,17 +320,22 @@ private fun visibility(
     enter: EnterTransition,
     content: TaggedContent,
 ): EnteringContainer =
-    { modifier, shown ->
-        AnimatedVisibility(visible = shown, modifier = modifier, enter = enter, exit = ExitTransition.None) {
-            content(SwingModifier.testTag(CONTENT))
+    {
+        AnimatedVisibility(
+            visible = shown,
+            modifier = SwingModifier.placed(),
+            enter = enter,
+            exit = ExitTransition.None,
+        ) {
+            content()
         }
     }
 
 /** A viewport narrower than [WIDE] that scrolls both ways. */
-private val InViewport: StockParent = { child ->
+private val InViewport: StockParent = { visibility, child ->
     Panel(PanelLayout.Flow()) {
         ScrollPane(style = { preferredSize(NARROW, NARROW + NARROW / 4) }) {
-            Viewport { child(SwingModifier) }
+            Viewport { EnteringScope(visibility).child() }
         }
     }
 }

@@ -8,18 +8,37 @@ import org.jetbrains.compose.swing.components.text.TextArea
 import org.jetbrains.compose.swing.modifier.SwingModifier
 
 /** Text a wrapping text area breaks into several lines at a width of a few hundred pixels. */
-public const val WRAPPING_TEXT =
+const val WRAPPING_TEXT =
     "Wrapping text that is much longer than one line at three hundred and twenty pixels, so it has to break " +
         "into several lines to fit the width the parent gives it, and its height depends on that width."
 
-/** Stock components whose height follows their width, each showing [WRAPPING_TEXT] under the modifier given. */
-public val WrappingTexts: Map<String, @Composable (SwingModifier) -> Unit> =
+/** Stock components whose height follows their width, each showing [WRAPPING_TEXT]. */
+val WrappingTexts: Map<String, WrappingText> =
     mapOf(
-        "TextArea" to { modifier ->
-            TextArea(WRAPPING_TEXT, {}, modifier, lineWrap = true, wrapStyleWord = true)
-        },
-        "HTML Label" to { modifier -> Label("<html>$WRAPPING_TEXT</html>", modifier = modifier) },
-        "HTML EditorPane" to { modifier ->
-            EditorPane("<html>$WRAPPING_TEXT</html>", {}, modifier, contentType = "text/html")
-        },
+        "TextArea" to WrappingText.PlainTextArea,
+        "HTML Label" to WrappingText.HtmlLabel,
+        "HTML EditorPane" to WrappingText.HtmlEditorPane,
     )
+
+/** A stock component that wraps the fixture text. */
+enum class WrappingText {
+    /** A plain text area with word wrap enabled. */
+    PlainTextArea,
+
+    /** A label displaying HTML. */
+    HtmlLabel,
+
+    /** An editor pane displaying HTML. */
+    HtmlEditorPane,
+    ;
+
+    /** Composes this component with the given [modifier]. */
+    @Composable
+    operator fun invoke(modifier: SwingModifier = SwingModifier) {
+        when (this) {
+            PlainTextArea -> TextArea(WRAPPING_TEXT, {}, modifier, lineWrap = true, wrapStyleWord = true)
+            HtmlLabel -> Label("<html>$WRAPPING_TEXT</html>", modifier = modifier)
+            HtmlEditorPane -> EditorPane("<html>$WRAPPING_TEXT</html>", {}, modifier, contentType = "text/html")
+        }
+    }
+}

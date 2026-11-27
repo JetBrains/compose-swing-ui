@@ -20,6 +20,7 @@ import org.jetbrains.compose.swing.annotations.SwingComposable
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.layout.PanelScope
+import org.jetbrains.compose.swing.foundation.graphics.Brush
 import org.jetbrains.compose.swing.foundation.graphics.background
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
@@ -44,7 +45,6 @@ import java.awt.Component
 import java.awt.Dimension
 import java.awt.Graphics
 import java.awt.GraphicsEnvironment
-import java.awt.GridBagConstraints
 import java.awt.Insets
 import java.awt.Rectangle
 import javax.swing.BoxLayout
@@ -588,7 +588,7 @@ class ConstrainedPanelObservationTest {
                         }
                     },
                 )
-            setContent { scenario.slot(300) { modifier -> Layout(policy, modifier.testTag(PANEL_TAG)) } }
+            setContent { scenario.slot(300) { Layout(policy, SwingModifier.placed().testTag(PANEL_TAG)) } }
             val panel = onNodeWithTag(PANEL_TAG).fetch<ConstrainedPanel>()
             assertEquals(Dimension(300, scenario.initial), panel.size, "${scenario.name}: initial grant")
             observePreferences(panel, scenario.read)
@@ -675,13 +675,15 @@ class ConstrainedPanelObservationTest {
     private class SharedPanel {
         val width: MutableIntState = mutableIntStateOf(10)
         private val policy = WidthPolicy(width)
-        private val modifier = SwingModifier.panelModifier { Color.RED }
+        private val brush = Brush { _, _ -> Color.RED }
         var declaredFirst by mutableStateOf(true)
         var extraRoot by mutableStateOf(false)
 
         val content: @Composable () -> Unit = {
             Panel(PanelLayout.Border()) {
-                if (declaredFirst) ToggledConstrainedHost(modifier, extraRoot, policy) {}
+                if (declaredFirst) {
+                    ToggledConstrainedHost(SwingModifier.panelModifier(brush), extraRoot, policy) {}
+                }
             }
         }
     }
@@ -693,7 +695,7 @@ class ConstrainedPanelObservationTest {
         val width: MutableIntState = mutableIntStateOf(10)
         private val policy = WidthPolicy(width)
         var color: Color by mutableStateOf(Color.RED)
-        private val modifier = SwingModifier.panelModifier { color }
+        private val brush = Brush { _, _ -> color }
         var inOuter by mutableStateOf(false)
         var mounted by mutableStateOf(true)
         var extraRoot by mutableStateOf(false)
@@ -705,10 +707,10 @@ class ConstrainedPanelObservationTest {
                     movableContentOf {
                         if (nested) {
                             Panel(PanelLayout.Border()) {
-                                ToggledConstrainedHost(modifier, extraRoot, policy) {}
+                                ToggledConstrainedHost(SwingModifier.panelModifier(brush), extraRoot, policy) {}
                             }
                         } else {
-                            ToggledConstrainedHost(modifier, extraRoot, policy) {}
+                            ToggledConstrainedHost(SwingModifier.panelModifier(brush), extraRoot, policy) {}
                         }
                     }
                 }
@@ -735,9 +737,8 @@ class ConstrainedPanelObservationTest {
         @JvmStatic
         fun heightReads(): List<Arguments> {
             val slots = swingParentSlots(emptyList())
-            val shortGridBag =
-                shortSlot(PanelLayout.GridBag) { it.item(weightx = 1.0, fill = GridBagConstraints.HORIZONTAL) }
-            val squeezedBox = shortSlot(PanelLayout.Box(BoxLayout.Y_AXIS)) { it }
+            val shortGridBag = shortSlot(PanelLayout.GridBag) { HostedScope.GridBagPlacement(it) }
+            val squeezedBox = shortSlot(PanelLayout.Box(BoxLayout.Y_AXIS)) { HostedScope.NoPlacement }
             val box = slots.getValue("BoxLayout Y_AXIS")
             val gridBag = slots.getValue("GridBagLayout fill HORIZONTAL")
             return listOf(
@@ -769,12 +770,12 @@ class ConstrainedPanelObservationTest {
 
         private fun <S : PanelScope> shortSlot(
             layout: PanelLayout<S>,
-            modifier: S.(SwingModifier) -> SwingModifier,
+            placement: (S) -> HostedScope,
         ): Slot =
             { width, subject ->
                 Panel(PanelLayout.Border(), style = { preferredSize(width, SLOT_HEIGHT) }) {
                     Panel(layout, modifier = SwingModifier.north(), style = { preferredSize(width, 70) }) {
-                        subject(modifier(SwingModifier))
+                        placement(this).subject()
                     }
                 }
             }
@@ -782,8 +783,8 @@ class ConstrainedPanelObservationTest {
         private const val PANEL_TAG = "panel"
         private const val HOST_TAG = "host"
 
-        private fun SwingModifier.panelModifier(color: () -> Color): SwingModifier =
-            testTag(PANEL_TAG).background(brush = { _, _ -> color() })
+        private fun SwingModifier.panelModifier(brush: Brush): SwingModifier =
+            testTag(PANEL_TAG).background(brush = brush)
     }
 }
 

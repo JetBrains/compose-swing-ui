@@ -237,10 +237,10 @@ internal class AnimatedVisibilityStateMachineTest {
         var visible by mutableStateOf(change.startsVisible)
         setContent {
             for (anchor in Anchor.entries) {
-                parent.Hosting { constraint ->
+                parent.Hosting {
                     AnimatedVisibility(
                         visible = visible,
-                        modifier = constraint.testTag("$anchor"),
+                        modifier = SwingModifier.testTag("$anchor").constrained(),
                         enter = change.enter(anchor.alignment),
                         exit = change.exit(anchor.alignment),
                     ) {
@@ -395,6 +395,16 @@ internal class AnimatedVisibilityStateMachineTest {
         ExitChangingNoSize(false, listOf(true, false), { expandIn(tween(1600), it) }, { fadeOut(tween(1600)) }),
     }
 
+    /** The constraint a stock parent derives for the container it hosts, which only the parent can build. */
+    internal interface HostScope {
+        /** This modifier, with the constraint the parent gives the container. */
+        fun SwingModifier.constrained(): SwingModifier
+    }
+
+    private object UnboundedHost : HostScope {
+        override fun SwingModifier.constrained() = this
+    }
+
     /**
      * A stock parent, by what it does with the extent a container requests along each axis.
      */
@@ -402,32 +412,35 @@ internal class AnimatedVisibilityStateMachineTest {
         /** Assigns each container a fixed 60 by 30, whatever the size it requests: it sets both axes. */
         GridCell {
             @Composable
-            override fun Hosting(content: @Composable (constraint: SwingModifier) -> Unit) =
+            override fun Hosting(content: @Composable HostScope.() -> Unit) =
                 Panel(PanelLayout.Grid(0, 1), style = { preferredSize(60, 30) }) {
-                    content(SwingModifier)
+                    content(UnboundedHost)
                 }
         },
 
         /** Sizes each container to the size it requests: it follows both axes. */
         FlowLayout {
             @Composable
-            override fun Hosting(content: @Composable (constraint: SwingModifier) -> Unit) =
-                Panel { content(SwingModifier) }
+            override fun Hosting(content: @Composable HostScope.() -> Unit) = Panel { content(UnboundedHost) }
         },
 
         /** Sets the width of each container, wider than the content, and follows the height it requests. */
         NorthRegion {
             @Composable
-            override fun Hosting(content: @Composable (constraint: SwingModifier) -> Unit) =
+            override fun Hosting(content: @Composable HostScope.() -> Unit) =
                 Panel(PanelLayout.Border(), style = { preferredSize(200, 300) }) {
-                    content(SwingModifier.north())
+                    content(
+                        object : HostScope {
+                            override fun SwingModifier.constrained() = north()
+                        },
+                    )
                 }
         },
         ;
 
-        /** Lays out the container [content] declares under this kind of parent, given the constraint it takes. */
+        /** Lays out the container [content] declares under this parent, with the constraint its scope offers. */
         @Composable
-        abstract fun Hosting(content: @Composable (constraint: SwingModifier) -> Unit)
+        abstract fun Hosting(content: @Composable HostScope.() -> Unit)
     }
 
     private companion object {

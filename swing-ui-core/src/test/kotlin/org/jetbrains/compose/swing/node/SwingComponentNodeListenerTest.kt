@@ -293,6 +293,11 @@ class SwingComponentNodeListenerTest {
     }
 
     @Test
+    @Suppress(
+        // Joining the thread queues the snapshot change during this pass, before the node detaches: the timing under
+        // test.
+        "BlockingCallInComposition",
+    )
     fun aChangeQueuedBeforeTheNodeDetachesRunsNoCallback() = runComposeSwingTest {
         var shown by mutableStateOf(true)
         val state = mutableIntStateOf(0)
@@ -430,6 +435,10 @@ class SwingComponentNodeListenerTest {
     }
 
     @Test
+    @Suppress(
+        // Joining the thread queues the snapshot change during this pass, before the node moves: the timing under test.
+        "BlockingCallInComposition",
+    )
     fun aNodeMovedToAnotherCompositionIsToldItDetachedAndAttachedAndDropsTheReadsItObservedThere() =
         runComposeSwingTest {
             var inOuter by mutableStateOf(false)

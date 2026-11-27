@@ -67,8 +67,9 @@ class ClientPropertyKeyTest {
         val events = mutableListOf<PropertyChangeEvent>()
         setContent {
             SwingNode(
-                factory = { JPanel().also { panel -> panel.addPropertyChangeListener { events += it } } },
+                factory = { JPanel() },
                 modifier = SwingModifier.testTag("the-tag"),
+                update = { init { addPropertyChangeListener { events += it } } },
             )
         }
 

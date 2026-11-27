@@ -3,12 +3,12 @@ package org.jetbrains.compose.swing.core
 
 import androidx.compose.runtime.CompositionContext
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.runSwingTest
@@ -601,31 +601,35 @@ class WindowRecomposerTest {
     @Test
     fun closingADeclarativeWindowEndsACompositionLeftOpenInIt() = runSwingTest {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
+        var openWindow: AwtWindow? = null
+        var closeApplication: (() -> Unit)? = null
         var compositionComposed = false
         var compositionEnded = false
+        launch {
+            awaitUntil("the declared window is open") { openWindow != null }
+            // The handle is deliberately never disposed: closing the window is the only
+            // thing left that can end this content composition.
+            val panel = JPanel()
+            openWindow?.add(panel)
+            panel.setContent {
+                DisposableEffect(Unit) {
+                    compositionComposed = true
+                    onDispose { compositionEnded = true }
+                }
+            }
+            // The window closes only once the content composition is up: one that never
+            // composed would leave nothing to dispose and pass this vacuously.
+            awaitUntil("the caller's content composition is up") { compositionComposed }
+            closeApplication?.invoke()
+        }
         awaitApplication {
             Window(
                 onCloseRequest = ::exitApplication,
                 content = {
                     val window = LocalWindow.current
-                    DisposableEffect(Unit) {
-                        // The handle is deliberately never disposed: closing the window is the only
-                        // thing left that can end this content composition.
-                        val panel = JPanel()
-                        window?.add(panel)
-                        panel.setContent {
-                            DisposableEffect(Unit) {
-                                compositionComposed = true
-                                onDispose { compositionEnded = true }
-                            }
-                        }
-                        onDispose { }
-                    }
-                    LaunchedEffect(Unit) {
-                        // The window closes only once the content composition is up: one that never
-                        // composed would leave nothing to dispose and pass this vacuously.
-                        withTimeout(SETTLE_TIMEOUT) { while (!compositionComposed) yield() }
-                        this@awaitApplication.exitApplication()
+                    SideEffect {
+                        closeApplication = ::exitApplication
+                        openWindow = window
                     }
                 },
             )

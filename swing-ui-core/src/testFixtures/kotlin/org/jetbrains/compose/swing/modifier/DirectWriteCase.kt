@@ -38,7 +38,11 @@ class DirectWrite<S>(
     private val label: String,
     /** The bean property whose listener throws. */
     val failingProperty: String,
-    /** Shows the component, carrying the given modifier. The component is built by the node's own factory. */
+    /**
+     * Mounts the component built by the node's own factory. Each mount applies the modifier to exactly one
+     * component, so each test write reaches a single node.
+     */
+    @Suppress("ContentLambdaTakesModifier")
     val mount: @Composable (SwingModifier) -> Unit,
     /**
      * The declarations the component carries in turn, each with the check of what it wrote. A site that

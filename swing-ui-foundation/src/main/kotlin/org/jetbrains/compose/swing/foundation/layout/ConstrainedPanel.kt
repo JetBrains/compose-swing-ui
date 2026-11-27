@@ -529,17 +529,10 @@ public open class ConstrainedPanel internal constructor(
 
         override fun paint(g: Graphics) = Unit
 
-        // The pane lays nothing out, so it is valid at any size. The panel resizes it outside its own layout, after a
-        // validation of the panel may have passed it, and adds it outside one; nothing else would validate it then.
-        override fun setBounds(
-            x: Int,
-            y: Int,
-            width: Int,
-            height: Int,
-        ) = synchronized(treeLock) {
-            super.setBounds(x, y, width, height)
-            validateTree()
-        }
+        // A childless pane with no layout manager has nothing to lay out, so it never marks itself invalid.
+        override fun invalidate() = Unit
+
+        override fun isValid(): Boolean = true
 
         override fun processEvent(event: AWTEvent) {
             if (event is MouseEvent) routeMouseEvent(event) else super.processEvent(event)

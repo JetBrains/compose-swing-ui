@@ -4,6 +4,7 @@ package org.jetbrains.compose.swing.node
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionContext
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.ReusableContentHost
 import androidx.compose.runtime.State
@@ -178,24 +179,31 @@ class MovedSubtreeTest {
         }
     }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("groupAttachFailures")
-    fun aGroupAttachFailureStopsBeforeLaterChildrenEnterTheDestination(
+    @Test
+    fun aGroupAttachFailureOfDirectChildrenStopsBeforeLaterChildrenEnterTheDestination() =
+        assertAGroupAttachFailureStopsBeforeLaterChildren("direct children") {
+            FailureLabel(SwingModifier.failing())
+            LaterLabel()
+        }
+
+    @Test
+    fun aGroupAttachFailureOfANestedGroupStopsBeforeLaterChildrenEnterTheDestination() =
+        assertAGroupAttachFailureStopsBeforeLaterChildren("nested group followed by a component") {
+            VirtualSwingNode { FailureLabel(SwingModifier.failing()) }
+            LaterLabel()
+        }
+
+    /** Moves [children], whose first node throws from `onAttach`, and asserts none of them reach the destination. */
+    private fun assertAGroupAttachFailureStopsBeforeLaterChildren(
         case: String,
-        children: @Composable (SwingModifier) -> Unit,
+        children: @Composable AttachFailureScope.() -> Unit,
     ) = runComposeSwingTest {
         var moved by mutableStateOf(false)
         var onAttach: () -> Unit = {}
-        val modifier =
-            SwingModifier then
-                RecordingLayoutNodeElement(
-                    "failure",
-                    mutableListOf(),
-                    onAttach = { onAttach() },
-                )
         setContent {
             val context = rememberCompositionContext()
-            val content = remember { movableContentOf { VirtualSwingNode { children(modifier) } } }
+            val scope = ThrowingOnAttach { onAttach() }
+            val content = remember { movableContentOf { VirtualSwingNode { scope.children() } } }
             NestedContentHost(parent = context) {
                 SwingNode(factory = { JPanel(RecordingMeasurementLayout()) }) { if (!moved) content() }
             }
@@ -647,6 +655,7 @@ class MovedSubtreeTest {
         var inSecond by mutableStateOf(false)
         lateinit var moved: ProbeNode
         lateinit var sibling: ProbeNode
+
         private val content =
             movableContentOf {
                 SwingNode(
@@ -801,24 +810,6 @@ class MovedSubtreeTest {
 
     companion object {
         @JvmStatic
-        fun groupAttachFailures(): List<Arguments> {
-            val direct: @Composable (SwingModifier) -> Unit = { modifier ->
-                SwingNode(factory = { JLabel("failure") }, modifier = modifier)
-                SwingNode(factory = { JLabel("later") }, modifier = SwingModifier.name("later"))
-            }
-            val nested: @Composable (SwingModifier) -> Unit = { modifier ->
-                VirtualSwingNode {
-                    SwingNode(factory = { JLabel("failure") }, modifier = modifier)
-                }
-                SwingNode(factory = { JLabel("later") }, modifier = SwingModifier.name("later"))
-            }
-            return listOf(
-                Arguments.of("direct children", direct),
-                Arguments.of("nested group followed by a component", nested),
-            )
-        }
-
-        @JvmStatic
         fun crossCompositionGroupChanges(): List<Arguments> = listOf(
             Arguments.of(
                 "unchanged children",
@@ -843,4 +834,32 @@ class MovedSubtreeTest {
             ),
         )
     }
+}
+
+/**
+ * The node that throws from `onAttach` in a group-attach-failure case; the children append it to the chain of the
+ * node that carries it.
+ */
+@Immutable
+private interface AttachFailureScope {
+    /** This chain, then the node that throws from `onAttach`. */
+    fun SwingModifier.failing(): SwingModifier
+}
+
+@Immutable
+private class ThrowingOnAttach(
+    private val onAttach: () -> Unit,
+) : AttachFailureScope {
+    override fun SwingModifier.failing(): SwingModifier =
+        this then RecordingLayoutNodeElement("failure", mutableListOf(), onAttach = { onAttach() })
+}
+
+@Composable
+private fun FailureLabel(modifier: SwingModifier) {
+    SwingNode(factory = { JLabel("failure") }, modifier = modifier)
+}
+
+@Composable
+private fun LaterLabel() {
+    SwingNode(factory = { JLabel("later") }, modifier = SwingModifier.name("later"))
 }

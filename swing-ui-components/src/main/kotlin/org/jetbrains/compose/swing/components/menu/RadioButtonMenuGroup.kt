@@ -56,10 +56,10 @@ public fun RadioButtonMenuGroup(
 
     scope.options.forEachIndexed { index, option ->
         val selected = index == selectedIndex
-        ButtonGroupOption(group, index, option.modifier, selected, onSelectionChange) { optionModifier, mirror ->
+        ButtonGroupOption(group, index, selected, onSelectionChange) {
             RadioButtonMenuItemNode(
                 text = option.text,
-                modifier = optionModifier,
+                modifier = option.modifier.member(),
                 style = option.style,
                 selected = selected,
                 accelerator = option.accelerator,
@@ -99,7 +99,8 @@ public sealed interface RadioButtonMenuGroupScope {
 /** One declared choice: its text, accelerator, and the [SwingModifier] and [SwingStyle] for its menu item. */
 private class RadioButtonMenuOption(
     val text: @Nls String,
-    val modifier: SwingModifier,
+    // The caller's modifier for one option, read in the pass that collected it: the scope is rebuilt on every pass.
+    @Suppress("RememberedSwingModifier") val modifier: SwingModifier,
     val style: SwingStyle<SelectableStyleScope>,
     val accelerator: KeyStroke?,
 )

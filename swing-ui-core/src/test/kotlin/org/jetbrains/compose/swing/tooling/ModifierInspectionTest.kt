@@ -183,12 +183,12 @@ class ModifierInspectionTest {
 
         val (first, second) =
             listOf("first", "second").map { text ->
-                onNodeWithText(text)
-                    .fetch()
-                    .declaringNode()
-                    .modifier
-                    .elements()
-                    .last()
+                elementsOf(
+                    onNodeWithText(text)
+                        .fetch()
+                        .declaringNode()
+                        .modifier,
+                ).last()
             }
         assertSame(first, second, "labels declaring no style stand under one style declaration")
     }
@@ -538,7 +538,7 @@ private fun ComposeSwingTest.declaredBy(
 
 /** The chain this component carries, as the name and values each element reports. */
 private fun Component.declaredChain(): List<Pair<String, Map<String, Any?>>> =
-    declaringNode().modifier.elements().map { it.name to it.declaredValues }
+    elementsOf(declaringNode().modifier).map { it.name to it.declaredValues }
 
 private fun Component.holdsStyleNode(): Boolean = (declaringNode() as SwingNodeHolder<*>).styleNode != null
 
@@ -554,8 +554,8 @@ private fun Component.valuesOf(name: String): Map<String, Any?> =
     assertNotNull(declaredChain().firstOrNull { it.first == name }, "no $name element in the chain").second
 
 /** The modifier's entries that describe themselves, in declaration order. */
-private fun SwingModifier.elements(): List<SwingModifier.InspectableElement> =
-    foldIn(mutableListOf<SwingModifier.InspectableElement>()) { acc, element ->
+private fun elementsOf(modifier: SwingModifier): List<SwingModifier.InspectableElement> =
+    modifier.foldIn(mutableListOf()) { acc, element ->
         acc.apply { if (element is SwingModifier.InspectableElement) add(element) }
     }
 

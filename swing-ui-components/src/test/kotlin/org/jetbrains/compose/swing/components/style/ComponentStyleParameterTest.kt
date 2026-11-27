@@ -2,6 +2,7 @@
 package org.jetbrains.compose.swing.components.style
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -80,13 +81,13 @@ class ComponentStyleParameterTest {
     @MethodSource("components")
     fun everyComponentAppliesChangesAndRestoresABackgroundItsStyleSets(
         name: String,
-        content: @Composable (SwingModifier, SwingStyle<ComponentStyleScope>) -> Unit,
+        content: @Composable ComponentUnderTestScope.() -> Unit,
     ) = runComposeSwingTest {
         var stage by mutableIntStateOf(0)
         val style = stagedBackground { stage }
         setContent {
             Panel {
-                content(SwingModifier.testTag(name), style)
+                ComponentUnderTestScope(name, style).content()
             }
         }
 
@@ -119,11 +120,11 @@ class ComponentStyleParameterTest {
     @MethodSource("menuComponents")
     fun everyMenuComponentAppliesChangesAndRestoresABackgroundItsStyleSets(
         name: String,
-        content: @Composable (SwingModifier, SwingStyle<ComponentStyleScope>) -> Unit,
+        content: @Composable ComponentUnderTestScope.() -> Unit,
     ) = runComposeSwingTest {
         var stage by mutableIntStateOf(0)
         val style = stagedBackground { stage }
-        val popup = composeMenu { content(SwingModifier, style) }
+        val popup = composeMenu { ComponentUnderTestScope(null, style).content() }
         assertEquals(1, popup.componentCount)
         val before = popup.components.map { it.isBackgroundSet to it.background }
         for (next in listOf(1, 2, 0)) {
@@ -151,10 +152,29 @@ class ComponentStyleParameterTest {
     }
 }
 
-/** One component, declared with the modifier and style it is handed and any parent it needs. */
+/**
+ * What a component under test is declared with: the style it is handed, and a test tag as its modifier unless [tag]
+ * is null.
+ *
+ * Equal scopes hold equal tags and styles, so a recomposition that changes neither skips the content composed in it.
+ */
+@Immutable
+class ComponentUnderTestScope internal constructor(
+    private val tag: String?,
+    val testedStyle: SwingStyle<ComponentStyleScope>,
+) {
+    fun SwingModifier.tagged(): SwingModifier = tag?.let { testTag(it) } ?: this
+
+    override fun equals(other: Any?): Boolean =
+        other is ComponentUnderTestScope && other.tag == tag && other.testedStyle == testedStyle
+
+    override fun hashCode(): Int = 31 * tag.hashCode() + testedStyle.hashCode()
+}
+
+/** One component, declared with the style and test tag its [ComponentUnderTestScope] gives and any parent it needs. */
 private class ComponentCase(
     val name: String,
-    val content: @Composable (SwingModifier, SwingStyle<ComponentStyleScope>) -> Unit,
+    val content: @Composable ComponentUnderTestScope.() -> Unit,
 )
 
 private val FIRST = Color(10, 20, 30)
@@ -168,201 +188,268 @@ private fun stagedBackground(stage: () -> Int) = SwingStyle<ComponentStyleScope>
 }
 
 private fun componentCases(): List<ComponentCase> = listOf(
-    ComponentCase("Label") { modifier, style -> Label("Label", modifier = modifier, style = style) },
-    ComponentCase("Button") { modifier, style -> Button("Button", onClick = {}, modifier = modifier, style = style) },
-    ComponentCase("CheckBox") { modifier, style ->
-        CheckBox("CheckBox", checked = false, onCheckedChange = {}, modifier = modifier, style = style)
+    ComponentCase("Label") { Label("Label", modifier = SwingModifier.tagged(), style = testedStyle) },
+    ComponentCase("Button") { Button("Button", onClick = {}, modifier = SwingModifier.tagged(), style = testedStyle) },
+    ComponentCase("CheckBox") {
+        CheckBox(
+            "CheckBox",
+            checked = false,
+            onCheckedChange = {},
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
+        )
     },
-    ComponentCase("RadioButton") { modifier, style ->
-        RadioButton("RadioButton", selected = false, onSelectedChange = {}, modifier = modifier, style = style)
+    ComponentCase("RadioButton") {
+        RadioButton(
+            "RadioButton",
+            selected = false,
+            onSelectedChange = {},
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
+        )
     },
-    ComponentCase("ToggleButton") { modifier, style ->
-        ToggleButton("ToggleButton", selected = false, onSelectedChange = {}, modifier = modifier, style = style)
+    ComponentCase("ToggleButton") {
+        ToggleButton(
+            "ToggleButton",
+            selected = false,
+            onSelectedChange = {},
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
+        )
     },
-    ComponentCase("ComboBox") { modifier, style ->
-        ComboBox(items = listOf("a"), selectedItem = "a", onSelectionChange = {}, modifier = modifier, style = style)
+    ComponentCase("ComboBox") {
+        ComboBox(
+            items = listOf("a"),
+            selectedItem = "a",
+            onSelectionChange = {},
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
+        )
     },
-    ComponentCase("ProgressBar") { modifier, style -> ProgressBar(value = 1, modifier = modifier, style = style) },
-    ComponentCase("Separator") { modifier, style -> Separator(modifier = modifier, style = style) },
-    ComponentCase("Slider") { modifier, style ->
-        Slider(value = 1, onValueChange = {}, modifier = modifier, style = style)
+    ComponentCase("ProgressBar") { ProgressBar(value = 1, modifier = SwingModifier.tagged(), style = testedStyle) },
+    ComponentCase("Separator") { Separator(modifier = SwingModifier.tagged(), style = testedStyle) },
+    ComponentCase("Slider") {
+        Slider(value = 1, onValueChange = {}, modifier = SwingModifier.tagged(), style = testedStyle)
     },
-    ComponentCase("Spinner") { modifier, style ->
-        Spinner(value = 1, onValueChange = {}, modifier = modifier, style = style)
+    ComponentCase("Spinner") {
+        Spinner(value = 1, onValueChange = {}, modifier = SwingModifier.tagged(), style = testedStyle)
     },
-    ComponentCase("RigidArea") { modifier, style ->
-        RigidArea(width = 1, height = 1, modifier = modifier, style = style)
+    ComponentCase("RigidArea") {
+        RigidArea(width = 1, height = 1, modifier = SwingModifier.tagged(), style = testedStyle)
     },
-    ComponentCase("Spacer") { modifier, style -> Spacer(size = 1, modifier = modifier, style = style) },
-    ComponentCase("Strut") { modifier, style -> Strut(BoxLayout.X_AXIS, size = 1, modifier = modifier, style = style) },
-    ComponentCase("Glue") { modifier, style -> Glue(modifier = modifier, style = style) },
-) + containerComponentCases() + selectionAndTextComponentCases() +
+    ComponentCase("Spacer") { Spacer(size = 1, modifier = SwingModifier.tagged(), style = testedStyle) },
+    ComponentCase("Strut") {
+        Strut(BoxLayout.X_AXIS, size = 1, modifier = SwingModifier.tagged(), style = testedStyle)
+    },
+    ComponentCase("Glue") { Glue(modifier = SwingModifier.tagged(), style = testedStyle) },
+) + containerComponentCases() + selectionComponentCases() + textComponentCases() +
     factoryComponentCases()
 
 private fun containerComponentCases(): List<ComponentCase> = listOf(
-    ComponentCase("Panel") { modifier, style -> Panel(modifier = modifier, style = style) {} },
-    ComponentCase("ScrollPane") { modifier, style -> ScrollPane(modifier = modifier, style = style) {} },
-    ComponentCase("ScrollPane(factory)") { modifier, style ->
-        ScrollPane(factory = { JScrollPane() }, modifier = modifier, style = style) {}
+    ComponentCase("Panel") { Panel(modifier = SwingModifier.tagged(), style = testedStyle) {} },
+    ComponentCase("ScrollPane") { ScrollPane(modifier = SwingModifier.tagged(), style = testedStyle) {} },
+    ComponentCase("ScrollPane(factory)") {
+        ScrollPane(factory = { JScrollPane() }, modifier = SwingModifier.tagged(), style = testedStyle) {}
     },
-    ComponentCase("Viewport") { modifier, style ->
-        ScrollPane { Viewport(modifier = modifier, style = style) { Label("view") } }
+    ComponentCase("Viewport") {
+        ScrollPane { Viewport(modifier = SwingModifier.tagged(), style = testedStyle) { Label("view") } }
     },
-    ComponentCase("VerticalScrollbar") { modifier, style ->
-        ScrollPane { VerticalScrollbar(modifier = modifier, style = style) }
+    ComponentCase("VerticalScrollbar") {
+        ScrollPane { VerticalScrollbar(modifier = SwingModifier.tagged(), style = testedStyle) }
     },
-    ComponentCase("HorizontalScrollbar") { modifier, style ->
-        ScrollPane { HorizontalScrollbar(modifier = modifier, style = style) }
+    ComponentCase("HorizontalScrollbar") {
+        ScrollPane { HorizontalScrollbar(modifier = SwingModifier.tagged(), style = testedStyle) }
     },
-    ComponentCase("SplitPane") { modifier, style -> SplitPane(modifier = modifier, style = style) {} },
-    ComponentCase("TabbedPane") { modifier, style ->
-        TabbedPane(selectedIndex = -1, onSelectedIndexChange = {}, modifier = modifier, style = style) {}
+    ComponentCase("SplitPane") { SplitPane(modifier = SwingModifier.tagged(), style = testedStyle) {} },
+    ComponentCase("TabbedPane") {
+        TabbedPane(
+            selectedIndex = -1,
+            onSelectedIndexChange = {},
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
+        ) {}
     },
-    ComponentCase("ToolBar") { modifier, style -> ToolBar(modifier = modifier, style = style, floatable = false) },
+    ComponentCase("ToolBar") { ToolBar(modifier = SwingModifier.tagged(), style = testedStyle, floatable = false) },
     ComponentCase(
         "ToolBarSeparator",
-    ) { modifier, style -> ToolBar(floatable = false) { ToolBarSeparator(modifier = modifier, style = style) } },
-    ComponentCase("LayeredPane") { modifier, style -> LayeredPane(modifier = modifier, style = style) {} },
-    ComponentCase("Layer") { modifier, style -> Layer(modifier = modifier, style = style) {} },
-    ComponentCase("Layer.GlassPane") { modifier, style -> Layer { GlassPane(modifier = modifier, style = style) {} } },
-    ComponentCase("DesktopPane") { modifier, style -> DesktopPane(modifier = modifier, style = style) {} },
-    ComponentCase("InternalFrame") { modifier, style ->
+    ) { ToolBar(floatable = false) { ToolBarSeparator(modifier = SwingModifier.tagged(), style = testedStyle) } },
+    ComponentCase("LayeredPane") { LayeredPane(modifier = SwingModifier.tagged(), style = testedStyle) {} },
+    ComponentCase("Layer") { Layer(modifier = SwingModifier.tagged(), style = testedStyle) {} },
+    ComponentCase("Layer.GlassPane") { Layer { GlassPane(modifier = SwingModifier.tagged(), style = testedStyle) {} } },
+    ComponentCase("DesktopPane") { DesktopPane(modifier = SwingModifier.tagged(), style = testedStyle) {} },
+    ComponentCase("InternalFrame") {
         DesktopPane {
-            InternalFrame("InternalFrame", Rectangle(0, 0, 50, 50), onClose = {}, modifier = modifier, style = style) {}
+            InternalFrame(
+                "InternalFrame",
+                Rectangle(0, 0, 50, 50),
+                onClose = {},
+                modifier = SwingModifier.tagged(),
+                style = testedStyle,
+            ) {}
         }
     },
-    ComponentCase("InternalFrame.GlassPane") { modifier, style ->
+    ComponentCase("InternalFrame.GlassPane") {
         DesktopPane {
             InternalFrame("frame", Rectangle(0, 0, 50, 50), onClose = {}) {
-                GlassPane(modifier = modifier, style = style) {}
+                GlassPane(modifier = SwingModifier.tagged(), style = testedStyle) {}
             }
         }
     },
 )
 
-private fun selectionAndTextComponentCases(): List<ComponentCase> = listOf(
-    ComponentCase("RadioGroup") { modifier, style ->
-        RadioGroup(selectedIndex = 0, onSelectionChange = {}, modifier = modifier, style = style) { option("a") }
+private fun selectionComponentCases(): List<ComponentCase> = listOf(
+    ComponentCase("RadioGroup") {
+        RadioGroup(
+            selectedIndex = 0,
+            onSelectionChange = {},
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
+        ) {
+            option("a")
+        }
     },
-    ComponentCase("RadioGroup.option") { modifier, style ->
-        RadioGroup(selectedIndex = 0, onSelectionChange = {}) { option("option", modifier = modifier, style = style) }
+    ComponentCase("RadioGroup.option") {
+        RadioGroup(
+            selectedIndex = 0,
+            onSelectionChange = {},
+        ) {
+            option("option", modifier = SwingModifier.tagged(), style = testedStyle)
+        }
     },
-    ComponentCase("ListBox") { modifier, style -> ListBox(items = listOf("a"), modifier = modifier, style = style) },
-    ComponentCase("Table") { modifier, style ->
-        Table(rows = listOf("a"), columns = { column("c") { it } }, modifier = modifier, style = style)
+    ComponentCase("ListBox") { ListBox(items = listOf("a"), modifier = SwingModifier.tagged(), style = testedStyle) },
+    ComponentCase("Table") {
+        Table(
+            rows = listOf("a"),
+            columns = { column("c") { it } },
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
+        )
     },
-    ComponentCase("Table.Header") { modifier, style ->
+    ComponentCase("Table.Header") {
         ScrollPane {
             Viewport {
                 Table(rows = listOf("a"), columns = { column("c") { it } }) {
-                    Header(modifier = modifier, style = style)
+                    Header(modifier = SwingModifier.tagged(), style = testedStyle)
                 }
             }
         }
     },
-    ComponentCase("Tree") { modifier, style ->
-        Tree(root = "r", children = { emptyList() }, modifier = modifier, style = style)
+    ComponentCase("Tree") {
+        Tree(root = "r", children = { emptyList() }, modifier = SwingModifier.tagged(), style = testedStyle)
     },
-    ComponentCase("EditorPane") { modifier, style ->
-        EditorPane(markup = "x", onLinkActivate = {}, modifier = modifier, style = style)
+)
+
+private fun textComponentCases(): List<ComponentCase> = listOf(
+    ComponentCase("EditorPane") {
+        EditorPane(markup = "x", onLinkActivate = {}, modifier = SwingModifier.tagged(), style = testedStyle)
     },
-    ComponentCase("TextPane") { modifier, style ->
-        TextPane(state = rememberDocumentState(remember { StyledEditorKit() }, "x"), modifier = modifier, style = style)
+    ComponentCase("TextPane") {
+        TextPane(
+            state = rememberDocumentState(remember { StyledEditorKit() }, "x"),
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
+        )
     },
-    ComponentCase("FormattedTextField") { modifier, style ->
-        FormattedTextField(value = 1, onValueChange = {}, modifier = modifier, style = style)
+    ComponentCase("FormattedTextField") {
+        FormattedTextField(value = 1, onValueChange = {}, modifier = SwingModifier.tagged(), style = testedStyle)
     },
-    ComponentCase("PasswordField") { modifier, style ->
-        PasswordField(value = CharArray(0), onValueChange = {}, modifier = modifier, style = style)
+    ComponentCase("PasswordField") {
+        PasswordField(value = CharArray(0), onValueChange = {}, modifier = SwingModifier.tagged(), style = testedStyle)
     },
-    ComponentCase("TextArea") { modifier, style ->
-        TextArea(value = "x", onValueChange = {}, modifier = modifier, style = style)
+    ComponentCase("TextArea") {
+        TextArea(value = "x", onValueChange = {}, modifier = SwingModifier.tagged(), style = testedStyle)
     },
-    ComponentCase("TextField") { modifier, style ->
-        TextField(value = "x", onValueChange = {}, modifier = modifier, style = style)
+    ComponentCase("TextField") {
+        TextField(value = "x", onValueChange = {}, modifier = SwingModifier.tagged(), style = testedStyle)
     },
 )
 
 private fun factoryComponentCases(): List<ComponentCase> = listOf(
-    ComponentCase("ListBox(factory, items)") { modifier, style ->
+    ComponentCase("ListBox(factory, items)") {
         ListBox(
             factory = { JList<String>() },
             items = listOf("a"),
             state = rememberListState(),
-            modifier = modifier,
-            style = style,
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
         )
     },
-    ComponentCase("ListBox(factory, model)") { modifier, style ->
+    ComponentCase("ListBox(factory, model)") {
         ListBox(
             factory = { JList<String>() },
             model = DefaultListModel<String>(),
             state = rememberListState(),
-            modifier = modifier,
-            style = style,
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
         )
     },
-    ComponentCase("Table(factory, rows)") { modifier, style ->
+    ComponentCase("Table(factory, rows)") {
         Table(
             factory = { JTable() },
             rows = listOf("a"),
             columns = { column("c") { it } },
             state = rememberTableState(),
-            modifier = modifier,
-            style = style,
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
         )
     },
-    ComponentCase("Tree(factory, values)") { modifier, style ->
+    ComponentCase("Tree(factory, values)") {
         Tree(
             factory = { JTree() },
             root = "r",
             children = { emptyList() },
             state = rememberTreeState(),
-            modifier = modifier,
-            style = style,
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
         )
     },
-    ComponentCase("Tree(factory, model)") { modifier, style ->
+    ComponentCase("Tree(factory, model)") {
         Tree(
             factory = { JTree() },
             model = DefaultTreeModel(DefaultMutableTreeNode("r")),
             state = rememberTreeState(),
-            modifier = modifier,
-            style = style,
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
         )
     },
-    ComponentCase("Table(factory, model)") { modifier, style ->
+    ComponentCase("Table(factory, model)") {
         Table(
             factory = { JTable() },
             model = DefaultTableModel(),
             state = rememberTableState(),
-            modifier = modifier,
-            style = style,
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
         )
     },
 )
 
 private fun menuComponentCases(): List<ComponentCase> = listOf(
-    ComponentCase("MenuItem") { modifier, style ->
-        MenuItem("MenuItem", onClick = {}, modifier = modifier, style = style)
+    ComponentCase("MenuItem") {
+        MenuItem("MenuItem", onClick = {}, modifier = SwingModifier.tagged(), style = testedStyle)
     },
-    ComponentCase("Menu") { modifier, style -> Menu("Menu", modifier = modifier, style = style) },
-    ComponentCase("CheckBoxMenuItem") { modifier, style ->
-        CheckBoxMenuItem("CheckBoxMenuItem", checked = false, onCheckedChange = {}, modifier = modifier, style = style)
+    ComponentCase("Menu") { Menu("Menu", modifier = SwingModifier.tagged(), style = testedStyle) },
+    ComponentCase("CheckBoxMenuItem") {
+        CheckBoxMenuItem(
+            "CheckBoxMenuItem",
+            checked = false,
+            onCheckedChange = {},
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
+        )
     },
-    ComponentCase("RadioButtonMenuItem") { modifier, style ->
+    ComponentCase("RadioButtonMenuItem") {
         RadioButtonMenuItem(
             "RadioButtonMenuItem",
             selected = false,
             onSelectedChange = {},
-            modifier = modifier,
-            style = style,
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
         )
     },
-    ComponentCase("MenuSeparator") { modifier, style -> MenuSeparator(modifier = modifier, style = style) },
-    ComponentCase("RadioButtonMenuGroup.option") { modifier, style ->
+    ComponentCase("MenuSeparator") { MenuSeparator(modifier = SwingModifier.tagged(), style = testedStyle) },
+    ComponentCase("RadioButtonMenuGroup.option") {
         RadioButtonMenuGroup(selectedIndex = 0, onSelectionChange = {}) {
-            option("option", modifier = modifier, style = style)
+            option("option", modifier = SwingModifier.tagged(), style = testedStyle)
         }
     },
 )

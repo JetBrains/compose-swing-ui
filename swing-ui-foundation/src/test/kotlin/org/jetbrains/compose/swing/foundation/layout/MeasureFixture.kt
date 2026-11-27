@@ -99,30 +99,19 @@ internal fun measuredUnder(
     return panel.childrenInDeclarationOrder().map { it.bounds }
 }
 
-/** The default Row policy for direct policy tests. */
-internal fun rowPolicy(
-    arrangement: Arrangement.Horizontal = Arrangement.Start,
-    alignment: Alignment.Vertical = Alignment.Top,
-): RowMeasurePolicy = RowMeasurePolicy(arrangement, alignment)
-
-/** The default Column policy for direct policy tests. */
-internal fun columnPolicy(
-    arrangement: Arrangement.Vertical = Arrangement.Top,
-    alignment: Alignment.Horizontal = Alignment.Start,
-): ColumnMeasurePolicy = ColumnMeasurePolicy(arrangement, alignment)
-
 /** A panel laid out by a Row policy, for direct Swing tests. */
 internal fun rowPolicyPanel(
     arrangement: Arrangement.Horizontal = Arrangement.Start,
     alignment: Alignment.Vertical = Alignment.Top,
-): ConstrainedPanel = ConstrainedPanel(MeasurePolicyLayout(rowPolicy(arrangement, alignment), LinearParentDataProtocol))
+): ConstrainedPanel =
+    ConstrainedPanel(MeasurePolicyLayout(RowMeasurePolicy(arrangement, alignment), LinearParentDataProtocol))
 
 /** A panel laid out by a Column policy, for direct Swing tests. */
 internal fun columnPolicyPanel(
     arrangement: Arrangement.Vertical = Arrangement.Top,
     alignment: Alignment.Horizontal = Alignment.Start,
 ): ConstrainedPanel =
-    ConstrainedPanel(MeasurePolicyLayout(columnPolicy(arrangement, alignment), LinearParentDataProtocol))
+    ConstrainedPanel(MeasurePolicyLayout(ColumnMeasurePolicy(arrangement, alignment), LinearParentDataProtocol))
 
 /**
  * Runs [body] with [root] under a frame that grants it a peer - what makes a container hold between two

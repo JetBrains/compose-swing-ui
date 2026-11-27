@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.animation
 
-import androidx.compose.runtime.Composable
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.foundation.layout.ContainerContent
 import org.jetbrains.compose.swing.foundation.layout.DefaultLeaves
@@ -43,9 +42,9 @@ class AnimatedContentPreferencesAtWidthTest {
             containers,
             slots =
                 PreferenceSlots.mapValues {
-                    mapOf<String, @Composable (SwingModifier) -> Unit>(
-                        "Panel preferring 200 by 10" to { modifier ->
-                            Panel(modifier = modifier, style = { preferredSize(200, 10) }) {}
+                    mapOf(
+                        "Panel preferring 200 by 10" to {
+                            Panel(modifier = SwingModifier.placed(), style = { preferredSize(200, 10) }) {}
                         },
                     )
                 },

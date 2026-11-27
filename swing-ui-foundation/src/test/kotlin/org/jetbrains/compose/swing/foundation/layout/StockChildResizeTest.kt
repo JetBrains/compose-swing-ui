@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.foundation.layout
 
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,7 +62,7 @@ class StockChildResizeTest {
         }
 
         @JvmStatic
-        fun wrappingTexts(): List<Arguments> = WrappingTexts.map { (kind, leaf) -> Arguments.of(kind, leaf) }
+        fun wrappingTexts(): List<Arguments> = WrappingTexts.keys.map { Arguments.of(it) }
     }
 
     @ParameterizedTest(name = "{0}")
@@ -110,10 +109,7 @@ class StockChildResizeTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("wrappingTexts")
-    fun wrappingTextAValidContainerResizesForItsPreferredSizeRequestsNoLayoutPass(
-        kind: String,
-        wrapping: @Composable (SwingModifier) -> Unit,
-    ) {
+    fun wrappingTextAValidContainerResizesForItsPreferredSizeRequestsNoLayoutPass(kind: String) {
         runComposeSwingTest {
             var side by mutableStateOf("Side")
             setContent {
@@ -121,7 +117,7 @@ class StockChildResizeTest {
                     Column(modifier = SwingModifier.center()) {
                         Row(modifier = SwingModifier.testTag("row").height(IntrinsicSize.Max)) {
                             Box(modifier = SwingModifier.testTag("box")) {
-                                wrapping(SwingModifier.testTag("text").fillMaxWidth())
+                                WrappingTexts.getValue(kind)(SwingModifier.testTag("text").fillMaxWidth())
                             }
                             Label(side)
                         }
@@ -279,10 +275,10 @@ class StockChildResizeTest {
     fun aStockContainerHoldingTextNotReflowedSinceItsLastResizeLaysTheTextOutOnceAtANarrowerWidth() =
         assertStockContainerLaysTextOutOnceAtANarrowerWidth(
             mapOf<String, Holder>(
-                "Box" to { modifier, content -> Box(modifier = modifier) { content() } },
-                "Column" to { modifier, content -> Column(modifier = modifier) { content() } },
-                "Box holding a Column in a Box" to { modifier, content ->
-                    Box(modifier = modifier) { Box { Column { content() } } }
+                "Box" to { content -> Box(modifier = SwingModifier.placed()) { content() } },
+                "Column" to { content -> Column(modifier = SwingModifier.placed()) { content() } },
+                "Box holding a Column in a Box" to { content ->
+                    Box(modifier = SwingModifier.placed()) { Box { Column { content() } } }
                 },
             ),
         )

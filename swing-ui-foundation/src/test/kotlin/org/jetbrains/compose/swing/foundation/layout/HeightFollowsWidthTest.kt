@@ -285,14 +285,13 @@ class HeightFollowsWidthTest {
                 if (native) {
                     SwingNode(
                         factory = {
-                            object : JComponent() {
-                                private val naturalWidth = JLabel("Preview").preferredSize.width
-
-                                override fun getPreferredSize(): Dimension =
-                                    Dimension(naturalWidth, (width.takeIf { it > 0 } ?: naturalWidth).atRatio)
-
-                                override fun getMinimumSize(): Dimension = Dimension(0, 0)
-                            }
+                            val naturalWidth = JLabel("Preview").preferredSize.width
+                            HeldSizeLeaf(
+                                preferred = { held ->
+                                    Dimension(naturalWidth, (held.width.takeIf { it > 0 } ?: naturalWidth).atRatio)
+                                },
+                                minimum = { Dimension(0, 0) },
+                            )
                         },
                         modifier = SwingModifier.testTag("box"),
                     )
@@ -344,14 +343,14 @@ class HeightFollowsWidthTest {
         runComposeSwingTest {
             var width by mutableIntStateOf(if (baseline) WIDTH else WIDTH + 80)
             setContent {
-                borderLayoutSlot(BorderLayout.CENTER)(width) { modifier ->
-                    Column(modifier = modifier) {
+                borderLayoutSlot(BorderLayout.CENTER)(width) {
+                    Column(modifier = SwingModifier.placed()) {
                         Row(modifier = SwingModifier.testTag("row")) {
-                            val alignment = if (baseline) SwingModifier.alignByBaseline() else SwingModifier
+                            fun alignment() = if (baseline) SwingModifier.alignByBaseline() else SwingModifier
                             WrappingTexts.getValue(if (baseline) "HTML Label" else "TextArea")(
-                                alignment.testTag("text").weight(1f),
+                                alignment().testTag("text").weight(1f),
                             )
-                            Label("Side", modifier = alignment.testTag("side"))
+                            Label("Side", modifier = alignment().testTag("side"))
                         }
                         if (!baseline) Label("After", modifier = SwingModifier.testTag("after"))
                     }
@@ -393,8 +392,8 @@ class HeightFollowsWidthTest {
             val longText = "A sentence with enough words to wrap at a fixed width. ".repeat(12)
             var text by mutableStateOf(shortText)
             setContent {
-                borderLayoutSlot(BorderLayout.NORTH)(200) { modifier ->
-                    Column(modifier.testTag("column")) {
+                borderLayoutSlot(BorderLayout.NORTH)(200) {
+                    Column(SwingModifier.placed().testTag("column")) {
                         if (html) {
                             Label("<html>$text</html>", SwingModifier.fillMaxWidth().testTag("text"))
                         } else {
@@ -439,8 +438,8 @@ class HeightFollowsWidthTest {
         runComposeSwingTest {
             var width by mutableIntStateOf(WIDTH)
             setContent {
-                borderLayoutSlot(BorderLayout.CENTER)(width) { modifier ->
-                    Column(modifier = modifier.testTag("column")) {
+                borderLayoutSlot(BorderLayout.CENTER)(width) {
+                    Column(modifier = SwingModifier.placed().testTag("column")) {
                         val outer =
                             if (readsIntrinsicHeight) SwingModifier.height(IntrinsicSize.Max) else SwingModifier
                         Box(modifier = outer.testTag("outer")) {
@@ -601,16 +600,17 @@ private fun WrappingFixture(
                 Label("Preview", modifier = SwingModifier.north())
             }
         } else {
-            slot(width) { modifier ->
+            slot(width) {
+                val modifier = SwingModifier.placed().testTag("referenceHost")
                 when (case.kind) {
-                    "HTML Label" -> HtmlLabelReference(modifier.testTag("referenceHost"))
-                    "HTML EditorPane" -> HtmlEditorPaneReference(modifier.testTag("referenceHost"))
-                    else -> TextAreaReference(modifier.testTag("referenceHost"))
+                    "HTML Label" -> HtmlLabelReference(modifier)
+                    "HTML EditorPane" -> HtmlEditorPaneReference(modifier)
+                    else -> TextAreaReference(modifier)
                 }
             }
         }
-        slot(width) { modifier ->
-            WrappingContainer(case.shape, modifier.testTag("host")) {
+        slot(width) {
+            WrappingContainer(case.shape, SwingModifier.placed().testTag("host")) {
                 val grant =
                     when (case.kind) {
                         "unbounded TextArea" -> SwingModifier.wrapContentWidth(unbounded = true)

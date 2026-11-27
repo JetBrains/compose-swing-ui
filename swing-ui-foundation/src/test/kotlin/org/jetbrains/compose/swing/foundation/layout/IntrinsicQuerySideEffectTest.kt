@@ -144,13 +144,13 @@ class IntrinsicQuerySideEffectTest {
 
     /**
      * One way a Foundation container holds a stock child tagged "child", whose height follows its width: [padding] is
-     * what the layout modifiers around the child add to each axis. [content] declares the child under the `reports`
-     * modifier it is handed.
+     * what the layout modifiers around the child add to each axis. [content] declares the child under the modifier
+     * that reports to the callback it is handed.
      */
     private class Shape(
         val name: String,
         val padding: Int = 0,
-        val content: @Composable ConstrainedScope.(reports: SwingModifier) -> Unit,
+        val content: @Composable ConstrainedScope.(report: (String) -> Unit) -> Unit,
     )
 
     /** A stock container counting how often it is laid out. */
@@ -237,42 +237,49 @@ class IntrinsicQuerySideEffectTest {
                     },
                 )
 
+        /** Reports the size and the placement the node it is applied to is given to [report]. */
+        private fun SwingModifier.reporting(report: (String) -> Unit): SwingModifier =
+            onSizeChanged { report("size $it") }.onPlaced { report("placed $it") }
+
         val Shapes =
             listOf(
-                Shape("a stock leaf") { reports ->
-                    WrappingChild(reports)
+                Shape("a stock leaf") { report ->
+                    WrappingChild(SwingModifier.reporting(report))
                 },
-                Shape("a stock container") { reports ->
+                Shape("a stock container") { report ->
                     SwingNode(
                         factory = { LayoutCountingPanel(BorderLayout()).apply { add(wrappingArea()) } },
-                        modifier = SwingModifier.testTag("child") then reports,
+                        modifier = SwingModifier.testTag("child").reporting(report),
                     )
                 },
-                Shape("a stock leaf under fillMaxWidth and padding", padding = 8) { reports ->
-                    WrappingChild(SwingModifier.fillMaxWidth().padding(4) then reports)
+                Shape("a stock leaf under fillMaxWidth and padding", padding = 8) { report ->
+                    WrappingChild(SwingModifier.fillMaxWidth().padding(4).reporting(report))
                 },
-                Shape("a weighted stock leaf in a Row") { reports ->
+                Shape("a weighted stock leaf in a Row") { report ->
                     Row {
-                        WrappingChild(SwingModifier.weight(1f) then reports)
+                        WrappingChild(SwingModifier.weight(1f).reporting(report))
                     }
                 },
-                Shape("a weighted stock leaf in a Column") { reports ->
+                Shape("a weighted stock leaf in a Column") { report ->
                     Column {
-                        WrappingChild(SwingModifier.weight(1f) then reports)
+                        WrappingChild(SwingModifier.weight(1f).reporting(report))
                     }
                 },
-                Shape("a stock leaf filling the width of a Column") { reports ->
+                Shape("a stock leaf filling the width of a Column") { report ->
                     Column {
-                        WrappingChild(SwingModifier.fillMaxWidth() then reports)
+                        WrappingChild(SwingModifier.fillMaxWidth().reporting(report))
                     }
                 },
-                Shape("a stock leaf in a nested Box") { reports ->
+                Shape("a stock leaf in a nested Box") { report ->
                     Box {
-                        WrappingChild(SwingModifier.fillMaxWidth() then reports)
+                        WrappingChild(SwingModifier.fillMaxWidth().reporting(report))
                     }
                 },
-                Shape("an HTML label") { reports ->
-                    Label("<html>$WRAPPING_TEXT</html>", modifier = SwingModifier.testTag("child") then reports)
+                Shape("an HTML label") { report ->
+                    Label(
+                        "<html>$WRAPPING_TEXT</html>",
+                        modifier = SwingModifier.testTag("child").reporting(report),
+                    )
                 },
             )
 
@@ -365,12 +372,7 @@ class IntrinsicQuerySideEffectTest {
                 modifier = SwingModifier.testTag("parent").styleable { preferredSize(320, 600) },
             ) {
                 Box(modifier = SwingModifier.testTag("subject")) {
-                    shape.content(
-                        this,
-                        SwingModifier.onSizeChanged { report("size $it") }.onPlaced {
-                            report("placed $it")
-                        },
-                    )
+                    shape.content(this, report)
                     hook?.content(onValidation)
                 }
             }
