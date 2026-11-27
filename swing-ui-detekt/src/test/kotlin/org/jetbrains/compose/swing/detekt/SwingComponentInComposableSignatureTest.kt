@@ -40,10 +40,10 @@ class SwingComponentInComposableSignatureTest {
         val finding = lint("@Composable fun Show(label: JLabel) {}").single()
 
         assertEquals(
-            "The `label` parameter, `JLabel`, names a Swing component. A caller that holds the component " +
-                "can change what the composition declares on it, so the composition is no longer the only writer " +
-                "of its properties. Take the data, callbacks, value types or models the component shows instead. " +
-                "If this is API for writing components, mark it `@SwingComponentLibraryApi`.",
+            "The `label` parameter, `JLabel`, exposes a live Swing component. A caller can override " +
+                "properties or move children that the composition manages, and can retain the widget after its " +
+                "node is released. Keep the widget inside its component wrapper. Accept values for its inputs and " +
+                "report events through callbacks. Reserve `@SwingComponentLibraryApi` for component-author APIs.",
             finding.message,
         )
     }
@@ -53,10 +53,10 @@ class SwingComponentInComposableSignatureTest {
         val finding = lint("@Composable fun parentOf() = JPanel().parent").single()
 
         assertEquals(
-            "The inferred return type names a Swing component. A caller that holds the component " +
-                "can change what the composition declares on it, so the composition is no longer the only writer " +
-                "of its properties. Take the data, callbacks, value types or models the component shows instead. " +
-                "If this is API for writing components, mark it `@SwingComponentLibraryApi`.",
+            "The inferred return type exposes a live Swing component. A caller can override properties or " +
+                "move children that the composition manages, and can retain the widget after its node is " +
+                "released. Keep the widget inside its component wrapper. Accept values for its inputs and report " +
+                "events through callbacks. Reserve `@SwingComponentLibraryApi` for component-author APIs.",
             finding.message,
         )
     }
@@ -66,11 +66,11 @@ class SwingComponentInComposableSignatureTest {
         val finding = lint("@Composable fun <V : Component> Show(v: V) {}").single()
 
         assertEquals(
-            "The bound of type parameter `V`, `Component`, names a Swing component. A caller that holds the " +
-                "component can change what the composition declares on it, so the composition is no longer the only " +
-                "writer of its properties. Take the data, callbacks, value types or models the component shows " +
-                "instead. " +
-                "If this is API for writing components, mark it `@SwingComponentLibraryApi`.",
+            "The bound of type parameter `V`, `Component`, exposes a live Swing component. A caller can " +
+                "override properties or move children that the composition manages, and can retain the widget " +
+                "after its node is released. Keep the widget inside its component wrapper. Accept values for its " +
+                "inputs and report events through callbacks. Reserve `@SwingComponentLibraryApi` for " +
+                "component-author APIs.",
             finding.message,
         )
     }

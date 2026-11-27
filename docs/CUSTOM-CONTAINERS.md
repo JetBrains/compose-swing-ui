@@ -115,6 +115,7 @@ import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.layout.PanelScope
+import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.SwingNodeUpdater
 import java.awt.Container
 import javax.swing.OverlayLayout
@@ -128,8 +129,8 @@ data object Overlay : PanelLayout<PanelScope>(object : PanelScope {}) {
 }
 
 @Composable
-fun Badge() {
-    Panel(Overlay) {
+fun Badge(modifier: SwingModifier = SwingModifier) {
+    Panel(Overlay, modifier = modifier) {
         Label("3")
         Label("Inbox")
     }
@@ -293,9 +294,10 @@ fun GridRow(row: Int, content: @Composable () -> Unit) {
 
 ```kotlin
 @Composable
-fun Form() {
+fun Form(modifier: SwingModifier = SwingModifier) {
     SwingNode(
         factory = { JPanel(GridBagLayout()) },
+        modifier = modifier,
         content = {
             GridRow(row = 0) {
                 Label("Name")

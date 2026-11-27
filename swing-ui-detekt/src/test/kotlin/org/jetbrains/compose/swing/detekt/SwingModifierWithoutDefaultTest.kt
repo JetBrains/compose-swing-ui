@@ -182,7 +182,7 @@ class SwingModifierWithoutDefaultTest {
         assertEquals(1, findings.size)
         assertEquals(
             "The `modifier` parameter defaults to `SwingModifier.padded()` instead of the empty modifier. " +
-                "Every caller that leaves it out gets these modifiers without asking for them. " +
+                "A caller that passes its own modifier drops these defaults, so the component loses that behavior. " +
                 "Default it to the `SwingModifier` companion.",
             findings.single().message,
         )

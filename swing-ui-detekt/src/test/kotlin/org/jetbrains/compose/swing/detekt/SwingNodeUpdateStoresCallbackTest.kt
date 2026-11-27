@@ -43,10 +43,9 @@ class SwingNodeUpdateStoresCallbackTest {
         val finding = lint("$HEADER\n$code").single()
 
         assertEquals(
-            "`ActionButton` calls the callback stored in `onClick` from a listener it adds to itself. That listener " +
-                "stays on the component after its node is released, while a listener modifier lives exactly as long " +
-                "as the node. Remove the callback property and the self-registration, and attach the listener with " +
-                "$advice.",
+            "`ActionButton` listens to its own events to call `onClick`. Swing components publish events to " +
+                "listeners. Replace the callback property and self-registration with $advice in the composable. " +
+                "The modifier calls the latest callback after recomposition and removes the listener on detach.",
             finding.message,
         )
     }
@@ -117,7 +116,7 @@ typealias Callback = () -> Unit
                 ),
                 Arguments.of(
                     "addVetoableChangeListener",
-                    "`SwingModifier.listener` and a `ListenerRegistration` that adds and removes it",
+                    "`SwingModifier.listener` with a `CallbackRegistration`",
                 ),
             )
 

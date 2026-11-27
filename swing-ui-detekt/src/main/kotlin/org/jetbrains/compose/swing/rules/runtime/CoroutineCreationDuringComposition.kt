@@ -25,13 +25,10 @@ import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtVisitorVoid
 
-/**
- * Reports a call to `async` or `launch` made during composition, which starts work on every recomposition.
- * Such a call belongs in a `LaunchedEffect`, which starts it again only when its keys change.
- */
+/** Reports coroutine builders and Flow's `launchIn` when called during composition. */
 internal object CoroutineCreationDuringComposition : ComposeSwingRule {
     override val id = "CoroutineCreationDuringComposition"
-    override val description = "Calls to `async` or `launch` should happen inside a LaunchedEffect and not composition"
+    override val description = "Starting a coroutine during composition can repeat work or run it for a discarded pass"
     override val severity = ComposeSwingRule.Severity.Error
     override val activeByDefault = true
     override val requiresAnalysisApi = true
@@ -61,9 +58,14 @@ internal object CoroutineCreationDuringComposition : ComposeSwingRule {
                 if (expression.isInvokedWithinComposable()) {
                     reporter.report(
                         expression.calleeExpression ?: expression,
-                        "Calls to $name should happen inside a LaunchedEffect and not composition",
+                        coroutineCreationMessage(name),
                     )
                 }
             }
         }
 }
+
+private fun coroutineCreationMessage(name: String): String =
+    "`$name` starts a coroutine during composition. Work can run for a discarded pass, and recomposition can " +
+        "start another coroutine that writes to the same state. Use a keyed `LaunchedEffect` for work tied to " +
+        "composition, or launch from the event handler for work triggered by user input."

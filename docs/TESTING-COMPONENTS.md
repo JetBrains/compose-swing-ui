@@ -39,7 +39,7 @@ import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.jetbrains.compose.swing.test.interaction.performClick
 import org.jetbrains.compose.swing.components.button.Button
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import kotlin.test.Test
 -->
@@ -48,7 +48,7 @@ import kotlin.test.Test
 class CounterTest {
     @Test
     fun clickingIncrements() = runComposeSwingTest {
-        var clicks by mutableStateOf(0)
+        var clicks by mutableIntStateOf(0)
         setContent {
             Button(text = "Clicks: $clicks", onClick = { clicks++ })
         }

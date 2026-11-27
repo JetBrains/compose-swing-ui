@@ -16,8 +16,7 @@ import org.jetbrains.compose.swing.modifier.layout.*
 import org.jetbrains.compose.swing.style.styleable
 import java.awt.Color
 
-@Composable
-fun FoundationLayoutContentExample() {
+val content: @Composable () -> Unit = {
 ----- SUFFIX .*foundation-layout-content.*
 }
 -->
@@ -328,11 +327,6 @@ import org.jetbrains.compose.swing.style.preferredSize
 import org.jetbrains.compose.swing.style.styleable
 import java.awt.Color
 import java.awt.Dimension
-
-@Composable
-fun FoundationGraphicsContentExample() {
------ SUFFIX .*foundation-graphics-content.*
-}
 -->
 
 ### Drawing with `Canvas` and `DrawScope`
@@ -341,8 +335,8 @@ fun FoundationGraphicsContentExample() {
 
 ```kotlin
 @Composable
-fun CanvasExample() {
-    Canvas(modifier = SwingModifier.styleable { preferredSize(Dimension(120, 120)) }) {
+fun CanvasExample(modifier: SwingModifier = SwingModifier) {
+    Canvas(modifier = modifier.styleable { preferredSize(Dimension(120, 120)) }) {
         drawCircle(
             Color.BLUE,
             radius = minOf(width, height) / 4f,
@@ -410,8 +404,8 @@ fun SwingModifier.card(): SwingModifier =
     shadow(radius = 8, color = Color(0, 0, 0, 96)).background(Color.WHITE, RectangleShape)
 
 @Composable
-fun PaddedCard() {
-    Panel(PanelLayout.Flow()) {
+fun PaddedCard(modifier: SwingModifier = SwingModifier) {
+    Panel(PanelLayout.Flow(), modifier = modifier) {
         Box {
             Box(modifier = SwingModifier.padding(16).card()) {
                 Label("Padded")
@@ -421,8 +415,8 @@ fun PaddedCard() {
 }
 
 @Composable
-fun SpacedCard() {
-    Panel(PanelLayout.Flow()) {
+fun SpacedCard(modifier: SwingModifier = SwingModifier) {
+    Panel(PanelLayout.Flow(), modifier = modifier) {
         Box {
             Box(modifier = SwingModifier.card().styleable { paintOutsets(PaintOutsets.None) }) {
                 Label("Spaced")
@@ -537,8 +531,8 @@ import javax.swing.JComponent
 
 ```kotlin
 @Composable
-fun AlignedForm() {
-    Column(modifier = SwingModifier.styleable { provideNestedStyle(AllComponents) { paintOutsets(PaintOutsets.FullInsets) } }) {
+fun AlignedForm(modifier: SwingModifier = SwingModifier) {
+    Column(modifier = modifier.styleable { provideNestedStyle(AllComponents) { paintOutsets(PaintOutsets.FullInsets) } }) {
         Label("Name")
         TextField("", onValueChange = {})
     }
@@ -552,8 +546,8 @@ object FocusRing : PaintOutsets {
 }
 
 @Composable
-fun RingedField() {
-    Column {
+fun RingedField(modifier: SwingModifier = SwingModifier) {
+    Column(modifier = modifier) {
         TextField("", onValueChange = {}, style = { paintOutsets(FocusRing) })
     }
 }

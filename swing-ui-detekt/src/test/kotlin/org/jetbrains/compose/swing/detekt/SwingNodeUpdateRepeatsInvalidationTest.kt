@@ -36,7 +36,7 @@ class SwingNodeUpdateRepeatsInvalidationTest {
 
         assertEquals(
             "This `revalidate` call repeats the layout request already made by `JComponent.setFont`. " +
-                "It adds a second layout on every change. Remove the call.",
+                "Remove the extra call.",
             finding.message,
         )
     }
@@ -47,7 +47,7 @@ class SwingNodeUpdateRepeatsInvalidationTest {
 
         assertEquals(
             "This `revalidate` call repeats the layout request already made by `JComponent.setFont` and " +
-                "`JLabel.setText`. It adds a second layout on every change. Remove the call.",
+                "`JLabel.setText`. Remove the extra call.",
             finding.message,
         )
     }
@@ -58,7 +58,7 @@ class SwingNodeUpdateRepeatsInvalidationTest {
 
         assertEquals(
             "This `revalidate` call repeats the layout request already made by `JComponent.setFont`. " +
-                "It adds a second layout on every change. Remove the call.",
+                "Remove the extra call.",
             finding.message,
         )
     }

@@ -1,6 +1,11 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.rules.psi
 
+import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.projectStructure.KaModuleProvider
+import org.jetbrains.kotlin.analysis.api.projectStructure.KaSourceModule
+import org.jetbrains.kotlin.analysis.api.symbols.KaVariableSymbol
+import org.jetbrains.kotlin.idea.references.mainReference
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtClassOrObject
@@ -81,11 +86,25 @@ internal fun KtImportDirective.importedName(): String? = aliasName ?: importPath
 
 /** Whether [this] is the simple name of the companion of the type [fullyQualifiedName], imported or in its package. */
 internal fun KtNameReferenceExpression.isLibraryCompanionValue(fullyQualifiedName: String): Boolean =
-    !isShadowedByValue() &&
-        (
-            containingKtFile.resolvesImportedName(getReferencedName(), fullyQualifiedName) ||
-                containingKtFile.resolvesImportedName(getReferencedName(), "$fullyQualifiedName.Companion")
-        )
+    !isShadowedByValue() && importsLibraryCompanion(fullyQualifiedName)
+
+private fun KtNameReferenceExpression.importsLibraryCompanion(typeFqn: String): Boolean =
+    containingKtFile.resolvesImportedName(getReferencedName(), typeFqn) ||
+        containingKtFile.resolvesImportedName(getReferencedName(), "$typeFqn.Companion")
+
+/** A default may name the companion even when another wildcard import makes the reference ambiguous in PSI. */
+internal fun KtNameReferenceExpression.canNameLibraryCompanion(typeFqn: String): Boolean =
+    !isShadowedByValue() && (importsLibraryCompanion(typeFqn) || canNameCompanionThroughWildcardImports(typeFqn))
+
+private fun KtNameReferenceExpression.canNameCompanionThroughWildcardImports(typeFqn: String): Boolean {
+    val name = getReferencedName()
+    val imported =
+        containingKtFile.resolvesImportedName(name, typeFqn, allowMultipleWildcardImports = true) ||
+            containingKtFile.resolvesImportedName(name, "$typeFqn.Companion", allowMultipleWildcardImports = true)
+    if (!imported || containingKtFile.virtualFile == null) return imported
+    val module = project.getService(KaModuleProvider::class.java)?.getModule(this, null)
+    return module !is KaSourceModule || analyze(this) { mainReference.resolveToSymbol() !is KaVariableSymbol }
+}
 
 private fun KtNameReferenceExpression.isShadowedByValue(): Boolean {
     val name = getReferencedName()

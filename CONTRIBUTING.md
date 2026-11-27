@@ -81,10 +81,10 @@ Piece by piece:
 
 Kotlin snippets in `README.md` and `docs/` are compiled by the build, and marking one is opt-in: write `<!--- KNIT example-<document>-01.kt -->` on its own line after the closing fence, and Knit merges the block into a file under `samples/docs/build/generated/knit/example/`, taking the number from the document's own sequence. A snippet that is a fragment rather than a whole file gets its imports and its enclosing function from an `INCLUDE`/`SUFFIX` preamble at the top of the document, matched against the example file name; an unmarked block is followed by `<!--- CLEAR -->` so it does not merge into the next marked one.
 
-Compile the documentation examples while editing:
+Run the documentation examples through the compiler and the published Compose Swing rules while editing. Put an example that intentionally demonstrates a finding under `reported/` in its Knit directive. The compiler still checks that example, and Detekt checks the recommended alternative.
 
 ```bash
-./gradlew :samples:docs:compileKotlin
+./gradlew :samples:docs:check
 ```
 
 ## Code style

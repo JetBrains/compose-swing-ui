@@ -80,7 +80,7 @@ class ComposableCoroutineCreationDetectorTest {
                 .entity.location.text
         assertEquals("start", source.substring(location.start, location.end))
         assertEquals(
-            "Calls to launch should happen inside a LaunchedEffect and not composition",
+            expectedMessage("launch"),
             findings.single().message,
         )
     }
@@ -112,7 +112,7 @@ class ComposableCoroutineCreationDetectorTest {
             val location = finding.entity.location.text
             assertEquals(line, source.substring(0, location.start).count { it == '\n' } + 1)
             assertEquals("launch", source.substring(location.start, location.end))
-            assertEquals("Calls to launch should happen inside a LaunchedEffect and not composition", finding.message)
+            assertEquals(expectedMessage("launch"), finding.message)
         }
     }
 
@@ -124,9 +124,14 @@ class ComposableCoroutineCreationDetectorTest {
         val location = finding.entity.location.text
         assertEquals(line, errorsSource.substring(0, location.start).count { it == '\n' } + 1)
         assertEquals(name, errorsSource.substring(location.start, location.end))
-        assertEquals("Calls to $name should happen inside a LaunchedEffect and not composition", finding.message)
+        assertEquals(expectedMessage(name), finding.message)
     }
 }
+
+private fun expectedMessage(name: String): String =
+    "`$name` starts a coroutine during composition. Work can run for a discarded pass, and recomposition can " +
+        "start another coroutine that writes to the same state. Use a keyed `LaunchedEffect` for work tied to " +
+        "composition, or launch from the event handler for work triggered by user input."
 
 private val errorsSource =
     """

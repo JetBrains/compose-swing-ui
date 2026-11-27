@@ -1,13 +1,11 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
+import dev.detekt.gradle.Detekt
+
 plugins {
     id("buildsrc.convention.kotlin-jvm")
+    id("buildsrc.convention.kotlin-detekt")
     alias(libs.plugins.knit)
 }
-
-// Compiles the Kotlin example files Knit generates from the fenced snippets in the repository's
-// Markdown, so the build checks what the documentation shows. The module has no sources of its own:
-// everything it compiles is generated into its build directory. Generated code is not hand-written
-// code, so the shared ktlint/detekt, publishing, coverage and ABI gates stay off this module.
 
 knit {
     // Only the documents that carry Knit directives. The default file set walks the whole checkout,
@@ -45,16 +43,28 @@ tasks.compileKotlin {
     dependsOn(knitTask)
 }
 
+// Guide examples use the published rule defaults. Detekt otherwise picks up config/detekt/detekt.yml.
+detekt {
+    config.setFrom()
+    disableDefaultRuleSets.set(true)
+}
+
+tasks.named<Detekt>("detektMain") {
+    dependsOn(knitTask)
+    exclude("example/reported/**")
+}
+
 // `knitCheck` compares the generated files against what the Markdown would produce now. That can only
 // differ when the files are kept in the repository; here they are produced from the Markdown on every
 // run, so the comparison has nothing left to catch - and `check` orders it against no other task, so
-// on a clean build directory it can just as well run before the files exist and fail. Compiling the
-// generated sources is the gate that replaces it.
+// on a clean build directory it can just as well run before the files exist and fail.
 tasks.named("check") {
     setDependsOn(dependsOn.filterNot { (it as? TaskProvider<*>)?.name == "knitCheck" })
 }
 
 dependencies {
+    implementation(libs.composeRuntimeRetain)
+    implementation(libs.composeRuntimeSaveable)
     implementation(project(":swing-ui"))
     implementation(project(":swing-ui-foundation"))
     implementation(project(":swing-ui-animation"))

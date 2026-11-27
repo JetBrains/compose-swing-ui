@@ -203,7 +203,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import javax.swing.BoundedRangeModel
@@ -217,7 +217,7 @@ class RangeState internal constructor(
 ) : RememberObserver {
     // The mirror: refreshed for every change the model announces, so reading `value` while composing
     // subscribes to the user changing the widget as much as to a write made through this holder.
-    private var observedValue by mutableStateOf(model.value)
+    private var observedValue by mutableIntStateOf(model.value)
 
     private val changeListener = ChangeListener { observedValue = model.value }
 

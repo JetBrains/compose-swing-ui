@@ -238,11 +238,13 @@ private fun KaFunctionSymbol.isUpdaterReconcile(): Boolean {
 }
 
 private fun functionTypedParameterMessage(name: String): String =
-    "The component keeps calling the first `$name` it got. `factory` runs only when the node is created, so " +
-        "a later `$name` never reaches it. Read `$name` through `rememberUpdatedState` each time the " +
-        "callback runs."
+    "The factory captures the initial `$name` callback. Recomposition can supply a new callback " +
+        "while the same component is still handling events. For a Swing event, pass `$name` to its " +
+        "listener modifier when one exists. If the constructor must keep a callback, have it read " +
+        "the latest `$name` through `rememberUpdatedState` when invoked."
 
 private fun parameterMessage(name: String): String =
-    "A new `$name` never reaches the component. `factory` runs only when the node is created, and " +
-        "`update` does not apply `$name`. Apply `$name` in `update` with `set` or `update`. If the component " +
-        "takes it only when it is built, wrap the node in a `key` on `$name`."
+    "Only the initial `$name` reaches the component. Recomposition can supply a new `$name`, but " +
+        "`factory` runs only once per node. Call the component's setter in the node's `update` block. " +
+        "Use `set` for the initial value and later changes, or `update` if the constructor already " +
+        "applied the initial value."

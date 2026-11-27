@@ -4,9 +4,9 @@ package org.jetbrains.compose.swing.rules.core.modifier
 import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleConfig
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleReporter
+import org.jetbrains.compose.swing.rules.psi.canNameLibraryCompanion
 import org.jetbrains.compose.swing.rules.psi.hasComposableAnnotation
 import org.jetbrains.compose.swing.rules.psi.isComposableAnnotation
-import org.jetbrains.compose.swing.rules.psi.isLibraryCompanionValue
 import org.jetbrains.compose.swing.rules.psi.isReachableFromOutside
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtCallableDeclaration
@@ -100,7 +100,7 @@ internal fun KtExpression.isLibraryCompanionDefault(fullyQualifiedName: String):
         }
     return when (companionName) {
         is KtDotQualifiedExpression -> companionName.text == fullyQualifiedName
-        is KtNameReferenceExpression -> companionName.isLibraryCompanionValue(fullyQualifiedName)
+        is KtNameReferenceExpression -> companionName.canNameLibraryCompanion(fullyQualifiedName)
         else -> false
     }
 }
@@ -114,5 +114,5 @@ private fun wrongDefaultMessage(
     defaultText: String,
 ): String =
     "The `$name` parameter defaults to `$defaultText` instead of the empty " +
-        "modifier. Every caller that leaves it out gets these modifiers without asking for " +
-        "them. Default it to the `$SWING_MODIFIER` companion."
+        "modifier. A caller that passes its own modifier drops these defaults, so the " +
+        "component loses that behavior. Default it to the `$SWING_MODIFIER` companion."

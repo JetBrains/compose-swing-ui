@@ -30,12 +30,13 @@ class SwingNodeFactoryReadsDeclaredValueTest {
 
     @Test
     fun `says what to do instead for a value`() {
-        val finding = lint(inShow("SwingNode(factory = { panel })")).single()
+        val finding = lint(updaterSource("SwingNode(factory = { JLabel(text) })")).single()
 
         assertEquals(
-            "A new `panel` never reaches the component. `factory` runs only when the node is created, and " +
-                "`update` does not apply `panel`. Apply `panel` in `update` with `set` or `update`. If the " +
-                "component takes it only when it is built, wrap the node in a `key` on `panel`.",
+            "Only the initial `text` reaches the component. Recomposition can supply a new `text`, but " +
+                "`factory` runs only once per node. Call the component's setter in the node's `update` block. " +
+                "Use `set` for the initial value and later changes, or `update` if the constructor already " +
+                "applied the initial value.",
             finding.message,
         )
     }
@@ -45,9 +46,10 @@ class SwingNodeFactoryReadsDeclaredValueTest {
         val finding = lint(onClickSource()).single()
 
         assertEquals(
-            "The component keeps calling the first `onClick` it got. `factory` runs only when the node is created, " +
-                "so a later `onClick` never reaches it. Read `onClick` through `rememberUpdatedState` each time " +
-                "the callback runs.",
+            "The factory captures the initial `onClick` callback. Recomposition can supply a new callback " +
+                "while the same component is still handling events. For a Swing event, pass `onClick` to its " +
+                "listener modifier when one exists. If the constructor must keep a callback, have it read " +
+                "the latest `onClick` through `rememberUpdatedState` when invoked.",
             finding.message,
         )
     }

@@ -21,8 +21,13 @@ import org.jetbrains.compose.swing.modifier.interaction.onFocus
 
 ```kotlin
 @Composable
-fun SearchPanel(query: String, updateQuery: (String) -> Unit, showSearchHint: () -> Unit) {
-    Panel(PanelLayout.Border()) {
+fun SearchPanel(
+    query: String,
+    updateQuery: (String) -> Unit,
+    showSearchHint: () -> Unit,
+    modifier: SwingModifier = SwingModifier,
+) {
+    Panel(PanelLayout.Border(), modifier = modifier) {
         TextField(
             value = query,
             onValueChange = updateQuery,
@@ -210,7 +215,7 @@ public fun SwingModifier.hoverBackground(color: Color): SwingModifier =
     }
 ```
 
-<!--- KNIT example-custom-modifier-02.kt -->
+<!--- KNIT reported/example-custom-modifier-02.kt -->
 <!--- CLEAR -->
 
 ## Writing an element of your own

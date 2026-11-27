@@ -32,10 +32,8 @@ import org.jetbrains.kotlin.psi.psiUtil.unwrapNullability
 /**
  * Reports a composable, or a `@Composable` function type, that takes more than one `SwingModifier` parameter.
  *
- * A composable applies the one chain it is given to the root of what it emits. A second chain has no
- * place to go: a caller cannot tell which part of the content each one styles, and the composable has no
- * single root to hold either. Give each part its own composable, or take the second as a parameter of
- * another type that names what it styles.
+ * A modifier for a child makes that child part of the composable's API. A content slot lets the
+ * caller declare the child and apply its modifier directly.
  *
  * Value parameters and context parameters both count, at any visibility, and so do the context and value
  * parameters of a `@Composable` function type, wherever it sits. A parameter counts when its type, with type
@@ -189,7 +187,6 @@ internal object MultipleSwingModifierParameters : ComposeSwingRule {
 private const val FUNCTION_TYPE_PARAMETER: String = "The function type's parameter"
 
 private fun furtherChainMessage(subject: String): String =
-    "$subject is another `$SWING_MODIFIER` parameter. A modifier changes the outer behavior and " +
-        "appearance of the component a composable emits, so a second one has no component of its " +
-        "own to reach. Keep one `$SWING_MODIFIER` parameter. Take an inner part as content in a " +
-        "slot, or split the composable in two."
+    "$subject is another `$SWING_MODIFIER` parameter. A modifier for a child makes callers depend on " +
+        "the component's structure. Keep the root modifier and expose a content slot if callers need " +
+        "to customize the child."

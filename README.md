@@ -58,20 +58,21 @@ import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.layout.*
 import org.jetbrains.compose.swing.modifier.SwingModifier
 
-@Composable
-fun TaskControls(onAdd: (CharSequence) -> Unit) {
+val content: @Composable ((CharSequence) -> Unit) -> Unit = { onAdd ->
 ----- SUFFIX .*readme-02.*
 }
 -->
 
 ```kotlin
 val title = rememberDocumentState()
-Row(horizontalArrangement = Arrangement.spacedBy(8)) {
-    Label("Task")
-    TextField(state = title, modifier = SwingModifier.fillMaxWidth())
-}
-AnimatedVisibility(visible = title.text.isNotBlank()) {
-    Button("Add", onClick = { onAdd(title.text) })
+Column {
+    Row(horizontalArrangement = Arrangement.spacedBy(8)) {
+        Label("Task")
+        TextField(state = title, modifier = SwingModifier.fillMaxWidth())
+    }
+    AnimatedVisibility(visible = title.text.isNotBlank()) {
+        Button("Add", onClick = { onAdd(title.text) })
+    }
 }
 ```
 

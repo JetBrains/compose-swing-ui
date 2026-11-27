@@ -249,5 +249,5 @@ private fun repeatedInvalidationMessage(
     val kind = if (call == "repaint") "repaint" else "layout"
     val named = setters.map { "`${it.classId?.shortClassName}.${it.callableName}`" }.distinct()
     return "This `$call` call repeats the $kind request already made by ${named.joinedWithAnd()}. " +
-        "It adds a second $kind on every change. Remove the call."
+        "Remove the extra call."
 }

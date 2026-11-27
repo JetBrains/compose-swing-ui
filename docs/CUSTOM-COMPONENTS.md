@@ -213,6 +213,7 @@ Some Swing components build parts of themselves and keep them: a `JScrollPane` b
 
 <!--- INCLUDE .*custom-02.*
 import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.ExistingSwingNode
 import org.jetbrains.compose.swing.node.SwingNode
 import javax.swing.JLabel
@@ -223,8 +224,8 @@ import javax.swing.JPanel
 class TitledPanel : JPanel() { val title = JLabel().also { add(it) } }
 
 @Composable
-fun Titled(text: String) {
-    SwingNode(factory = { TitledPanel() }) {
+fun Titled(text: String, modifier: SwingModifier = SwingModifier) {
+    SwingNode(factory = { TitledPanel() }, modifier = modifier) {
         ExistingSwingNode(claim = TitledPanel::title, update = { set(text) { this.text = it } })
     }
 }
@@ -236,25 +237,23 @@ A wrapper offers this call to its callers through its content scope. The `Existi
 
 ## Showing a component the caller owns
 
-Some code outside the composition builds a component and keeps it. `movableComponentOf` returns a `MovableComponent` for it. Calling the `MovableComponent` places the component in the composition, with a `SwingModifier`. `ConsoleArea` shows a `console` that its caller keeps:
+A caller that owns a console widget can call `movableComponentOf(console)` on the event dispatch thread and pass the resulting `MovableComponent` to `ConsoleArea`. Invoking it places the widget in the chosen container.
 
 <!--- INCLUDE .*custom-03.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.ScrollPane
-import org.jetbrains.compose.swing.node.movableComponentOf
-import javax.swing.JTextArea
+import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.node.MovableComponent
 -->
 
 ```kotlin
 @Composable
-fun ConsoleArea(console: JTextArea, scrolling: Boolean) {
-    val movableConsole = remember(console) { movableComponentOf(console) }
+fun ConsoleArea(console: MovableComponent, scrolling: Boolean, modifier: SwingModifier = SwingModifier) {
     if (scrolling) {
-        ScrollPane { Viewport { movableConsole() } }
+        ScrollPane(modifier = modifier) { Viewport { console() } }
     } else {
-        Panel { movableConsole() }
+        Panel(modifier = modifier) { console() }
     }
 }
 ```
@@ -388,6 +387,8 @@ Here is a complete, compilable wrapper for `JSpinner`, mirroring how `TextField`
 <!--- INCLUDE .*custom-04.*
 import androidx.compose.runtime.Composable
 import org.jetbrains.compose.swing.node.SwingNode
+import org.jetbrains.compose.swing.node.declare
+import org.jetbrains.compose.swing.node.rememberMirrorState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.components.modifier.listener.changeListener
 import org.jetbrains.compose.swing.components.style.Spinners
@@ -411,6 +412,7 @@ fun MySpinner(
     max: Int = 100,
     step: Int = 1,
 ) {
+    val mirror = rememberMirrorState(value)
     SwingNode(
         factory = { JSpinner(SpinnerNumberModel()) },
         // The component adds its own element onto the caller's modifier; the changeListener
@@ -419,14 +421,14 @@ fun MySpinner(
         // The style comes last, so it applies after the caller's modifier.
         modifier =
             modifier
-                .changeListener<JSpinner> { onValueChange(this.value as Int) }
+                .changeListener<JSpinner> { mirror.report(this.value as Int, onValueChange) }
                 .styleable(SpinnerKind, style),
         update = {
             // Reactive property updates: each block re-runs only when its value changes.
             set(min) { numberModel.minimum = it }
             set(max) { numberModel.maximum = it }
             set(step) { numberModel.stepSize = it }
-            set(value) { if (this.value != it) this.value = it }
+            declare(value, mirror, { this.value as Int }, { this.value = it })
         },
     )
 }
@@ -444,4 +446,4 @@ private val JSpinner.numberModel: SpinnerNumberModel get() = model as SpinnerNum
 
 <!--- KNIT example-custom-04.kt -->
 
-The `if (this.value != it)` guard in the `value` setter prevents a feedback loop where applying the incoming state would itself fire the change listener.
+The listener reports user steps through the mirror. A change event raised while applying the declared value does not call `onValueChange`. See [Component state](COMPONENT-STATE.md) for how the mirror settles the value after the callback.

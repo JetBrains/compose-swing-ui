@@ -94,6 +94,8 @@ Then declare the setter once on the scope of each component that accepts the pro
 import androidx.compose.runtime.Composable
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.button.Button
+import org.jetbrains.compose.swing.foundation.layout.Row
+import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor.Companion.accessor
 import org.jetbrains.compose.swing.components.style.ButtonStyleScope
@@ -118,10 +120,12 @@ fun LabelStyleScope.gap(pixels: Int): Unit = GapProperty.provide(pixels)
 fun ButtonStyleScope.gap(pixels: Int): Unit = GapProperty.provide(pixels)
 
 @Composable
-fun Gaps() {
-    Label("Label", style = { gap(4) })
-    Button("Button", onClick = {}, style = { gap(4) })
-    // TextField("", onValueChange = {}, style = { gap(4) }) does not compile
+fun Gaps(modifier: SwingModifier = SwingModifier) {
+    Row(modifier = modifier) {
+        Label("Label", style = { gap(4) })
+        Button("Button", onClick = {}, style = { gap(4) })
+        // TextField("", onValueChange = {}, style = { gap(4) }) does not compile
+    }
 }
 ```
 
@@ -355,8 +359,8 @@ fun Player(
 }
 
 @Composable
-fun Controls(playing: Boolean) {
-    Player(playing, style = { accessibleName(if (isPlaying) "Playing" else "Paused") })
+fun Controls(playing: Boolean, modifier: SwingModifier = SwingModifier) {
+    Player(playing, modifier = modifier, style = { accessibleName(if (isPlaying) "Playing" else "Paused") })
 }
 ```
 

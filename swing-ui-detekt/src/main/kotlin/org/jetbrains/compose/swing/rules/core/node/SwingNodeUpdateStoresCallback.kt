@@ -83,7 +83,8 @@ import org.jetbrains.kotlin.psi.psiUtil.getQualifiedExpressionForSelectorOrThis
 internal object SwingNodeUpdateStoresCallback : ComposeSwingRule {
     override val id: String = "SwingNodeUpdateStoresCallback"
     override val description: String =
-        "A node should report events through a listener modifier, not a callback stored on its component"
+        "Swing components publish events to listeners. A composable subscribes with a listener modifier " +
+            "so events reach its current callback while the modifier is attached."
     override val severity: ComposeSwingRule.Severity = ComposeSwingRule.Severity.Error
     override val activeByDefault: Boolean = true
     override val requiresAnalysisApi: Boolean = true
@@ -356,10 +357,9 @@ private fun storedCallbackMessage(
 ): String {
     val advice =
         modifierFor(registration)?.let { "`SwingModifier.$it`" }
-            ?: "`SwingModifier.listener` and a `ListenerRegistration` that adds and removes it"
+            ?: "`SwingModifier.listener` with a `CallbackRegistration`"
     val owner = component?.let { "`$it`" } ?: "The component"
-    return "$owner calls the callback stored in `$property` from a listener it adds to itself. That listener " +
-        "stays on the component after its node is released, while a listener modifier lives exactly as long " +
-        "as the node. Remove the callback property and the self-registration, and attach the listener with " +
-        "$advice."
+    return "$owner listens to its own events to call `$property`. Swing components publish events to listeners. " +
+        "Replace the callback property and self-registration with $advice in the composable. The modifier " +
+        "calls the latest callback after recomposition and removes the listener on detach."
 }

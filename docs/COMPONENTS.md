@@ -24,8 +24,7 @@ import java.awt.GridBagConstraints
 import java.awt.Insets
 import javax.swing.*
 
-@Composable
-fun Example() {
+val example: @Composable () -> Unit = {
 ----- SUFFIX .*content.*
 }
 ----- INCLUDE .*app.*
@@ -157,7 +156,7 @@ ToggleButton("Pin", selected = pinned, onSelectedChange = { pinned = it })
 A `RadioGroup` owns the button group, so you declare the options and the selected index rather than wiring exclusivity yourself. The index is the composition's state on every pass, so a pick the caller does not adopt goes back to the declared option - including the option the group cleared without it being clicked. `RadioButtonMenuGroup` behaves the same way in a menu. Individual `RadioButton`s remain available for a layout the group's own axis does not cover.
 
 ```kotlin
-var theme by remember { mutableStateOf(0) }
+var theme by remember { mutableIntStateOf(0) }
 RadioGroup(selectedIndex = theme, onSelectionChange = { theme = it }) {
     option("Light")
     option("Dark")
@@ -190,7 +189,7 @@ ComboBox(
 `Slider` and `ProgressBar` both range over `0`..`100` by default and are horizontal, as is `Separator`. A slider's `labels` map declares the label table that `paintLabels` then paints; a progress bar's `stringPainted` alone gives a percentage readout, and `string` overrides the text it paints. A drag reaches `onValueChange` a value at a time, for every value it passes through; `onValueSettled` hears only the value the drag is released on, which is the one to act on where that work is too expensive to repeat per step.
 
 ```kotlin
-var zoom by remember { mutableStateOf(100) }
+var zoom by remember { mutableIntStateOf(100) }
 
 Slider(
     value = zoom,
@@ -224,7 +223,7 @@ A `Spinner` shows its value through an editor, and two parameters decide which o
 Bounds belong to the class of the value they bound. Each is carried into that class on every pass. One the class cannot hold exactly - `0.1` under a `Float` value - is refused rather than rounded into a bound the spinner would then honor.
 
 ```kotlin
-var hour by remember { mutableStateOf(9) }
+var hour by remember { mutableIntStateOf(9) }
 
 Spinner(hour, onValueChange = { hour = it.toInt() }, min = 0, max = 23, format = "00")
 Spinner(hour, onValueChange = { hour = it.toInt() }, min = 0, max = 23) { Label("$hour o'clock") }
@@ -466,7 +465,7 @@ Button("Next", onClick = { step = "payment" })
 Every child of a `TabbedPane` is one tab's body and declares that tab with `tab(...)`, which carries the tab's title, icon, tooltip, enabled flag, mnemonic and colors, and can take over what the tab strip renders with a `header` composable - the title and icon still name the tab, for accessibility and as the values recomposition writes. A tab keeps its body and what the body remembers however the tabs around it come and go. Bodies written at one place - a loop over the open documents - are told apart by position until `key` gives each one of its own, so an unkeyed body takes the tab at its position. `tabPlacement` defaults to `JTabbedPane.TOP` and `tabLayoutPolicy` to `JTabbedPane.WRAP_TAB_LAYOUT`.
 
 ```kotlin
-var tab by remember { mutableStateOf(0) }
+var tab by remember { mutableIntStateOf(0) }
 TabbedPane(selectedIndex = tab, onSelectedIndexChange = { tab = it }) {
     Source(modifier = SwingModifier.tab("Source"))
     Console(
@@ -489,7 +488,7 @@ TabbedPane(selectedIndex = tab, onSelectedIndexChange = { tab = it }) {
 A `SplitPane`'s `first` side is the left or the top depending on `orientation`, which defaults to `JSplitPane.HORIZONTAL_SPLIT`. `dividerLocation` is declared and `onDividerLocationChange` reports where the user dragged it; `resizeWeight` decides which side keeps extra space, and `oneTouchExpandable` and `dividerSize` shape the divider itself. `continuousLayout` lays the two sides out as the divider is dragged rather than once it is released. Each of those three leaves the choice to the look and feel while it is `null`. `oneTouchExpandable` and `dividerSize` are installed onto the pane by its own UI, so withdrawing a declared value hands back what the pane was already carrying; `continuousLayout` is resolved from the look and feel's own answer instead.
 
 ```kotlin
-var divider by remember { mutableStateOf(240) }
+var divider by remember { mutableIntStateOf(240) }
 SplitPane(
     orientation = JSplitPane.HORIZONTAL_SPLIT,
     dividerLocation = divider,
@@ -737,7 +736,7 @@ Menu content is composed like any other content: `MenuBar { }` in the content of
 val bar = JMenuBar()
 bar.setContent {
     var wordWrap by remember { mutableStateOf(false) }
-    var theme by remember { mutableStateOf(0) }
+    var theme by remember { mutableIntStateOf(0) }
 
     Menu("File") {
         MenuItem("Open", onClick = ::open, accelerator = KeyStroke.getKeyStroke("control O"))
@@ -789,7 +788,7 @@ Window(onCloseRequest = ::exitApplication) {
 `Canvas` hands you a `DrawScope` over a blank surface, with declarative drawing primitives and direct access to the underlying `Graphics2D`. See [Foundation](FOUNDATION.md) for the drawing and decoration guide. Snapshot state read inside the draw lambda, at paint time, is observed: when it changes the surface repaints. Size the surface with `preferredSize` inside `SwingModifier.styleable { ... }`.
 
 ```kotlin
-var radius by remember { mutableStateOf(24) }
+var radius by remember { mutableIntStateOf(24) }
 Panel(PanelLayout.Border()) {
     Canvas(modifier = SwingModifier.styleable { preferredSize(Dimension(200, 200)) }) {
         drawCircle(Color.BLUE, radius = radius.toFloat())

@@ -159,7 +159,7 @@ class SwingStyleWithoutDefaultTest {
         assertEquals(1, findings.size)
         assertEquals(
             "The `style` parameter defaults to `SwingStyle { }` instead of the empty style. " +
-                "Every caller that leaves it out gets this style without asking for it. " +
+                "A caller that passes its own style drops this default, so the component loses that appearance. " +
                 "Default it to the `SwingStyle` companion.",
             findings.single().message,
         )

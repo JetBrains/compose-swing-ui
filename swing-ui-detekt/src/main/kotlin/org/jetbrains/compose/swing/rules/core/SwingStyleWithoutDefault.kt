@@ -76,5 +76,5 @@ private fun wrongDefaultMessage(
     defaultText: String,
 ): String =
     "The `$name` parameter defaults to `$defaultText` instead of the empty " +
-        "style. Every caller that leaves it out gets this style without asking for it. " +
+        "style. A caller that passes its own style drops this default, so the component loses that appearance. " +
         "Default it to the `$SWING_STYLE` companion."
