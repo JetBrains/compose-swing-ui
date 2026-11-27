@@ -165,6 +165,9 @@ import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
 import org.jetbrains.compose.swing.node.SwingNode
 import javax.swing.JPanel
 
+/** The Swing container of a mosaic library, laid out by its own manager. */
+class MosaicContainer : JPanel(MosaicLayout())
+
 /** The placements a mosaic offers, and where the constraint's type belongs. */
 @LayoutScopeMarker
 sealed interface MosaicScope {
@@ -186,7 +189,7 @@ fun MosaicPanel(
     content: @Composable MosaicScope.() -> Unit,
 ) {
     SwingNode(
-        factory = { JPanel(MosaicLayout()) },
+        factory = { MosaicContainer() },
         modifier = modifier,
         content = { MosaicScopeImpl.content() },
     )
@@ -275,13 +278,12 @@ A form then reads row by row, and the labels of each row stand side by side in c
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.components.layout.Panel
+import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
-import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.VirtualSwingNode
 import java.awt.GridBagConstraints
-import java.awt.GridBagLayout
-import javax.swing.JPanel
 
 @Composable
 fun GridRow(row: Int, content: @Composable () -> Unit) {
@@ -295,20 +297,16 @@ fun GridRow(row: Int, content: @Composable () -> Unit) {
 ```kotlin
 @Composable
 fun Form(modifier: SwingModifier = SwingModifier) {
-    SwingNode(
-        factory = { JPanel(GridBagLayout()) },
-        modifier = modifier,
-        content = {
-            GridRow(row = 0) {
-                Label("Name")
-                Label("Ada Lovelace")
-            }
-            GridRow(row = 1) {
-                Label("Email")
-                Label("ada@example.com")
-            }
-        },
-    )
+    Panel(PanelLayout.GridBag, modifier = modifier) {
+        GridRow(row = 0) {
+            Label("Name")
+            Label("Ada Lovelace")
+        }
+        GridRow(row = 1) {
+            Label("Email")
+            Label("ada@example.com")
+        }
+    }
 }
 ```
 

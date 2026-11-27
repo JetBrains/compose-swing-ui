@@ -290,16 +290,13 @@ A call is matched with the value it declared last pass by where it sits among th
 
 ### `update(value) { ... }` - for what the constructor already applied
 
+If a text field's constructor takes `columns`, its node only needs to apply later changes.
+
 ```kotlin
-SwingNode(
-    factory = { JTextField(columns) },
-    update = {
-        update(columns) {
-            this.columns = it
-            revalidate()
-        }
-    },
-)
+update(columns) {
+    this.columns = it
+    revalidate()
+}
 ```
 
 <!--- CLEAR -->
@@ -314,17 +311,12 @@ A property that changes the size a component asks for needs a layout pass to go 
 
 Some Swing properties have no fixed default - the installed look and feel decides them. Declare those as nullable, so `null` says "whatever the look and feel decides", and resolve them one of two ways.
 
-Where the look and feel only publishes the value and nothing writes it onto the widget, read the key:
+Where the look and feel only publishes the value and nothing writes it onto the widget, read the key in the node's update. A split pane uses the look and feel's continuous layout setting when the caller leaves it unspecified.
 
 ```kotlin
-SwingNode(
-    factory = { JSplitPane(JSplitPane.HORIZONTAL_SPLIT, null, null) },
-    update = {
-        set(continuousLayout) {
-            isContinuousLayout = it ?: (UIManager.get("SplitPane.continuousLayout") as? Boolean ?: false)
-        }
-    },
-)
+set(continuousLayout) {
+    isContinuousLayout = it ?: (UIManager.get("SplitPane.continuousLayout") as? Boolean ?: false)
+}
 ```
 
 <!--- CLEAR -->
@@ -349,14 +341,11 @@ The element reads the property as the declaration arrives and writes it back whe
 
 ### `init { ... }` - one-time setup after creation
 
+In a text field's node update, place the initial selection after the text assignment.
+
 ```kotlin
-SwingNode(
-    factory = { JTextField() },
-    update = {
-        set(text) { this.text = it }
-        init { selectAll() } // declared after `set`, so `text` is applied and there is something to select
-    },
-)
+set(text) { this.text = it }
+init { selectAll() }
 ```
 
 <!--- CLEAR -->
@@ -379,10 +368,9 @@ SwingNode(
 
 <!--- CLEAR -->
 
-## A worked example: wrapping `JSpinner`
+## A worked example: wrapping a stepper
 
-Here is a complete, compilable wrapper for `JSpinner`, mirroring how `TextField`/`Slider` are built
-- a `value` in, an `onValueChange` out:
+The wrapper takes a `value` and reports user changes through `onValueChange`. Here `StepperView` stands for a component library's number stepper.
 
 <!--- INCLUDE .*custom-04.*
 import androidx.compose.runtime.Composable
@@ -402,6 +390,8 @@ import javax.swing.SpinnerNumberModel
 -->
 
 ```kotlin
+class StepperView : JSpinner(SpinnerNumberModel())
+
 @Composable
 fun MySpinner(
     value: Int,
@@ -414,14 +404,14 @@ fun MySpinner(
 ) {
     val mirror = rememberMirrorState(value)
     SwingNode(
-        factory = { JSpinner(SpinnerNumberModel()) },
+        factory = { StepperView() },
         // The component adds its own element onto the caller's modifier; the changeListener
         // builder owns the listener's lifecycle. The typed overload hands the spinner over as the
         // receiver, and `this` is needed because the composable's own `value` parameter shadows it.
         // The style comes last, so it applies after the caller's modifier.
         modifier =
             modifier
-                .changeListener<JSpinner> { mirror.report(this.value as Int, onValueChange) }
+                .changeListener<StepperView> { mirror.report(this.value as Int, onValueChange) }
                 .styleable(SpinnerKind, style),
         update = {
             // Reactive property updates: each block re-runs only when its value changes.
@@ -440,8 +430,8 @@ private val SpinnerKind =
         default = { applyNestedStyle(Spinners) },
     )
 
-// A `JSpinner` keeps the range and the step on its model, so that is where those parameters land.
-private val JSpinner.numberModel: SpinnerNumberModel get() = model as SpinnerNumberModel
+// A `StepperView` keeps the range and the step on its model, so that is where those parameters land.
+private val StepperView.numberModel: SpinnerNumberModel get() = model as SpinnerNumberModel
 ```
 
 <!--- KNIT example-custom-04.kt -->

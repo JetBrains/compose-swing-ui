@@ -3,12 +3,12 @@ package org.jetbrains.compose.swing.foundation.layout
 
 import androidx.compose.runtime.Composable
 import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.components.text.TextArea
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import javax.swing.JComponent
-import javax.swing.JTextArea
 import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -315,15 +315,13 @@ class ForwardedIntrinsicsTest {
         val StockLeaves: Map<String, @Composable (SwingModifier) -> Unit> =
             mapOf<String, @Composable (SwingModifier) -> Unit>(
                 "a wrapping text area" to { modifier ->
-                    SwingNode(
-                        factory = {
-                            JTextArea(WRAPPING_TEXT).apply {
-                                columns = 10
-                                lineWrap = true
-                                wrapStyleWord = true
-                            }
-                        },
+                    TextArea(
+                        WRAPPING_TEXT,
+                        {},
                         modifier = SwingModifier.testTag(LEAF_TAG) then modifier,
+                        columns = 10,
+                        lineWrap = true,
+                        wrapStyleWord = true,
                     )
                 },
                 "an HTML label" to { modifier ->

@@ -276,19 +276,27 @@ private fun WidthDependentSubject(
     foundation: @Composable () -> Unit,
 ) {
     if (native) {
-        SwingNode(
-            factory = { NativeWidthDependentComponent(stage) },
-            modifier = modifier,
-            update = {
-                set(stage) {
-                    this.stage = it
-                    revalidate()
-                }
-            },
-        )
+        NativeWidthDependentNode(modifier, stage)
     } else {
         foundation()
     }
+}
+
+@Composable
+private fun NativeWidthDependentNode(
+    modifier: SwingModifier,
+    stage: NativeWidthStage,
+) {
+    SwingNode(
+        factory = { NativeWidthDependentComponent(stage) },
+        modifier = modifier,
+        update = {
+            set(stage) {
+                this.stage = it
+                revalidate()
+            }
+        },
+    )
 }
 
 private fun assertPreferredWidthStages(

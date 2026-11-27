@@ -7,6 +7,7 @@ package org.jetbrains.compose.swing.components.button
 import androidx.compose.runtime.Composable
 import org.jetbrains.annotations.Nls
 import org.jetbrains.compose.swing.components.modifier.listener.actionListener
+import org.jetbrains.compose.swing.components.selection.applyGroupSelection
 import org.jetbrains.compose.swing.components.style.RadioButtons
 import org.jetbrains.compose.swing.components.style.SelectableStyleScope
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -19,6 +20,7 @@ import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingStyle
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
+import javax.swing.ButtonGroup
 import javax.swing.JRadioButton
 
 /**
@@ -60,7 +62,7 @@ public fun RadioButton(
 }
 
 /** [SelectableStyleScope] for RadioButton styles. The declared selected state supplies `isSelected`. */
-private val RadioButtonKind =
+internal val RadioButtonKind =
     nestingStyleKind<SelectableStyleScope, Boolean>({ base, selected ->
         object : SelectableStyleScope, ComponentStyleScope by base {
             override val isSelected: Boolean get() = selected
@@ -74,16 +76,20 @@ private val RadioButtonKind =
  * through [mirror] rather than applied on change: the user can take the button out from under the
  * declaration, and a declaration equal to the last one still has to stand.
  *
+ * With a [group], [modifier] must carry the group membership. The button is then mutually exclusive with the
+ * group's other buttons, and it can be deselected.
+ *
  * Inlined into its caller, so it shares the caller's restart scope.
  */
 @Suppress("NOTHING_TO_INLINE")
 @Composable
-private inline fun RadioButtonNode(
+internal inline fun RadioButtonNode(
     text: @Nls String,
     modifier: SwingModifier,
     style: SwingStyle<SelectableStyleScope>,
     selected: Boolean,
     mirror: MirrorState<Boolean>,
+    group: ButtonGroup? = null,
 ) {
     SwingNode(
         factory = { JRadioButton() },
@@ -91,7 +97,9 @@ private inline fun RadioButtonNode(
         update = {
             set(text) { this.text = it }
             init { addItemListener { mirror.observed(isSelected) } }
-            declare(selected, mirror, JRadioButton::isSelected, JRadioButton::setSelected)
+            declare(selected, mirror, JRadioButton::isSelected, write = { value ->
+                if (group == null) isSelected = value else applyGroupSelection(group, value)
+            })
         },
     )
 }

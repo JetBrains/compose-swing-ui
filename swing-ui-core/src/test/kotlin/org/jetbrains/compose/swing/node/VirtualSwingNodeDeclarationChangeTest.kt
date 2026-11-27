@@ -623,9 +623,18 @@ private fun OwnedStyledHost(
 ) {
     CompositionLocalProvider(LocalMark provides style) {
         Panel(modifier = providedMarkStyle(property)) {
-            SwingNode(factory = { MeasuringHost() }, update = { set(layout) { this.layout = it } }, content = content)
+            LayoutMeasuringHost(layout, content)
         }
     }
+}
+
+/** A [MeasuringHost] that takes the [layout] the test supplies and hosts [content]. */
+@Composable
+private fun LayoutMeasuringHost(
+    layout: LayoutManager,
+    content: @Composable () -> Unit,
+) {
+    SwingNode(factory = { MeasuringHost() }, update = { set(layout) { this.layout = it } }, content = content)
 }
 
 @Composable

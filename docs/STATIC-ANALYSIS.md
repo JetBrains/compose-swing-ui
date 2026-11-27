@@ -23,7 +23,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.jetbrains.compose.swing.animation.AnimatedContent
 import org.jetbrains.compose.swing.animation.core.*
-import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.components.*
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.button.*
@@ -744,49 +743,6 @@ fun SyncStatus(message: String, onRetry: () -> Unit, modifier: SwingModifier = S
 </tbody>
 </table>
 
-### MultipleSwingNodeCalls
-
-This rule reports additional calls to `SwingNode` or `MenuNode` in a composable, including calls in different branches. Use the library's composable when it already wraps the widget. When you implement a new wrapper, give it responsibility for creating and updating one widget. A layout can then arrange the widget composables.
-
-<table>
-<tbody>
-<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
-<tr><th scope="row">Severity</th><td>&#x26A0;&#xFE0F; Warning</td></tr>
-<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
-
-```kotlin
-@OptIn(SwingComponentLibraryApi::class)
-@Composable
-fun StatusBanner(modifier: SwingModifier = SwingModifier) {
-    Column(modifier = modifier) {
-        SwingNode(factory = { JLabel("Ready") })
-        SwingNode(factory = { JLabel("Online") })
-    }
-}
-```
-
-<!--- KNIT reported/example-MultipleSwingNodeCalls-reported.kt -->
-
-</td></tr>
-<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
-
-```kotlin
-@Composable
-fun StatusBanner(modifier: SwingModifier = SwingModifier) {
-    Column(modifier = modifier) {
-        // Label already owns the creation and updates of its JLabel.
-        Label("Ready")
-        Label("Online")
-    }
-}
-```
-
-<!--- KNIT example-MultipleSwingNodeCalls-instead.kt -->
-
-</td></tr>
-</tbody>
-</table>
-
 ### PreviewAnnotationNaming
 
 Use a name beginning with `Preview` for a reusable Swing preview annotation. At the use site, the prefix identifies the annotation as a rendering configuration. A configuration can set a width or bundle several rendering variants.
@@ -1307,6 +1263,54 @@ fun StatusBanner(modifier: SwingModifier = SwingModifier) {
 </tbody>
 </table>
 
+### SwingNodeMixedWithContent
+
+A composable that calls `SwingNode`, `MenuNode` or `ExistingSwingNode` should emit nothing else. The rule reports another component emitted by the same wrapper, including a surrounding layout, a sibling or an alternative branch. A content slot invoked alongside the node also counts. A container can declare its children inside the node's own content block. Placing a raw Swing widget directly in a layout leaves the widget's own layout, state, and listeners outside the composable API. A dedicated wrapper gives callers a modifier that targets the widget itself. Use the library's composable when it already wraps the widget. When you implement a new wrapper, give it responsibility for creating and updating one widget, and let a layout arrange the widget composables.
+
+<!--- INCLUDE .*SwingNodeMixedWithContent.*
+class MySwingComponent : JComponent()
+-->
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x1F6D1; Error</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+@Composable
+fun MyPanel(modifier: SwingModifier = SwingModifier) {
+    Panel(modifier) {
+        SwingNode(factory = { MySwingComponent() })
+    }
+}
+```
+
+<!--- KNIT reported/example-SwingNodeMixedWithContent-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+@Composable
+private fun MyComponent(modifier: SwingModifier = SwingModifier) {
+    SwingNode(factory = { MySwingComponent() }, modifier = modifier)
+}
+
+@Composable
+fun MyPanel(modifier: SwingModifier = SwingModifier) {
+    Panel(modifier) {
+        MyComponent()
+    }
+}
+```
+
+<!--- KNIT example-SwingNodeMixedWithContent-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
+
 ### SwingNodeUpdateConditionalCall
 
 When state changes, Compose can call the composable again with different arguments. To apply every changed parameter to the right property, keep `set`, `update`, and `declare` in the same order on every pass. If a call disappears, the next call can compare its input against the previous value for a different property. If the values compare equal, the updater skips a required write.
@@ -1579,6 +1583,82 @@ private val connectionStyle = SwingStyle<LabelStyleScope> { foreground(Color.BLU
 ## Compose Swing UI component rules
 
 Rule-set ID `compose-swing-components`.
+
+### SwingNodeFactoryBuildsWrappedComponent
+
+The library has a composable for the JDK components it wraps. A `SwingNode` or `MenuNode` factory that builds one of them itself lacks the composable's style kind. Call the composable named in the report. `ScrollPane`, `ListBox`, `Table` and `Tree` accept a `factory` when you need a subclass.
+
+<!--- INCLUDE example-SwingNodeFactoryBuildsWrappedComponent-reported\.kt
+@Composable
+fun SaveStatus(text: String, modifier: SwingModifier = SwingModifier) {
+-->
+
+<!--- INCLUDE example-SwingNodeFactoryBuildsWrappedComponent-instead\.kt
+@Composable
+@NonRestartableComposable
+fun SaveStatus(text: String, modifier: SwingModifier = SwingModifier) {
+-->
+
+<!--- SUFFIX example-SwingNodeFactoryBuildsWrappedComponent-(?:reported|instead)\.kt
+}
+-->
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x2139;&#xFE0F; Info</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+// The library already has a composable for JLabel.
+SwingNode(factory = { JLabel() }, modifier = modifier, update = { set(text) { this.text = it } })
+```
+
+<!--- KNIT reported/example-SwingNodeFactoryBuildsWrappedComponent-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+Label(text, modifier = modifier)
+```
+
+<!--- KNIT example-SwingNodeFactoryBuildsWrappedComponent-instead.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+// Stands for a library's own audit table.
+private class AuditTable : JTable()
+
+@Composable
+fun AuditLog(modifier: SwingModifier = SwingModifier) {
+    // The library already has a composable for JTable, and it takes a factory for a subclass.
+    SwingNode(factory = { AuditTable() }, modifier = modifier)
+}
+```
+
+<!--- KNIT reported/example-SwingNodeFactoryBuildsWrappedComponent-subclass-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+// Stands for a library's own audit table.
+private class AuditTable : JTable()
+
+@Composable
+fun AuditLog(modifier: SwingModifier = SwingModifier) {
+    Table(factory = { AuditTable() }, rows = emptyList<String>(), columns = {}, state = null, modifier = modifier)
+}
+```
+
+<!--- KNIT example-SwingNodeFactoryBuildsWrappedComponent-subclass-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
 
 ### UnheldColumnComparator
 

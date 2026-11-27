@@ -6,11 +6,13 @@ package org.jetbrains.compose.swing.components.layout
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.key
 import org.jetbrains.compose.swing.annotations.BoxAxis
 import org.jetbrains.compose.swing.annotations.FlowAlignment
 import org.jetbrains.compose.swing.annotations.GridBagAnchor
 import org.jetbrains.compose.swing.annotations.GridBagFill
+import org.jetbrains.compose.swing.annotations.SwingComposable
 import org.jetbrains.compose.swing.components.style.Panels
 import org.jetbrains.compose.swing.layout.LayoutScopeMarker
 import org.jetbrains.compose.swing.layout.ParentDataModifier
@@ -56,9 +58,25 @@ public fun <S : PanelScope> Panel(
     style: SwingStyle<ContainerStyleScope> = SwingStyle,
     content: @Composable S.() -> Unit,
 ) {
+    PanelNode(layout, modifier.styleable(PanelKind, style), content)
+}
+
+/**
+ * Lays out [content] in a `JPanel` using [layout] and applies [modifier], including styles, to the panel.
+ */
+@Composable
+@NonRestartableComposable
+@SwingComposable
+internal fun <S : PanelScope> PanelNode(
+    layout: PanelLayout<S>,
+    modifier: SwingModifier,
+    content:
+        @Composable @SwingComposable
+        S.() -> Unit,
+) {
     SwingNode<JPanel>(
         factory = { JPanel() },
-        modifier = modifier.styleable(PanelKind, style),
+        modifier = modifier,
         update = { layout.installOn(this) },
         content = { key(layout.javaClass) { layout.contentScope.content() } },
     )

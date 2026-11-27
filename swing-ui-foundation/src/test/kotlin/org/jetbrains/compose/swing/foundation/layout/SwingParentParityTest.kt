@@ -698,19 +698,27 @@ private fun SettlingContent(
 ) {
     slot(width) { modifier ->
         subject(modifier.testTag("subject")) { areaModifier ->
-            SwingNode(
-                factory = { LineBreakCountingTextArea() },
-                modifier = areaModifier,
-                update = {
-                    set(text) { this.text = it }
-                    set(true) {
-                        lineWrap = it
-                        wrapStyleWord = it
-                    }
-                },
-            )
+            LineBreakCountingAreaNode(areaModifier, text)
         }
     }
+}
+
+@Composable
+private fun LineBreakCountingAreaNode(
+    modifier: SwingModifier,
+    text: String,
+) {
+    SwingNode(
+        factory = { LineBreakCountingTextArea() },
+        modifier = modifier,
+        update = {
+            set(text) { this.text = it }
+            set(true) {
+                lineWrap = it
+                wrapStyleWord = it
+            }
+        },
+    )
 }
 
 /**

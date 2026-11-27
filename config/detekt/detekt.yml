@@ -69,6 +69,11 @@ androidx-annotations:
   VisibleForTests:
     excludes: ["**/swing-ui-test/**"]
 
+compose-swing-components:
+  # Tests and composable fixtures build the stock components they compare against on purpose.
+  SwingNodeFactoryBuildsWrappedComponent:
+    excludes: ["**/src/test/**", "**/src/testFixtures/**", "**/src/fixtures/**"]
+
 # Off by default in the artifact: these say nothing about what the library requires, and are declared
 # there only because no published ruleset provides them. This repository holds itself to them.
 compose-swing-internal:

@@ -78,9 +78,6 @@ compose-swing-core:
   MultipleSwingModifierParameters:
     active: true
     severity: info
-  MultipleSwingNodeCalls:
-    active: true
-    severity: warning
   PreviewAnnotationNaming:
     active: true
     severity: info
@@ -114,6 +111,8 @@ compose-swing-core:
     active: true
   SwingNodeFactoryReusesComponent:
     active: true
+  SwingNodeMixedWithContent:
+    active: true
   SwingNodeUpdateConditionalCall:
     active: true
   SwingNodeUpdateRepeatsInvalidation:
@@ -129,6 +128,9 @@ compose-swing-core:
     severity: warning
 
 compose-swing-components:
+  SwingNodeFactoryBuildsWrappedComponent:
+    active: true
+    severity: info
   UnheldColumnComparator:
     active: true
     severity: warning

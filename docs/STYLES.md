@@ -285,6 +285,8 @@ fun Rating(
 To let a component provide nested styles to the components in its content, make its scope extend `NestedStyleProviderScope`, which adds `provideNestedStyle`, and declare it with the `content` overload of `SwingNode`.
 
 ```kotlin
+class SectionPanel : JPanel()
+
 interface SectionStyleScope : NestedStyleProviderScope
 
 private val SectionKind =
@@ -301,7 +303,7 @@ fun Section(
         () -> Unit,
 ) {
     SwingNode(
-        factory = { JPanel() },
+        factory = { SectionPanel() },
         modifier = modifier.styleable(SectionKind, style),
         content = content,
     )
@@ -333,6 +335,8 @@ import javax.swing.JPanel
 -->
 
 ```kotlin
+class PlayerPanel : JPanel()
+
 interface PlayerStyleScope : ComponentStyleScope {
     val isPlaying: Boolean
 }
@@ -353,7 +357,7 @@ fun Player(
     style: SwingStyle<PlayerStyleScope> = SwingStyle,
 ) {
     SwingNode(
-        factory = { JPanel() },
+        factory = { PlayerPanel() },
         modifier = modifier.styleable(PlayerKind, playing, style),
     )
 }

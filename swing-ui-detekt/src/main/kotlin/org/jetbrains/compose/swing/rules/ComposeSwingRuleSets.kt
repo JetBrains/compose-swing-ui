@@ -14,6 +14,7 @@ import org.jetbrains.compose.swing.rules.androidx.RestrictedApi
 import org.jetbrains.compose.swing.rules.androidx.VisibleForTests
 import org.jetbrains.compose.swing.rules.animation.UnusedAnimatedContentTargetState
 import org.jetbrains.compose.swing.rules.animation.UnusedTransitionTargetState
+import org.jetbrains.compose.swing.rules.components.SwingNodeFactoryBuildsWrappedComponent
 import org.jetbrains.compose.swing.rules.components.UnheldColumnComparator
 import org.jetbrains.compose.swing.rules.core.ComposableNestingDepth
 import org.jetbrains.compose.swing.rules.core.ConditionHoist
@@ -37,9 +38,9 @@ import org.jetbrains.compose.swing.rules.core.modifier.SwingModifierFactoryRetur
 import org.jetbrains.compose.swing.rules.core.modifier.SwingModifierThen
 import org.jetbrains.compose.swing.rules.core.modifier.SwingModifierUnreferencedReceiver
 import org.jetbrains.compose.swing.rules.core.modifier.SwingModifierWithoutDefault
-import org.jetbrains.compose.swing.rules.core.node.MultipleSwingNodeCalls
 import org.jetbrains.compose.swing.rules.core.node.SwingNodeFactoryReadsDeclaredValue
 import org.jetbrains.compose.swing.rules.core.node.SwingNodeFactoryReusesComponent
+import org.jetbrains.compose.swing.rules.core.node.SwingNodeMixedWithContent
 import org.jetbrains.compose.swing.rules.core.node.SwingNodeUpdateConditionalCall
 import org.jetbrains.compose.swing.rules.core.node.SwingNodeUpdateRepeatsInvalidation
 import org.jetbrains.compose.swing.rules.core.node.SwingNodeUpdateStoresCallback
@@ -132,7 +133,6 @@ public object ComposeSwingRuleSets {
                     ModifierShouldBeForwardedToEveryBranch,
                     MultipleContentEmitters,
                     MultipleSwingModifierParameters,
-                    MultipleSwingNodeCalls,
                     PreviewAnnotationNaming,
                     PreviewNaming,
                     PreviewNeedsComposableAnnotation,
@@ -146,6 +146,7 @@ public object ComposeSwingRuleSets {
                     SwingModifierWithoutDefault,
                     SwingNodeFactoryReadsDeclaredValue,
                     SwingNodeFactoryReusesComponent,
+                    SwingNodeMixedWithContent,
                     SwingNodeUpdateConditionalCall,
                     SwingNodeUpdateRepeatsInvalidation,
                     SwingNodeUpdateStoresCallback,
@@ -154,6 +155,7 @@ public object ComposeSwingRuleSets {
                 ),
             "compose-swing-components" to
                 listOf(
+                    SwingNodeFactoryBuildsWrappedComponent,
                     UnheldColumnComparator,
                 ),
             "compose-swing-animation" to listOf(UnusedAnimatedContentTargetState, UnusedTransitionTargetState),

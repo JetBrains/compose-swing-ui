@@ -211,7 +211,9 @@ private fun LabelIn(
     container: String,
     text: String,
 ) {
-    val child = @Composable { SwingNode(factory = { CountingLabel() }, update = { set(text) { this.text = it } }) }
+    val child = @Composable {
+        SwingNode(factory = { CountingLabel() }, update = { set(text) { this.text = it } })
+    }
     when (container) {
         "Column" -> Column { child() }
         "Row" -> Row { child() }

@@ -87,7 +87,6 @@ class ComposeSwingRuleSetProviderTest {
                     "ModifierShouldBeForwardedToEveryBranch",
                     "MultipleEmitters",
                     "MultipleSwingModifierParameters",
-                    "MultipleSwingNodeCalls",
                     "PreviewAnnotationNaming",
                     "PreviewNaming",
                     "PreviewNeedsComposableAnnotation",
@@ -101,6 +100,7 @@ class ComposeSwingRuleSetProviderTest {
                     "SwingModifierWithoutDefault",
                     "SwingNodeFactoryReadsDeclaredValue",
                     "SwingNodeFactoryReusesComponent",
+                    "SwingNodeMixedWithContent",
                     "SwingNodeUpdateConditionalCall",
                     "SwingNodeUpdateRepeatsInvalidation",
                     "SwingNodeUpdateStoresCallback",
@@ -109,6 +109,7 @@ class ComposeSwingRuleSetProviderTest {
                 ),
             "compose-swing-components" to
                 setOf(
+                    "SwingNodeFactoryBuildsWrappedComponent",
                     "UnheldColumnComparator",
                 ),
             "compose-swing-animation" to

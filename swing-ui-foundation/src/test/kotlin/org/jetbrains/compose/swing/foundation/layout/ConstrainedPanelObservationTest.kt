@@ -459,6 +459,7 @@ class ConstrainedPanelObservationTest {
         }
 
     // The subject is a component whose content was composed before a node declared it.
+    // The node adopts a raw panel built outside the composition to check which node it paints under.
     @Suppress("SwingNodeFactoryReusesComponent")
     @Test
     fun aPanelKeepsPaintingAgainUnderTheNodeDeclaringItOnceItsContentIsDisposed() =

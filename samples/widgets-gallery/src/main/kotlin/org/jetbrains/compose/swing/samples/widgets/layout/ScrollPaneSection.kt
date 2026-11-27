@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.swing.components.Label
@@ -237,16 +238,22 @@ private fun ColumnScope.AdjustmentListenerCard() {
                 "reports every value it moves to, exactly as ScrollPane's own scrollbars do internally.",
         )
         var position by remember { mutableIntStateOf(0) }
-        val listener = remember { AdjustmentListener { event -> position = event.value } }
-        SwingNode(
-            factory = { JScrollBar(JScrollBar.HORIZONTAL, 0, 10, 0, 100) },
-            modifier =
-                SwingModifier
-                    .adjustmentListener(listener)
-                    .styleable { preferredSize(Dimension(240, 18)) },
-        )
+        AdjustmentScrollBar(onPositionChange = { position = it })
         Label("Position: $position")
     }
+}
+
+@Composable
+private fun AdjustmentScrollBar(onPositionChange: (Int) -> Unit) {
+    val callback = rememberUpdatedState(onPositionChange)
+    val listener = remember { AdjustmentListener { event -> callback.value(event.value) } }
+    SwingNode(
+        factory = { JScrollBar(JScrollBar.HORIZONTAL, 0, 10, 0, 100) },
+        modifier =
+            SwingModifier
+                .adjustmentListener(listener)
+                .styleable { preferredSize(Dimension(240, 18)) },
+    )
 }
 
 private const val ROWS = 12

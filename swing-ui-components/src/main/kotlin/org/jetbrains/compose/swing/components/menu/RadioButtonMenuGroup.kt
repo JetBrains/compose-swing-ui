@@ -7,18 +7,10 @@ package org.jetbrains.compose.swing.components.menu
 import androidx.compose.runtime.Composable
 import org.jetbrains.annotations.Nls
 import org.jetbrains.compose.swing.components.selection.ButtonGroupOption
-import org.jetbrains.compose.swing.components.selection.applyGroupSelection
 import org.jetbrains.compose.swing.components.selection.rememberButtonGroup
-import org.jetbrains.compose.swing.components.style.RadioButtonMenuItems
 import org.jetbrains.compose.swing.components.style.SelectableStyleScope
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.node.MenuNode
-import org.jetbrains.compose.swing.node.declare
-import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingStyle
-import org.jetbrains.compose.swing.style.nestingStyleKind
-import org.jetbrains.compose.swing.style.styleable
-import javax.swing.JRadioButtonMenuItem
 import javax.swing.KeyStroke
 
 /**
@@ -65,15 +57,14 @@ public fun RadioButtonMenuGroup(
     scope.options.forEachIndexed { index, option ->
         val selected = index == selectedIndex
         ButtonGroupOption(group, index, option.modifier, selected, onSelectionChange) { optionModifier, mirror ->
-            MenuNode(
-                factory = { JRadioButtonMenuItem() },
-                modifier = optionModifier.styleable(RadioButtonMenuOptionKind, selected, option.style),
-                update = {
-                    set(option.text) { this.text = it }
-                    set(option.accelerator) { this.accelerator = it }
-                    init { addItemListener { mirror.observed(isSelected) } }
-                    declare(selected, mirror, { isSelected }, { applyGroupSelection(group, it) })
-                },
+            RadioButtonMenuItemNode(
+                text = option.text,
+                modifier = optionModifier,
+                style = option.style,
+                selected = selected,
+                accelerator = option.accelerator,
+                mirror = mirror,
+                group = group,
             )
         }
     }
@@ -125,13 +116,3 @@ private class RadioButtonMenuGroupScopeImpl : RadioButtonMenuGroupScope {
         options.add(RadioButtonMenuOption(text, modifier, style, accelerator))
     }
 }
-
-/** [SelectableStyleScope] for RadioButtonMenuOption styles. The declared selected state supplies `isSelected`. */
-private val RadioButtonMenuOptionKind =
-    nestingStyleKind<SelectableStyleScope, Boolean>({ base, selected ->
-        object : SelectableStyleScope, ComponentStyleScope by base {
-            override val isSelected: Boolean get() = selected
-        }
-    }) {
-        applyNestedStyle(RadioButtonMenuItems)
-    }

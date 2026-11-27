@@ -190,14 +190,23 @@ internal fun StyledHost(
 ) {
     CompositionLocalProvider(LocalMark provides style) {
         Panel(modifier = modifier) {
-            SwingNode(
-                factory = { MeasuringHost() },
-                modifier = SwingModifier.testTag(protocolName),
-                update = { set(protocolName) { this.protocolName = it } },
-                content = content,
-            )
+            ProtocolMeasuringHost(protocolName, content)
         }
     }
+}
+
+/** A [MeasuringHost] of [protocolName] that hosts [content]. */
+@Composable
+private fun ProtocolMeasuringHost(
+    protocolName: String,
+    content: @Composable () -> Unit,
+) {
+    SwingNode(
+        factory = { MeasuringHost() },
+        modifier = SwingModifier.testTag(protocolName),
+        update = { set(protocolName) { this.protocolName = it } },
+        content = content,
+    )
 }
 
 /** The [MeasuringHost] that [StyledHost] built for [protocolName]. */

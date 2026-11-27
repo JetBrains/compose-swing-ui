@@ -519,11 +519,16 @@ private fun NestedLabels(
             }
 
             Nesting.StockPanel -> {
-                key(labelCount) {
-                    SwingNode(factory = { JPanel().apply { repeat(labelCount) { add(CountingLabel()) } } })
-                }
+                StockPanelNode(labelCount)
             }
         }
+    }
+}
+
+@Composable
+private fun StockPanelNode(labelCount: Int) {
+    key(labelCount) {
+        SwingNode(factory = { JPanel().apply { repeat(labelCount) { add(CountingLabel()) } } })
     }
 }
 

@@ -398,7 +398,7 @@ private val ContentContainers =
         "org.jetbrains.compose.swing.node.SwingNode",
     )
 
-private val AttachedEmitters =
+internal val AttachedEmitters: Set<String> =
     ContentContainers +
         setOf(
             "org.jetbrains.compose.swing.components.ComboBox",
@@ -419,6 +419,7 @@ private val AttachedEmitters =
             "org.jetbrains.compose.swing.components.menu.CheckBoxMenuItem",
             "org.jetbrains.compose.swing.components.menu.MenuItem",
             "org.jetbrains.compose.swing.components.menu.MenuSeparator",
+            "org.jetbrains.compose.swing.components.menu.RadioButtonMenuGroup",
             "org.jetbrains.compose.swing.components.menu.RadioButtonMenuItem",
             "org.jetbrains.compose.swing.components.selection.ListBox",
             "org.jetbrains.compose.swing.components.selection.RadioGroup",

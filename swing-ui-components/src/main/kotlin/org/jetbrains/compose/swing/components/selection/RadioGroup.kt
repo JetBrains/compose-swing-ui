@@ -7,24 +7,18 @@ package org.jetbrains.compose.swing.components.selection
 import androidx.compose.runtime.Composable
 import org.jetbrains.annotations.Nls
 import org.jetbrains.compose.swing.annotations.BoxAxis
+import org.jetbrains.compose.swing.components.button.RadioButtonNode
 import org.jetbrains.compose.swing.components.layout.PanelLayout
-import org.jetbrains.compose.swing.components.style.RadioButtons
+import org.jetbrains.compose.swing.components.layout.PanelNode
 import org.jetbrains.compose.swing.components.style.RadioGroups
 import org.jetbrains.compose.swing.components.style.SelectableStyleScope
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.node.MirrorState
-import org.jetbrains.compose.swing.node.SwingNode
-import org.jetbrains.compose.swing.node.declare
-import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.ContainerStyleScope
 import org.jetbrains.compose.swing.style.NestedStyleProviderScope
 import org.jetbrains.compose.swing.style.SwingStyle
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import javax.swing.BoxLayout
-import javax.swing.ButtonGroup
-import javax.swing.JPanel
-import javax.swing.JRadioButton
 
 /**
  * A set of mutually exclusive choices, backed by a shared `ButtonGroup`, so at most one option is
@@ -70,50 +64,23 @@ public fun RadioGroup(
     val scope = RadioGroupScopeImpl().apply(content)
     val group = rememberButtonGroup()
 
-    SwingNode<JPanel>(
-        factory = { JPanel() },
+    PanelNode(
+        layout = PanelLayout.Box(axis = axis),
         modifier = modifier.styleable(RadioGroupKind, style),
-        update = {
-            PanelLayout.Box(axis = axis).installOn(this)
-        },
-        content = {
-            scope.options.forEachIndexed { index, option ->
-                val selected = index == selectedIndex
-                ButtonGroupOption(
-                    group,
-                    index,
-                    option.modifier,
-                    selected,
-                    onSelectionChange,
-                ) { optionModifier, mirror ->
-                    RadioOptionButton(group, option, optionModifier, selected, mirror)
-                }
+    ) {
+        scope.options.forEachIndexed { index, option ->
+            val selected = index == selectedIndex
+            ButtonGroupOption(
+                group,
+                index,
+                option.modifier,
+                selected,
+                onSelectionChange,
+            ) { optionModifier, mirror ->
+                RadioButtonNode(option.text, optionModifier, option.style, selected, mirror, group)
             }
-        },
-    )
-}
-
-/**
- * The radio button of one declared [RadioOption], joined to [group] through [modifier] and reporting its
- * selection to [mirror]; [selected] is the state the composition declares for it.
- */
-@Composable
-private fun RadioOptionButton(
-    group: ButtonGroup,
-    option: RadioOption,
-    modifier: SwingModifier,
-    selected: Boolean,
-    mirror: MirrorState<Boolean>,
-) {
-    SwingNode(
-        factory = { JRadioButton() },
-        modifier = modifier.styleable(RadioOptionKind, selected, option.style),
-        update = {
-            set(option.text) { this.text = it }
-            init { addItemListener { mirror.observed(isSelected) } }
-            declare(selected, mirror, { isSelected }, { applyGroupSelection(group, it) })
-        },
-    )
+        }
+    }
 }
 
 /**
@@ -164,14 +131,4 @@ private val RadioGroupKind =
         { base, _ -> object : ContainerStyleScope, NestedStyleProviderScope by base {} },
     ) {
         applyNestedStyle(RadioGroups)
-    }
-
-/** [SelectableStyleScope] for RadioOption styles. The declared selected state supplies `isSelected`. */
-private val RadioOptionKind =
-    nestingStyleKind<SelectableStyleScope, Boolean>({ base, selected ->
-        object : SelectableStyleScope, ComponentStyleScope by base {
-            override val isSelected: Boolean get() = selected
-        }
-    }) {
-        applyNestedStyle(RadioButtons)
     }

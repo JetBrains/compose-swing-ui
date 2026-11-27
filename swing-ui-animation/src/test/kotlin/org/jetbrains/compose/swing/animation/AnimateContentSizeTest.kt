@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.assertPixelColor
 import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.foundation.graphics.Brush
 import org.jetbrains.compose.swing.foundation.graphics.background
 import org.jetbrains.compose.swing.foundation.layout.Alignment
@@ -686,7 +687,7 @@ class AnimateContentSizeTest {
                                 layout(placeable.width, placeable.height) { if (place) placeable.place(0, 0) }
                             },
                             content = {
-                                SwingNode(factory = { JPanel() }, modifier = SwingModifier.animateContentSize())
+                                Panel(modifier = SwingModifier.animateContentSize()) {}
                             },
                         )
                     }

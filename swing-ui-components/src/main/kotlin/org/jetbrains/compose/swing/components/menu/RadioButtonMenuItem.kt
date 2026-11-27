@@ -7,6 +7,7 @@ package org.jetbrains.compose.swing.components.menu
 import androidx.compose.runtime.Composable
 import org.jetbrains.annotations.Nls
 import org.jetbrains.compose.swing.components.modifier.listener.actionListener
+import org.jetbrains.compose.swing.components.selection.applyGroupSelection
 import org.jetbrains.compose.swing.components.style.RadioButtonMenuItems
 import org.jetbrains.compose.swing.components.style.SelectableStyleScope
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -19,6 +20,7 @@ import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingStyle
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
+import javax.swing.ButtonGroup
 import javax.swing.JRadioButtonMenuItem
 import javax.swing.KeyStroke
 
@@ -63,7 +65,7 @@ public fun RadioButtonMenuItem(
 }
 
 /** [SelectableStyleScope] for RadioButtonMenuItem styles. The declared selected state supplies `isSelected`. */
-private val RadioButtonMenuItemKind =
+internal val RadioButtonMenuItemKind =
     nestingStyleKind<SelectableStyleScope, Boolean>({ base, selected ->
         object : SelectableStyleScope, ComponentStyleScope by base {
             override val isSelected: Boolean get() = selected
@@ -77,17 +79,21 @@ private val RadioButtonMenuItemKind =
  * against the item through [mirror] rather than applied on change: the user can take the item out from
  * under the declaration, and a declaration equal to the last one still has to stand.
  *
+ * With a [group], the item belongs to it - through the membership [modifier] carries - so selecting
+ * and deselecting go through [applyGroupSelection], which a grouped item needs to be deselected.
+ *
  * Inlined into its caller, so it shares the caller's restart scope.
  */
 @Suppress("NOTHING_TO_INLINE")
 @Composable
-private inline fun RadioButtonMenuItemNode(
+internal inline fun RadioButtonMenuItemNode(
     text: @Nls String,
     modifier: SwingModifier,
     style: SwingStyle<SelectableStyleScope>,
     selected: Boolean,
     accelerator: KeyStroke?,
     mirror: MirrorState<Boolean>,
+    group: ButtonGroup? = null,
 ) {
     MenuNode(
         factory = { JRadioButtonMenuItem() },
@@ -95,7 +101,9 @@ private inline fun RadioButtonMenuItemNode(
         update = {
             set(text) { this.text = it }
             init { addItemListener { mirror.observed(isSelected) } }
-            declare(selected, mirror, JRadioButtonMenuItem::isSelected, JRadioButtonMenuItem::setSelected)
+            declare(selected, mirror, JRadioButtonMenuItem::isSelected, write = { value ->
+                if (group == null) isSelected = value else applyGroupSelection(group, value)
+            })
             set(accelerator) { this.accelerator = it }
         },
     )

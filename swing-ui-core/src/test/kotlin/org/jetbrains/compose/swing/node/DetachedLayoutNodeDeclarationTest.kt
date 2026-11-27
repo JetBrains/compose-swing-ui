@@ -238,7 +238,9 @@ class DetachedLayoutNodeDeclarationTest {
     // The manager throws only when the composition is disposed; the test then asserts on the child,
     // which no finder reaches after that.
     @Test
-    @Suppress("SwingNodeFactoryReusesComponent")
+    @Suppress(
+        "SwingNodeFactoryReusesComponent",
+    )
     fun aManagerThrowingAsAReleasedComponentIsDeclaredLeavesItReleased() {
         val child = NodeListeningLabel()
         var released = false

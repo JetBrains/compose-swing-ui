@@ -104,18 +104,31 @@ internal fun ShowcaseMenuBar(
         }
     }
     Menu("Help") {
-        // MenuNode is the primitive every menu composable above is built on. This item is built
-        // straight from a plain JMenuItem, with no wrapper between it and the item MenuNode installs.
-        val callback = rememberUpdatedState<() -> Unit> { pings++ }
-        val listener = remember { ActionListener { callback.value() } }
-        MenuNode(
-            factory = { JMenuItem() },
-            modifier = SwingModifier.actionListener(listener),
-            update = {
-                set("Ping (raw MenuNode) - $pings") { this.text = it }
-            },
-        )
+        PingMenuItem(pings = pings, onPing = { pings++ })
     }
+}
+
+// MenuNode is the primitive every menu composable is built on. This item is built
+// straight from a plain JMenuItem, with no wrapper between it and the item MenuNode installs.
+@Composable
+@SwingMenuComposable
+@Suppress(
+    // This demo shows how a raw Swing menu item mounts through SwingNode, so it builds the JDK component on purpose.
+    "SwingNodeFactoryBuildsWrappedComponent",
+)
+private fun PingMenuItem(
+    pings: Int,
+    onPing: () -> Unit,
+) {
+    val callback = rememberUpdatedState(onPing)
+    val listener = remember { ActionListener { callback.value() } }
+    MenuNode(
+        factory = { JMenuItem() },
+        modifier = SwingModifier.actionListener(listener),
+        update = {
+            set("Ping (raw MenuNode) - $pings") { this.text = it }
+        },
+    )
 }
 
 // The sidebar + detail shell, navigated by an androidx.navigation3 back stack.

@@ -50,6 +50,8 @@ import javax.swing.JCheckBox
 -->
 
 ```kotlin
+class SwitchView : JCheckBox()
+
 @Composable
 fun MyCheckBox(
     text: String,
@@ -60,7 +62,7 @@ fun MyCheckBox(
     // The mirror this component settles `checked` through, seeded with the first declaration.
     val mirror = rememberMirrorState(checked)
     SwingNode(
-        factory = { JCheckBox() },
+        factory = { SwitchView() },
         // The box publishes its new value for every toggle, its own and the user's alike.
         // `report` tells which is which by value - a toggle that lands on the declaration is the
         // declaration arriving, not a change - and settles the composition once the caller has had
@@ -68,13 +70,13 @@ fun MyCheckBox(
         // across compositions.
         modifier =
             modifier.actionListener { event ->
-                mirror.report((event.source as JCheckBox).isSelected, onCheckedChange)
+                mirror.report((event.source as SwitchView).isSelected, onCheckedChange)
             },
         update = {
             set(text) { this.text = it }
             // Settles `checked` against the box whenever either side has changed, rather than only when
             // this pass's declaration differs from the last one.
-            declare(checked, mirror, JCheckBox::isSelected, JCheckBox::setSelected)
+            declare(checked, mirror, SwitchView::isSelected, SwitchView::setSelected)
         },
     )
 }

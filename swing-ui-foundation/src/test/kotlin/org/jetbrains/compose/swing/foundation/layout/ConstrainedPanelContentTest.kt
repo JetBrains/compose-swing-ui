@@ -127,7 +127,7 @@ class ConstrainedPanelContentTest {
     internal fun topLevelContentIsMeasuredAndPlacedUnderAStockParent(case: FlowContentCase) =
         runComposeSwingTest {
             setContent {
-                SwingNode(factory = { JPanel(FlowLayout(FlowLayout.LEADING, 0, 0)) }) {
+                Panel(PanelLayout.Flow(FlowLayout.LEADING, 0, 0)) {
                     ConstrainedContentHost(
                         modifier = SwingModifier.testTag("host"),
                         parent = null,
@@ -147,7 +147,7 @@ class ConstrainedPanelContentTest {
     fun aLayoutConstraintTheDefaultPolicyDoesNotReadIsIgnoredAtTheTopLevel() =
         runComposeSwingTest {
             setContent {
-                SwingNode(factory = { JPanel(FlowLayout(FlowLayout.LEADING, 0, 0)) }) {
+                Panel(PanelLayout.Flow(FlowLayout.LEADING, 0, 0)) {
                     ConstrainedContentHost(
                         modifier = SwingModifier.testTag("host").styleable { preferredSize(100, 50) },
                         parent = null,
@@ -184,7 +184,7 @@ class ConstrainedPanelContentTest {
     fun theDefaultPolicyPlacesChildrenAtTheStartInEitherOrientation() =
         runComposeSwingTest {
             setContent {
-                SwingNode(factory = { JPanel(FlowLayout(FlowLayout.LEADING, 0, 0)) }) {
+                Panel(PanelLayout.Flow(FlowLayout.LEADING, 0, 0)) {
                     ConstrainedContentHost(
                         modifier = SwingModifier.testTag("host").styleable { preferredSize(100, 50) },
                         parent = null,
