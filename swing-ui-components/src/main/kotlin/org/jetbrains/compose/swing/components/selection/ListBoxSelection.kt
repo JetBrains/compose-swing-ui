@@ -6,13 +6,16 @@ import javax.swing.JList
 import javax.swing.event.ListSelectionListener
 
 /**
- * Adapts an `onSelectionChange` lambda into the raw [ListSelectionListener] the model-agnostic
- * overloads delegate to, reporting one settled selection per change. A JList re-fires its selection
- * event with the list itself as the source, so the settled selection is read back from that list.
+ * Adapts a [ListState] into the raw [ListSelectionListener] the model-agnostic overloads delegate to,
+ * writing one settled selection per change into it. A JList re-fires its selection event with the list
+ * itself as the source, so the settled selection is read back from that list. With no [state] the
+ * listener does nothing for selection.
  */
-internal fun settledSelectionListener(onSelectionChange: (Set<Int>) -> Unit): ListSelectionListener =
+internal fun settledSelectionListener(state: ListState?): ListSelectionListener =
     ListSelectionListener { event ->
-        if (!event.valueIsAdjusting) onSelectionChange((event.source as JList<*>).selectedIndices.toSet())
+        if (state != null && !event.valueIsAdjusting) {
+            state.selectedIndices = (event.source as JList<*>).selectedIndices.toSet()
+        }
     }
 
 /**

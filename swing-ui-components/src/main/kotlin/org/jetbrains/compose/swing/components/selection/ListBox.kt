@@ -373,7 +373,7 @@ private inline fun <T> ListBoxNode(
         SwingNodeUpdater<JList<T>>.(MirrorState<Set<Int>?>, Set<Int>?, ListSelectionListener) -> Unit,
 ) {
     val selectedIndices = state?.selectedIndices
-    val listSelectionListener = settledSelectionListener { indices -> state?.selectedIndices = indices }
+    val listSelectionListener = settledSelectionListener(state)
     val cells = itemContent?.let { rememberListItemRenderer(null, it) }
     val mirror = rememberMirrorState<Set<Int>?>(selectedIndices)
     // A drag publishes one selection per row crossed before it settles, so only the settled value is worth
