@@ -50,7 +50,6 @@ import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.KeyStroke
-import javax.swing.SwingUtilities
 import javax.swing.TransferHandler
 import javax.swing.border.LineBorder
 import kotlin.test.AfterTest
@@ -76,9 +75,7 @@ private const val LOOK_AND_FEEL_KEY = "org.jetbrains.compose.swing.test.styling"
  */
 class ModifierInspectionTest {
     @AfterTest
-    fun turnInspectionOff() {
-        SwingUtilities.invokeAndWait { isDebugInspectorInfoEnabled = false }
-    }
+    fun turnInspectionOff() = runSwingTest { isDebugInspectorInfoEnabled = false }
 
     @Test
     fun eachElementOfAChainReportsWhatItIsCalledAndWhatItDeclares() = runComposeSwingTest {

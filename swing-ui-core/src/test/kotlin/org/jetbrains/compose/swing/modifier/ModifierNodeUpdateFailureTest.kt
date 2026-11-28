@@ -13,9 +13,9 @@ import org.jetbrains.compose.swing.node.ObserverModifierNode
 import org.jetbrains.compose.swing.node.TestCompositionOwner
 import org.jetbrains.compose.swing.node.attachedTo
 import org.jetbrains.compose.swing.node.observeReads
+import org.jetbrains.compose.swing.runSwingTest
 import javax.swing.JButton
 import javax.swing.JComponent
-import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -193,22 +193,20 @@ class ModifierNodeUpdateFailureTest {
     }
 
     @Test
-    fun aLocalConsumerNodeWhoseRefreshThrewIsUpdatedAgainWhenDeclaredAgain() {
+    fun aLocalConsumerNodeWhoseRefreshThrewIsUpdatedAgainWhenDeclaredAgain() = runSwingTest {
         val events = ArrayList<String>()
         val holder = CreatedNodeHolder(JButton("Save")).attachedTo(TestCompositionOwner())
         val element = LocalConsumerElement(events)
         val modifier = SwingModifier.then(element)
-        SwingUtilities.invokeAndWait {
-            holder.applyDeclaredModifier(modifier)
-            element.fails = true
-            assertFailsWith<IllegalStateException> {
-                checkNotNull(holder.modifierState).refreshLocalConsumer(element.created.single())
-            }
-            element.fails = false
+        holder.applyDeclaredModifier(modifier)
+        element.fails = true
+        assertFailsWith<IllegalStateException> {
+            checkNotNull(holder.modifierState).refreshLocalConsumer(element.created.single())
         }
+        element.fails = false
         events.clear()
 
-        SwingUtilities.invokeAndWait { holder.applyDeclaredModifier(modifier) }
+        holder.applyDeclaredModifier(modifier)
 
         assertEquals(listOf("update"), events, "the node whose refresh threw is updated again")
     }

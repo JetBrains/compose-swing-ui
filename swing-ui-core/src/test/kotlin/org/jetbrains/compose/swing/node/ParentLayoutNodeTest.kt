@@ -22,6 +22,7 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.applyDeclaredModifier
 import org.jetbrains.compose.swing.modifier.applyModifierDiff
 import org.jetbrains.compose.swing.modifier.layout.slot
+import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.style.NestedProbe
 import org.jetbrains.compose.swing.style.SwingStyle
 import org.jetbrains.compose.swing.style.styleable
@@ -35,7 +36,6 @@ import java.awt.Container
 import java.lang.ref.WeakReference
 import javax.swing.JButton
 import javax.swing.JPanel
-import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -262,14 +262,14 @@ class ParentLayoutNodeTest {
     }
 
     @Test
-    fun aDetachedLayoutNodesCallbackIsNotHeldByTheComposition() {
+    fun aDetachedLayoutNodesCallbackIsNotHeldByTheComposition() = runSwingTest {
         val owner = TestCompositionOwner()
         val child = attachedChild(owner, JButton("child"))
         val watched = mutableIntStateOf(0)
         var callback: WeakReference<Any>? = null
         val element =
             RecordingLayoutNodeElement("a", mutableListOf()) { callback = observeUnderAFreshCallback(it, watched) }
-        SwingUtilities.invokeAndWait { child.applyModifierDiff(SwingModifier.then(element)) }
+        child.applyModifierDiff(SwingModifier.then(element))
 
         child.applyModifierDiff(SwingModifier)
 

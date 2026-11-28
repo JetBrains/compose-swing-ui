@@ -4,13 +4,9 @@ package org.jetbrains.compose.swing.window
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberCompositionContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.swing.Swing
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import org.jetbrains.compose.swing.components.button.CheckBox
 import org.jetbrains.compose.swing.core.EventDispatchHook
+import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.setContent
 import org.jetbrains.compose.swing.singleWidget
 import java.awt.Toolkit
@@ -35,13 +31,13 @@ class ApplicationSettlingTest {
     @Test
     // The nested composition mounts after the application's apply ends; from a SideEffect, Compose rejects it.
     @Suppress("UnnecessaryLaunchedEffect")
-    fun aChangeReportedUnderAnApplicationSettlesInsideTheEventThatMadeIt() = runBlocking {
-        // Read inside the composition and asserted after it ends, so a settle that never arrives fails as
-        // an assertion rather than as an exception thrown through the application's teardown.
-        var selectedAtReturn = true
-
+    fun aChangeReportedUnderAnApplicationSettlesInsideTheEventThatMadeIt() =
         // Bounded so an application that never exits fails fast instead of hanging the suite.
-        withTimeout(WALL_CLOCK_TIMEOUT) {
+        runSwingTest(timeout = WALL_CLOCK_TIMEOUT) {
+            // Read inside the composition and asserted after it ends, so a settle that never arrives fails as
+            // an assertion rather than as an exception thrown through the application's teardown.
+            var selectedAtReturn = true
+
             awaitApplication {
                 val parent = rememberCompositionContext()
                 LaunchedEffect(Unit) {
@@ -62,14 +58,13 @@ class ApplicationSettlingTest {
                     }
                 }
             }
-        }
 
-        assertFalse(
-            selectedAtReturn,
-            "a click the caller does not adopt must be off the box before the event that made it " +
-                "returns, under an application composition as under a component's own recomposer",
-        )
-    }
+            assertFalse(
+                selectedAtReturn,
+                "a click the caller does not adopt must be off the box before the event that made it " +
+                    "returns, under an application composition as under a component's own recomposer",
+            )
+        }
 
     /**
      * A window declared under `application { }` composes on the application's own clock, and a change made
@@ -82,20 +77,18 @@ class ApplicationSettlingTest {
      * while a painting test of an application-declared window would need all three.
      */
     @Test
-    fun anApplicationSubscribesItsClockToTheHookForAsLongAsItRuns() = runBlocking {
+    fun anApplicationSubscribesItsClockToTheHookForAsLongAsItRuns() = runSwingTest(timeout = WALL_CLOCK_TIMEOUT) {
         val toolkit = Toolkit.getDefaultToolkit()
-        // Counted on the event dispatch thread, where the hook is subscribed and withdrawn. The count
-        // runs behind everything already queued there, so a window closed by an earlier test has
-        // withdrawn its clock from the event its disposal posted by the time this reads.
-        val standing = countClocksSettledBy(toolkit)
+        // Counted on the event dispatch thread, where the hook is subscribed and withdrawn. The body starts
+        // behind everything already queued there, so a window closed by an earlier test has withdrawn its
+        // clock from the event its disposal posted by the time this reads.
+        val standing = EventDispatchHook.subscriberCount(toolkit)
         var whileRunning = standing
 
-        withTimeout(WALL_CLOCK_TIMEOUT) {
-            awaitApplication {
-                SideEffect(Unit) {
-                    whileRunning = EventDispatchHook.subscriberCount(toolkit)
-                    exitApplication()
-                }
+        awaitApplication {
+            SideEffect(Unit) {
+                whileRunning = EventDispatchHook.subscriberCount(toolkit)
+                exitApplication()
             }
         }
 
@@ -108,14 +101,11 @@ class ApplicationSettlingTest {
         )
         assertEquals(
             standing,
-            countClocksSettledBy(toolkit),
+            EventDispatchHook.subscriberCount(toolkit),
             "an application that has exited must leave nothing holding its clock for the life of the " +
                 "toolkit",
         )
     }
-
-    private suspend fun countClocksSettledBy(toolkit: Toolkit): Int =
-        withContext(Dispatchers.Swing) { EventDispatchHook.subscriberCount(toolkit) }
 
     private companion object {
         val WALL_CLOCK_TIMEOUT = 10.seconds

@@ -1,15 +1,11 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.window
 
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.swing.Swing
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.Tray
+import org.jetbrains.compose.swing.runSwingTest
 import org.junit.jupiter.api.Assumptions.assumeFalse
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import java.awt.GraphicsEnvironment
@@ -31,7 +27,7 @@ import kotlin.time.Duration.Companion.seconds
  */
 class ApplicationWindowKeepAliveTest {
     @Test
-    fun applicationStaysAliveWhileAWindowIsOpenThenExitsOnRequest() = runBlocking {
+    fun applicationStaysAliveWhileAWindowIsOpenThenExitsOnRequest() = runSwingTest(timeout = EXIT_TIMEOUT) {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
         lateinit var scope: ApplicationScope
         val appJob =
@@ -44,13 +40,13 @@ class ApplicationWindowKeepAliveTest {
         settleApplication()
         assertTrue(appJob.isActive, "application exited while a Window was still in the composition")
 
-        withContext(Dispatchers.Swing) { scope.exitApplication() }
-        withTimeout(EXIT_TIMEOUT) { appJob.join() }
+        scope.exitApplication()
+        appJob.join()
         assertTrue(appJob.isCompleted, "application did not exit after exitApplication()")
     }
 
     @Test
-    fun applicationStaysAliveWhileADialogIsOpenThenExitsOnRequest() = runBlocking {
+    fun applicationStaysAliveWhileADialogIsOpenThenExitsOnRequest() = runSwingTest(timeout = EXIT_TIMEOUT) {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
         lateinit var scope: ApplicationScope
         val appJob =
@@ -63,13 +59,13 @@ class ApplicationWindowKeepAliveTest {
         settleApplication()
         assertTrue(appJob.isActive, "application exited while a Dialog was still in the composition")
 
-        withContext(Dispatchers.Swing) { scope.exitApplication() }
-        withTimeout(EXIT_TIMEOUT) { appJob.join() }
+        scope.exitApplication()
+        appJob.join()
         assertTrue(appJob.isCompleted, "application did not exit after exitApplication()")
     }
 
     @Test
-    fun applicationStaysAliveWhileATrayIsPresentThenExitsOnRequest() = runBlocking {
+    fun applicationStaysAliveWhileATrayIsPresentThenExitsOnRequest() = runSwingTest(timeout = EXIT_TIMEOUT) {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
         assumeTrue(SystemTray.isSupported(), "Registering a tray icon requires a platform system tray")
         val icon = BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB)
@@ -85,34 +81,30 @@ class ApplicationWindowKeepAliveTest {
             settleApplication()
             assertTrue(appJob.isActive, "application exited while a Tray was still in the composition")
 
-            withContext(Dispatchers.Swing) { scope.exitApplication() }
-            withTimeout(EXIT_TIMEOUT) { appJob.join() }
+            scope.exitApplication()
+            appJob.join()
             assertTrue(appJob.isCompleted, "application did not exit after exitApplication()")
         } finally {
             // The tray icon is a real peer in the platform's status area; canceling the application
             // on every exit path disposes its composition and removes the icon, so a failure cannot
             // leak the icon into the user's environment.
             appJob.cancel()
-            withTimeout(EXIT_TIMEOUT) { appJob.join() }
+            appJob.join()
         }
     }
 
     /**
-     * Settles the freshly launched application without waiting on the wall clock: each round trip
-     * hands the event dispatch thread a turn (running the application's queued composition and effect
-     * work) and then yields this scope so a completed application job can resume and be observed. An
-     * application with no reason to stay open completes well within these bounded round trips, so
-     * asserting the job is still active afterwards is meaningful.
+     * Settling takes a bounded number of event dispatch thread round trips, with no wait on the wall clock.
+     * An application with no reason to stay open completes within them.
+     * The job must therefore still be active afterwards.
      */
     private suspend fun settleApplication() {
-        repeat(SETTLE_ROUND_TRIPS) {
-            withContext(Dispatchers.Swing) { yield() }
+        repeat(80) {
             yield()
         }
     }
 
     private companion object {
-        const val SETTLE_ROUND_TRIPS: Int = 40
         val EXIT_TIMEOUT = 5.seconds
     }
 }

@@ -27,13 +27,13 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.modifier.listener.propertyChangeListener
 import org.jetbrains.compose.swing.node.SwingComponentNode
+import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.test.ComposeSwingTest
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.jetbrains.compose.swing.tooling.findDeclaringGroup
 import org.jetbrains.compose.swing.tooling.isDebugInspectorInfoEnabled
 import java.awt.Component
 import javax.swing.SpinnerNumberModel
-import javax.swing.SwingUtilities
 import javax.swing.event.ChangeListener
 import javax.swing.event.DocumentListener
 import javax.swing.text.DocumentFilter
@@ -52,9 +52,7 @@ import kotlin.test.assertNotNull
  */
 class CatalogChainInspectionTest {
     @AfterTest
-    fun turnInspectionOff() {
-        SwingUtilities.invokeAndWait { isDebugInspectorInfoEnabled = false }
-    }
+    fun turnInspectionOff() = runSwingTest { isDebugInspectorInfoEnabled = false }
 
     @Test
     fun everyWidgetCarriesTheChainItWasGivenOnce() = runComposeSwingTest {

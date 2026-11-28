@@ -13,9 +13,8 @@ import androidx.compose.runtime.tooling.CompositionRegistrationObserver
 import androidx.compose.runtime.tooling.ObservableComposition
 import androidx.compose.runtime.tooling.observe
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.window.LocalWindow
 import org.jetbrains.compose.swing.window.Window
 import org.jetbrains.compose.swing.window.awaitApplication
@@ -35,26 +34,24 @@ import kotlin.time.Duration.Companion.seconds
  */
 class ApplicationRecomposerTest {
     @Test
-    fun aWindowComposingUnderAnApplicationIsRefusedARecomposerOfItsOwn() = runBlocking {
+    fun aWindowComposingUnderAnApplicationIsRefusedARecomposerOfItsOwn() = runSwingTest(timeout = SETTLE_TIMEOUT) {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display to realize a window")
         var refusal: Throwable? = null
         var recomposerMinted = true
         var foundOnTheWindow: Recomposer? = null
         var applicationRecomposer: Recomposer? = null
 
-        withTimeout(SETTLE_TIMEOUT) {
-            awaitApplication {
-                applicationRecomposer = recomposer
-                Window(onCloseRequest = ::exitApplication, visible = false) {
-                    val peer = LocalWindow.current
-                    LaunchedEffect(peer) {
-                        // The application's effects run on the EDT, which is where a window is asked
-                        // what recomposer it has.
-                        refusal = runCatching { peer?.compositionContext() }.exceptionOrNull()
-                        recomposerMinted = peer?.swingRecomposerOrNull() != null
-                        foundOnTheWindow = peer?.findRecomposer()
-                        exitApplication()
-                    }
+        awaitApplication {
+            applicationRecomposer = recomposer
+            Window(onCloseRequest = ::exitApplication, visible = false) {
+                val peer = LocalWindow.current
+                LaunchedEffect(peer) {
+                    // The application's effects run on the EDT, which is where a window is asked
+                    // what recomposer it has.
+                    refusal = runCatching { peer?.compositionContext() }.exceptionOrNull()
+                    recomposerMinted = peer?.swingRecomposerOrNull() != null
+                    foundOnTheWindow = peer?.findRecomposer()
+                    exitApplication()
                 }
             }
         }
@@ -85,21 +82,19 @@ class ApplicationRecomposerTest {
      */
     @OptIn(ExperimentalComposeRuntimeApi::class)
     @Test
-    fun anApplicationComposesOnTheRecomposerItsScopeHandsOut() = runBlocking {
+    fun anApplicationComposesOnTheRecomposerItsScopeHandsOut() = runSwingTest(timeout = SETTLE_TIMEOUT) {
         val registered = compositionCollector()
         var reported = 0
 
-        withTimeout(SETTLE_TIMEOUT) {
-            awaitApplication {
-                SideEffect(Unit) {
-                    val handle = recomposer.observe(registered.observer)
-                    try {
-                        reported = registered.compositions.size
-                    } finally {
-                        handle.dispose()
-                    }
-                    exitApplication()
+        awaitApplication {
+            SideEffect(Unit) {
+                val handle = recomposer.observe(registered.observer)
+                try {
+                    reported = registered.compositions.size
+                } finally {
+                    handle.dispose()
                 }
+                exitApplication()
             }
         }
 
@@ -112,18 +107,18 @@ class ApplicationRecomposerTest {
 
     @OptIn(ExperimentalComposeRuntimeApi::class)
     @Test
-    fun aWindowDeclaredInAnApplicationComposesOnTheRecomposerItsScopeHandsOut() = runBlocking {
-        assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display to realize a window")
+    fun aWindowDeclaredInAnApplicationComposesOnTheRecomposerItsScopeHandsOut() =
+        runSwingTest(timeout = SETTLE_TIMEOUT) {
+            assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display to realize a window")
 
-        // A composition registers with the recomposer at the root of its context chain. So a registration
-        // arriving at an observer of ApplicationScope.recomposer exactly when a window is declared is what
-        // says that window's content composes on that very recomposer: the scope hands out the one the
-        // window runs on, not a recomposer of its own that drives nothing.
-        val registered = compositionCollector()
-        var beforeWindow = 0
-        var afterWindow = 0
+            // A composition registers with the recomposer at the root of its context chain. So a registration
+            // arriving at an observer of ApplicationScope.recomposer exactly when a window is declared is what
+            // says that window's content composes on that very recomposer: the scope hands out the one the
+            // window runs on, not a recomposer of its own that drives nothing.
+            val registered = compositionCollector()
+            var beforeWindow = 0
+            var afterWindow = 0
 
-        withTimeout(SETTLE_TIMEOUT) {
             awaitApplication {
                 var isWindowDeclared by remember { mutableStateOf(false) }
 
@@ -149,19 +144,18 @@ class ApplicationRecomposerTest {
                     }
                 }
             }
-        }
 
-        assertTrue(
-            beforeWindow >= 1,
-            "the application's own composition must be registered on the recomposer its scope hands out, " +
-                "but that recomposer reported $beforeWindow compositions",
-        )
-        assertTrue(
-            afterWindow > beforeWindow,
-            "declaring a window must register its content composition on the recomposer the application's " +
-                "scope hands out, but that recomposer went from $beforeWindow compositions to $afterWindow",
-        )
-    }
+            assertTrue(
+                beforeWindow >= 1,
+                "the application's own composition must be registered on the recomposer its scope hands out, " +
+                    "but that recomposer reported $beforeWindow compositions",
+            )
+            assertTrue(
+                afterWindow > beforeWindow,
+                "declaring a window must register its content composition on the recomposer the application's " +
+                    "scope hands out, but that recomposer went from $beforeWindow compositions to $afterWindow",
+            )
+        }
 
     /** Collects the compositions a [CompositionRegistrationObserver] is told about, newest last. */
     private fun compositionCollector(): CompositionCollector = CompositionCollector()

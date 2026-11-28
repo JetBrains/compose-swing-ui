@@ -14,8 +14,6 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.jetbrains.compose.swing.ExclusiveWindowSystem
 import org.jetbrains.compose.swing.assumeFrameDeiconifies
 import org.jetbrains.compose.swing.assumeFrameIconifies
@@ -711,18 +709,16 @@ class CompositionLifecycleTest {
     }
 
     @Test
-    fun contentOfAWindowDeclaredUnderApplicationReadsAnOwner() = runBlocking {
+    fun contentOfAWindowDeclaredUnderApplicationReadsAnOwner() = runSwingTest(timeout = APPLICATION_TIMEOUT) {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
         val windowContent = LifecycleReader()
         // An application composition is no composition root of the Swing tree and publishes no owner,
         // while reading LocalLifecycleOwner where none is published throws. The window stating one of
         // its own is what makes the declarative entry point readable at all.
-        withTimeout(APPLICATION_TIMEOUT) {
-            awaitApplication {
-                Window(onCloseRequest = ::exitApplication, title = APPLICATION_TITLE, visible = false) {
-                    windowContent.Observe()
-                    SideEffect(Unit) { exitApplication() }
-                }
+        awaitApplication {
+            Window(onCloseRequest = ::exitApplication, title = APPLICATION_TITLE, visible = false) {
+                windowContent.Observe()
+                SideEffect(Unit) { exitApplication() }
             }
         }
 

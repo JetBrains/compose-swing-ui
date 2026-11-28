@@ -4,10 +4,10 @@ package org.jetbrains.compose.swing.foundation.layout
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.node.SwingComponentNode
+import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.jetbrains.compose.swing.tooling.findDeclaringGroup
 import org.jetbrains.compose.swing.tooling.isDebugInspectorInfoEnabled
-import javax.swing.SwingUtilities
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,9 +16,7 @@ import kotlin.test.assertNotNull
 /** What a tool reading a [Layout]'s declared modifier chain is shown. */
 class LayoutInspectionTest {
     @AfterTest
-    fun turnInspectionOff() {
-        SwingUtilities.invokeAndWait { isDebugInspectorInfoEnabled = false }
-    }
+    fun turnInspectionOff() = runSwingTest { isDebugInspectorInfoEnabled = false }
 
     /** A tool reads the caller's elements, and [Layout] appends none of its own. */
     @Test

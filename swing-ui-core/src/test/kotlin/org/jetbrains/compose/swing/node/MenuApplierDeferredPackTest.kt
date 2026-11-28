@@ -1,10 +1,11 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.node
 
+import kotlinx.coroutines.yield
+import org.jetbrains.compose.swing.runSwingTest
 import javax.swing.JMenu
 import javax.swing.JMenuItem
 import javax.swing.JPopupMenu
-import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -52,20 +53,18 @@ class MenuApplierDeferredPackTest {
     }
 
     @Test
-    fun aDetachDispatchedAfterThePassIsCoveredByTheDeferredPack() {
+    fun aDetachDispatchedAfterThePassIsCoveredByTheDeferredPack() = runSwingTest {
         val popup = RecordingPopup()
         val applier = MenuApplier(CreatedNodeHolder(popup).attachedTo(TestCompositionOwner()))
         val first = CreatedNodeHolder(JMenuItem("first"))
 
-        SwingUtilities.invokeAndWait {
-            applier.pass {
-                insertBottomUp(0, first)
-                insertBottomUp(1, CreatedNodeHolder(JMenuItem("second")))
-            }
-            first.onDeactivate()
+        applier.pass {
+            insertBottomUp(0, first)
+            insertBottomUp(1, CreatedNodeHolder(JMenuItem("second")))
         }
+        first.onDeactivate()
         // Drain the queue: the pack the pass scheduled runs before this returns.
-        SwingUtilities.invokeAndWait {}
+        yield()
 
         assertEquals(
             listOf(2, 1),
@@ -75,15 +74,13 @@ class MenuApplierDeferredPackTest {
     }
 
     @Test
-    fun passesAppliedInOneTurnShareOneDeferredPack() {
+    fun passesAppliedInOneTurnShareOneDeferredPack() = runSwingTest {
         val popup = RecordingPopup()
         val applier = MenuApplier(CreatedNodeHolder(popup).attachedTo(TestCompositionOwner()))
 
-        SwingUtilities.invokeAndWait {
-            applier.pass { insertBottomUp(0, CreatedNodeHolder(JMenuItem("first"))) }
-            applier.pass { insertBottomUp(1, CreatedNodeHolder(JMenuItem("second"))) }
-        }
-        SwingUtilities.invokeAndWait {}
+        applier.pass { insertBottomUp(0, CreatedNodeHolder(JMenuItem("first"))) }
+        applier.pass { insertBottomUp(1, CreatedNodeHolder(JMenuItem("second"))) }
+        yield()
 
         assertEquals(
             listOf(1, 2, 2),
@@ -93,16 +90,14 @@ class MenuApplierDeferredPackTest {
     }
 
     @Test
-    fun aPassThatChangesNoContainerStillPacksTheShowingPopup() {
+    fun aPassThatChangesNoContainerStillPacksTheShowingPopup() = runSwingTest {
         val popup = RecordingPopup()
         val applier = MenuApplier(CreatedNodeHolder(popup).attachedTo(TestCompositionOwner()))
 
-        SwingUtilities.invokeAndWait {
-            applier.pass { insertBottomUp(0, CreatedNodeHolder(JMenuItem("only"))) }
-            // The shape a pass takes when only an update block ran: no menu container was touched.
-            applier.pass { }
-        }
-        SwingUtilities.invokeAndWait {}
+        applier.pass { insertBottomUp(0, CreatedNodeHolder(JMenuItem("only"))) }
+        // The shape a pass takes when only an update block ran: no menu container was touched.
+        applier.pass { }
+        yield()
 
         assertEquals(
             listOf(1, 1, 1),
@@ -113,21 +108,19 @@ class MenuApplierDeferredPackTest {
     }
 
     @Test
-    fun thePackWalkReachesASubmenusOwnPopup() {
+    fun thePackWalkReachesASubmenusOwnPopup() = runSwingTest {
         val popup = RecordingPopup()
         val applier = MenuApplier(CreatedNodeHolder(popup).attachedTo(TestCompositionOwner()))
         val submenu = RecordingMenu()
         val menuHolder = CreatedNodeHolder(submenu)
 
-        SwingUtilities.invokeAndWait {
-            applier.pass { insertBottomUp(0, menuHolder) }
-            applier.pass {
-                down(menuHolder)
-                insertBottomUp(0, CreatedNodeHolder(JMenuItem("nested")))
-                up()
-            }
+        applier.pass { insertBottomUp(0, menuHolder) }
+        applier.pass {
+            down(menuHolder)
+            insertBottomUp(0, CreatedNodeHolder(JMenuItem("nested")))
+            up()
         }
-        SwingUtilities.invokeAndWait {}
+        yield()
 
         assertEquals(
             listOf(0, 1, 1),

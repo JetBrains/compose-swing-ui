@@ -30,6 +30,7 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.node.SwingComponentNode
 import org.jetbrains.compose.swing.node.SwingNode
+import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.setContent
 import org.jetbrains.compose.swing.test.interaction.assertIsOfType
 import org.jetbrains.compose.swing.test.interaction.assertProperty
@@ -42,7 +43,6 @@ import java.io.StringWriter
 import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JPanel
-import javax.swing.SwingUtilities
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -85,7 +85,7 @@ class ComponentInspectionTest {
 
     @AfterTest
     fun turnInspectionOff() {
-        SwingUtilities.invokeAndWait { isDebugInspectorInfoEnabled = false }
+        runSwingTest { isDebugInspectorInfoEnabled = false }
         Composer.setDiagnosticStackTraceMode(ComposeStackTraceMode.None)
     }
 

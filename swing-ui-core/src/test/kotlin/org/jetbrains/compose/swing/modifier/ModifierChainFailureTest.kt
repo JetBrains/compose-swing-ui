@@ -46,7 +46,6 @@ import org.junit.jupiter.api.TestFactory
 import java.awt.Component
 import javax.swing.JLabel
 import javax.swing.JPanel
-import javax.swing.SwingUtilities
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -213,11 +212,11 @@ class ModifierChainFailureTest {
         private val watched = nodes.firstNotNullOfOrNull { it.watched }
 
         fun run() {
-            SwingUtilities.invokeAndWait { isDebugInspectorInfoEnabled = inspector }
+            runSwingTest { isDebugInspectorInfoEnabled = inspector }
             try {
                 if (trigger is Trigger.Dispose) dispose(trigger.diagnostics) else remove()
             } finally {
-                SwingUtilities.invokeAndWait { isDebugInspectorInfoEnabled = false }
+                runSwingTest { isDebugInspectorInfoEnabled = false }
             }
         }
 

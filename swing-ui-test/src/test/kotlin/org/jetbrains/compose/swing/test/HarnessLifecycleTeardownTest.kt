@@ -13,6 +13,7 @@ import org.jetbrains.compose.swing.components.modifier.listener.changeListener
 import org.jetbrains.compose.swing.core.findLifecycleOwner
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.SwingNode
+import org.jetbrains.compose.swing.runSwingTest
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.DynamicTest.dynamicTest
 import org.junit.jupiter.api.TestFactory
@@ -128,7 +129,7 @@ class HarnessLifecycleTeardownTest {
      */
     private fun assertTeardown(case: Case) {
         var enclosingHandler: Thread.UncaughtExceptionHandler? = null
-        SwingUtilities.invokeAndWait { enclosingHandler = Thread.currentThread().uncaughtExceptionHandler }
+        runSwingTest { enclosingHandler = Thread.currentThread().uncaughtExceptionHandler }
         val run = Run(case)
 
         val expected = case.endsWith.firstOrNull()
@@ -142,7 +143,7 @@ class HarnessLifecycleTeardownTest {
             assertEquals(case.endsWith.drop(1), thrown.suppressed.toList())
         }
 
-        SwingUtilities.invokeAndWait {
+        runSwingTest {
             assertEquals(Lifecycle.State.DESTROYED, run.owner.lifecycle.currentState)
             assertEquals(1, run.destroys)
             assertEquals(Lifecycle.State.DESTROYED, run.stateInDispose)

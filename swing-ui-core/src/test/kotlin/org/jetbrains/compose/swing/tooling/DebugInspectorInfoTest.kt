@@ -24,6 +24,7 @@ import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.node.CreatedNodeHolder
 import org.jetbrains.compose.swing.node.SwingApplier
 import org.jetbrains.compose.swing.node.SwingComponentNode
+import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.setContent
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
@@ -37,7 +38,6 @@ import javax.swing.JPanel
 import javax.swing.JSlider
 import javax.swing.JTabbedPane
 import javax.swing.JTextField
-import javax.swing.SwingUtilities
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -72,7 +72,7 @@ class DebugInspectorInfoTest {
 
     @AfterTest
     fun turnInspectionOff() {
-        SwingUtilities.invokeAndWait { isDebugInspectorInfoEnabled = false }
+        runSwingTest { isDebugInspectorInfoEnabled = false }
         Composer.setDiagnosticStackTraceMode(ComposeStackTraceMode.None)
     }
 
@@ -437,7 +437,7 @@ class DebugInspectorInfoTest {
             // has finished unwinding - which happens on the event dispatch thread, after the test body it
             // belonged to returned. Letting that thread run first keeps this a question about what this
             // library holds, rather than a race with a teardown still in flight.
-            SwingUtilities.invokeAndWait { }
+            runSwingTest { }
             System.gc()
         }
 

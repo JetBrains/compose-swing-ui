@@ -146,11 +146,11 @@ class EventDispatchThreadContractTest {
     fun recomposerDisposalOffTheEventDispatchThreadFailsFast() {
         val panel = JPanel()
         lateinit var recomposer: SwingRecomposer
-        SwingUtilities.invokeAndWait { recomposer = SwingRecomposer.create(panel) }
+        runSwingTest { recomposer = SwingRecomposer.create(panel) }
         try {
             assertRejectedOffEdt { recomposer.dispose() }
         } finally {
-            SwingUtilities.invokeAndWait { recomposer.dispose() }
+            runSwingTest { recomposer.dispose() }
         }
     }
 
@@ -216,7 +216,7 @@ class EventDispatchThreadContractTest {
         val watched = mutableIntStateOf(0)
         lateinit var recomposer: SwingRecomposer
         var created: ObservingProbeNode? = null
-        SwingUtilities.invokeAndWait {
+        runSwingTest {
             recomposer = SwingRecomposer.create(panel)
             panel.setContent(parent = recomposer.compositionContext) {
                 Panel(modifier = SwingModifier then ObservingProbe { created = it }) { }
@@ -228,14 +228,14 @@ class EventDispatchThreadContractTest {
             assertRejectedOffEdt { node.observeReads<ObservingProbeNode>({ it.changes++ }) { watched.intValue } }
             assertRejectedOffEdt { node.requestAfterValidation<ObservingProbeNode> { } }
 
-            SwingUtilities.invokeAndWait {
+            runSwingTest {
                 watched.intValue = 1
                 Snapshot.sendApplyNotifications()
+                yield()
+                assertEquals(0, node.changes, "a call rejected off the Event Dispatch Thread must record no read")
             }
-            SwingUtilities.invokeAndWait { }
-            assertEquals(0, node.changes, "a call rejected off the Event Dispatch Thread must record no read")
         } finally {
-            SwingUtilities.invokeAndWait { recomposer.dispose() }
+            runSwingTest { recomposer.dispose() }
         }
     }
 

@@ -18,7 +18,6 @@ import org.jetbrains.compose.swing.setContent
 import org.jetbrains.compose.swing.singleWidget
 import javax.swing.JCheckBox
 import javax.swing.JPanel
-import javax.swing.SwingUtilities
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertFalse
@@ -45,35 +44,38 @@ class SettleOnACallersRecomposerTest {
 
     @AfterTest
     fun tearDown() {
-        SwingUtilities.invokeAndWait { mounted?.dispose() }
         recomposer.cancel()
         scope.cancel()
     }
 
     @Test
     fun aReportedChangeIsPutBackOnTheCallersOwnCadence() = runSwingTest {
-        val composition = JPanel()
-        var reported = false
-        mounted =
-            composition.setContent(parent = recomposer) {
-                CheckBox(text = "box", checked = false, onCheckedChange = { reported = true })
-            }
-        val box = singleWidget(composition, JCheckBox::class.java)
+        try {
+            val composition = JPanel()
+            var reported = false
+            mounted =
+                composition.setContent(parent = recomposer) {
+                    CheckBox(text = "box", checked = false, onCheckedChange = { reported = true })
+                }
+            val box = singleWidget(composition, JCheckBox::class.java)
 
-        box.doClick()
+            box.doClick()
 
-        assertTrue(reported, "the change must reach the caller from a composition on a recomposer of their own")
-        assertTrue(
-            box.isSelected,
-            "the caller adopted nothing and drove no frame, so nothing can have put the declaration back yet",
-        )
+            assertTrue(reported, "the change must reach the caller from a composition on a recomposer of their own")
+            assertTrue(
+                box.isSelected,
+                "the caller adopted nothing and drove no frame, so nothing can have put the declaration back yet",
+            )
 
-        driveCallersCadence()
+            driveCallersCadence()
 
-        assertFalse(
-            box.isSelected,
-            "the declaration must be put back on the cadence the caller drives",
-        )
+            assertFalse(
+                box.isSelected,
+                "the declaration must be put back on the cadence the caller drives",
+            )
+        } finally {
+            mounted?.dispose()
+        }
     }
 
     /**

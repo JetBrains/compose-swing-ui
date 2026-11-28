@@ -4,8 +4,8 @@ package org.jetbrains.compose.swing.window
 import androidx.compose.runtime.SideEffect
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.test.runTest
+import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -25,22 +25,21 @@ import kotlin.time.Duration.Companion.seconds
  * requests exit, and the scope-bound coroutine variant completes its job.
  */
 class ApplicationLifecycleTest {
+    // The documented main function awaits the application off the event dispatch thread.
     @Test
-    fun awaitApplicationRunsContentThenReturnsWhenExitIsRequested() = runBlocking {
+    fun awaitApplicationRunsContentThenReturnsWhenExitIsRequested() = runTest(timeout = WALL_CLOCK_TIMEOUT) {
+        assertFalse(SwingUtilities.isEventDispatchThread(), "the test awaits the application off the EDT")
         var contentComposed = false
         var sawWindow = true
 
-        // Bounded so a lifecycle that never settles fails fast instead of hanging the suite.
-        withTimeout(WALL_CLOCK_TIMEOUT) {
-            awaitApplication {
-                contentComposed = true
-                // LocalWindow is null under a bare application scope that has created no Window;
-                // read it to prove the documented default reaches application-scope content.
-                sawWindow = LocalWindow.current != null
-                SideEffect(Unit) {
-                    // Requesting exit drops the content and lets awaitApplication unwind.
-                    exitApplication()
-                }
+        awaitApplication {
+            contentComposed = true
+            // LocalWindow is null under a bare application scope that has created no Window;
+            // read it to prove the documented default reaches application-scope content.
+            sawWindow = LocalWindow.current != null
+            SideEffect(Unit) {
+                // Requesting exit drops the content and lets awaitApplication unwind.
+                exitApplication()
             }
         }
 
@@ -51,12 +50,14 @@ class ApplicationLifecycleTest {
         )
     }
 
+    // launchApplication must be called off the event dispatch thread.
     @Test
-    fun launchApplicationCompletesItsJobWhenExitIsRequested() = runBlocking {
+    fun launchApplicationCompletesItsJobWhenExitIsRequested() = runTest(timeout = WALL_CLOCK_TIMEOUT) {
+        assertFalse(SwingUtilities.isEventDispatchThread(), "the test launches the application off the EDT")
         val scope = CoroutineScope(coroutineContext + Job())
         try {
             val job = scope.launchApplication { SideEffect(Unit) { exitApplication() } }
-            withTimeout(WALL_CLOCK_TIMEOUT) { job.join() }
+            job.join()
             assertTrue(job.isCompleted, "the launched application job must complete after exit")
         } finally {
             scope.coroutineContext[Job]?.cancel()

@@ -9,12 +9,12 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.applyModifierDiff
 import org.jetbrains.compose.swing.modifier.layout.RawParentProtocol
 import org.jetbrains.compose.swing.modifier.layout.slot
+import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.servedRepaintsOf
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.TestFactory
 import java.awt.Color
 import java.awt.Container
-import java.awt.EventQueue
 import javax.swing.JLayeredPane
 import javax.swing.JMenu
 import javax.swing.JMenuBar
@@ -160,15 +160,11 @@ class RepaintedRegionsTest {
         minimal: Boolean = true,
         change: () -> ServedRepaints,
     ): DynamicTest = DynamicTest.dynamicTest(name) {
-        var failure: Throwable? = null
-        EventQueue.invokeAndWait {
-            runCatching {
-                val served = change()
-                served.assertShowsTheTruth(name)
-                if (minimal) served.assertIsMinimal(name)
-            }.onFailure { failure = it }
+        runSwingTest {
+            val served = change()
+            served.assertShowsTheTruth(name)
+            if (minimal) served.assertIsMinimal(name)
         }
-        failure?.let { throw it }
     }
 
     private fun applierOver(root: Container): SwingApplier = SwingApplier(CreatedNodeHolder(root).attachedTo(owner()))

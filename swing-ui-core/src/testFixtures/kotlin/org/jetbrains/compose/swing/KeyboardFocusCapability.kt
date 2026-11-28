@@ -8,7 +8,6 @@ import java.awt.Frame
 import java.awt.GraphicsEnvironment
 import java.awt.Window
 import javax.swing.JFrame
-import javax.swing.SwingUtilities
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -84,22 +83,22 @@ private val someWindowCanBeFocused: Boolean by lazy { probeKeyboardFocus() }
 
 private fun probeKeyboardFocus(): Boolean {
     if (GraphicsEnvironment.isHeadless()) return false
-    val cell = arrayOfNulls<JFrame>(1)
-    onEventDispatchThread {
-        cell[0] =
+    var focused = false
+    runSwingTest {
+        val probe =
             JFrame("keyboard focus capability probe").apply {
                 setSize(PROBE_SIDE, PROBE_SIDE)
                 isVisible = true
                 toFront()
                 requestFocus()
             }
+        try {
+            focused = awaitFocused(probe, FOCUS_TIMEOUT)
+        } finally {
+            probe.dispose()
+        }
     }
-    val probe = checkNotNull(cell[0]) { "the probe window must have been created" }
-    return try {
-        awaitFocusedBlocking(probe)
-    } finally {
-        onEventDispatchThread { probe.dispose() }
-    }
+    return focused
 }
 
 private suspend fun awaitFocused(
@@ -115,19 +114,6 @@ private suspend fun awaitFocused(
 }
 
 /**
- * Blocking counterpart of [awaitFocused] for the probe, which runs on the test's own thread with the
- * event dispatch thread free to deliver the activation.
- */
-private fun awaitFocusedBlocking(probe: JFrame): Boolean {
-    val deadline = TimeSource.Monotonic.markNow() + FOCUS_TIMEOUT
-    while (!deadline.hasPassedNow()) {
-        if (readOnEventDispatchThread { probe.isFocused }) return true
-        Thread.sleep(POLL_INTERVAL.inWholeMilliseconds)
-    }
-    return false
-}
-
-/**
  * Names the window in the skip message, so which window went unfocused is readable from the report. A
  * frame's title is what identifies it to a reader; a window without one falls back to its component name,
  * which AWT generates from the class's own prefix and a counter when none was set.
@@ -135,14 +121,6 @@ private fun awaitFocusedBlocking(probe: JFrame): Boolean {
 private fun Window.describe(): String {
     val label = if (this is Frame && !title.isNullOrEmpty()) title else name
     return "window '$label'"
-}
-
-private fun onEventDispatchThread(block: () -> Unit): Unit = SwingUtilities.invokeAndWait(block)
-
-private fun readOnEventDispatchThread(read: () -> Boolean): Boolean {
-    val value = BooleanArray(1)
-    SwingUtilities.invokeAndWait { value[0] = read() }
-    return value[0]
 }
 
 /**

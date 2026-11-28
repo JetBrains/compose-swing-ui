@@ -2,10 +2,9 @@
 package org.jetbrains.compose.swing.node
 
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import java.lang.reflect.InvocationTargetException
+import org.jetbrains.compose.swing.runSwingTest
 import javax.swing.CellRendererPane
 import javax.swing.JPanel
-import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -42,16 +41,14 @@ class AfterValidationActionTest {
     }
 
     @Test
-    fun rejectsANodeOwnedByAnotherCompositionBeforeRunningItsCallback() {
+    fun rejectsANodeOwnedByAnotherCompositionBeforeRunningItsCallback() = runSwingTest {
         val owner = TestCompositionOwner()
         val other = TestCompositionOwner()
         val (_, node) = attachedNode(owner)
         var calls = 0
 
-        SwingUtilities.invokeAndWait {
-            assertFailsWith<IllegalStateException> {
-                other.requestAfterValidation(node) { calls++ }
-            }
+        assertFailsWith<IllegalStateException> {
+            other.requestAfterValidation(node) { calls++ }
         }
 
         assertEquals(0, calls)
@@ -61,16 +58,14 @@ class AfterValidationActionTest {
     }
 
     @Test
-    fun rejectsLayoutInvalidationForAnotherCompositionsComponent() {
+    fun rejectsLayoutInvalidationForAnotherCompositionsComponent() = runSwingTest {
         val owner = TestCompositionOwner()
         val other = TestCompositionOwner()
         val component = LayoutPanel()
         val holder = CreatedNodeHolder(component).attachedTo(owner)
 
-        SwingUtilities.invokeAndWait {
-            component.resetCounts()
-            assertFailsWith<IllegalStateException> { other.invalidateLayout(holder) }
-        }
+        component.resetCounts()
+        assertFailsWith<IllegalStateException> { other.invalidateLayout(holder) }
 
         assertEquals(0, component.invalidations)
         assertEquals(0, component.revalidations)
@@ -80,16 +75,14 @@ class AfterValidationActionTest {
     }
 
     @Test
-    fun disposingAnOwnerPreventsImmediateRequestsFromRunning() {
+    fun disposingAnOwnerPreventsImmediateRequestsFromRunning() = runSwingTest {
         val posted = mutableListOf<() -> Unit>()
         val owner = TestCompositionOwner(AfterValidationCoordinator(posted::add))
         val (_, node) = attachedNode(owner)
         var calls = 0
 
-        SwingUtilities.invokeAndWait {
-            owner.dispose()
-            owner.requestAfterValidation(node) { calls++ }
-        }
+        owner.dispose()
+        owner.requestAfterValidation(node) { calls++ }
 
         assertEquals(0, calls)
         assertEquals(0, posted.size)
@@ -97,15 +90,13 @@ class AfterValidationActionTest {
     }
 
     @Test
-    fun runsImmediatelyWhenTheTreeLockIsNotHeld() {
+    fun runsImmediatelyWhenTheTreeLockIsNotHeld() = runSwingTest {
         val posted = mutableListOf<() -> Unit>()
         val owner = TestCompositionOwner(AfterValidationCoordinator(posted::add))
         val (_, node) = attachedNode(owner)
         var calls = 0
 
-        SwingUtilities.invokeAndWait {
-            node.requestAfterValidation { calls++ }
-        }
+        node.requestAfterValidation { calls++ }
 
         assertEquals(1, calls)
         assertEquals(0, posted.size)
@@ -114,29 +105,27 @@ class AfterValidationActionTest {
     }
 
     @Test
-    fun anImmediateRequestCancelsTheSameQueuedCallback() {
+    fun anImmediateRequestCancelsTheSameQueuedCallback() = runSwingTest {
         val posted = mutableListOf<() -> Unit>()
         val owner = TestCompositionOwner(AfterValidationCoordinator(posted::add))
         val (component, node) = attachedNode(owner)
         var calls = 0
         val action: (RequestNode) -> Unit = { calls++ }
 
-        SwingUtilities.invokeAndWait {
-            synchronized(component.treeLock) { node.requestAfterValidation(action) }
-        }
+        synchronized(component.treeLock) { node.requestAfterValidation(action) }
         assertEquals(1, posted.size)
 
-        SwingUtilities.invokeAndWait { node.requestAfterValidation(action) }
+        node.requestAfterValidation(action)
         assertEquals(1, calls)
 
-        SwingUtilities.invokeAndWait { posted.removeAt(0)() }
+        posted.removeAt(0)()
         assertEquals(1, calls)
         node.detach()
         owner.dispose()
     }
 
     @Test
-    fun defersAndDeduplicatesByNodeAndCallbackIdentity() {
+    fun defersAndDeduplicatesByNodeAndCallbackIdentity() = runSwingTest {
         val posted = mutableListOf<() -> Unit>()
         val owner = TestCompositionOwner(AfterValidationCoordinator(posted::add))
         val (component, first) = attachedNode(owner)
@@ -146,18 +135,16 @@ class AfterValidationActionTest {
         val action: (RequestNode) -> Unit = called::add
         val otherAction: (RequestNode) -> Unit = otherCalls::add
 
-        SwingUtilities.invokeAndWait {
-            synchronized(component.treeLock) {
-                first.requestAfterValidation(action)
-                first.requestAfterValidation(action)
-                first.requestAfterValidation(otherAction)
-                second.requestAfterValidation(action)
-            }
+        synchronized(component.treeLock) {
+            first.requestAfterValidation(action)
+            first.requestAfterValidation(action)
+            first.requestAfterValidation(otherAction)
+            second.requestAfterValidation(action)
         }
 
         assertEquals(0, called.size)
         assertEquals(1, posted.size)
-        SwingUtilities.invokeAndWait { posted.removeAt(0)() }
+        posted.removeAt(0)()
 
         assertEquals(2, called.size)
         assertSame(first, called[0])
@@ -169,7 +156,7 @@ class AfterValidationActionTest {
     }
 
     @Test
-    fun twoOwnersShareOneEventQueuePost() {
+    fun twoOwnersShareOneEventQueuePost() = runSwingTest {
         val posted = mutableListOf<() -> Unit>()
         val coordinator = AfterValidationCoordinator(posted::add)
         val firstOwner = TestCompositionOwner(coordinator)
@@ -178,13 +165,11 @@ class AfterValidationActionTest {
         val (secondComponent, second) = attachedNode(secondOwner)
         var calls = 0
 
-        SwingUtilities.invokeAndWait {
-            synchronized(firstComponent.treeLock) { first.requestAfterValidation { calls++ } }
-            synchronized(secondComponent.treeLock) { second.requestAfterValidation { calls++ } }
-        }
+        synchronized(firstComponent.treeLock) { first.requestAfterValidation { calls++ } }
+        synchronized(secondComponent.treeLock) { second.requestAfterValidation { calls++ } }
 
         assertEquals(1, posted.size)
-        SwingUtilities.invokeAndWait { posted.removeAt(0)() }
+        posted.removeAt(0)()
         assertEquals(2, calls)
         first.detach()
         second.detach()
@@ -193,7 +178,7 @@ class AfterValidationActionTest {
     }
 
     @Test
-    fun requestsForAnotherOwnerAlreadyDrainingWaitForTheFollowingTurn() {
+    fun requestsForAnotherOwnerAlreadyDrainingWaitForTheFollowingTurn() = runSwingTest {
         val posted = mutableListOf<() -> Unit>()
         val coordinator = AfterValidationCoordinator(posted::add)
         val firstOwner = TestCompositionOwner(coordinator)
@@ -211,15 +196,13 @@ class AfterValidationActionTest {
             synchronized(secondComponent.treeLock) { second.requestAfterValidation(nextAction) }
         }
 
-        SwingUtilities.invokeAndWait {
-            synchronized(firstComponent.treeLock) { first.requestAfterValidation(triggerAction) }
-            synchronized(secondComponent.treeLock) { second.requestAfterValidation(firstAction) }
-        }
-        SwingUtilities.invokeAndWait { posted.removeAt(0)() }
+        synchronized(firstComponent.treeLock) { first.requestAfterValidation(triggerAction) }
+        synchronized(secondComponent.treeLock) { second.requestAfterValidation(firstAction) }
+        posted.removeAt(0)()
 
         assertEquals(listOf("trigger", "first"), calls)
         assertEquals(1, posted.size)
-        SwingUtilities.invokeAndWait { posted.removeAt(0)() }
+        posted.removeAt(0)()
 
         assertEquals(listOf("trigger", "first", "next"), calls)
         first.detach()
@@ -229,33 +212,29 @@ class AfterValidationActionTest {
     }
 
     @Test
-    fun detachReattachAndOwnerDisposalDropStaleActions() {
+    fun detachReattachAndOwnerDisposalDropStaleActions() = runSwingTest {
         val posted = mutableListOf<() -> Unit>()
         val coordinator = AfterValidationCoordinator(posted::add)
         val owner = TestCompositionOwner(coordinator)
         val (component, node) = attachedNode(owner)
         var calls = 0
 
-        SwingUtilities.invokeAndWait {
-            synchronized(component.treeLock) { node.requestAfterValidation { calls++ } }
-            node.detach()
-            node.attach(CreatedNodeHolder(component).attachedTo(owner))
-        }
-        SwingUtilities.invokeAndWait { posted.removeAt(0)() }
+        synchronized(component.treeLock) { node.requestAfterValidation { calls++ } }
+        node.detach()
+        node.attach(CreatedNodeHolder(component).attachedTo(owner))
+        posted.removeAt(0)()
         assertEquals(0, calls)
 
-        SwingUtilities.invokeAndWait {
-            synchronized(component.treeLock) { node.requestAfterValidation { calls++ } }
-            owner.dispose()
-        }
-        SwingUtilities.invokeAndWait { posted.removeAt(0)() }
+        synchronized(component.treeLock) { node.requestAfterValidation { calls++ } }
+        owner.dispose()
+        posted.removeAt(0)()
 
         assertEquals(0, calls)
         node.detach()
     }
 
     @Test
-    fun requestsMadeWhileDrainingRunOnTheFollowingTurn() {
+    fun requestsMadeWhileDrainingRunOnTheFollowingTurn() = runSwingTest {
         val posted = mutableListOf<() -> Unit>()
         val owner = TestCompositionOwner(AfterValidationCoordinator(posted::add))
         val (component, node) = attachedNode(owner)
@@ -266,14 +245,12 @@ class AfterValidationActionTest {
             synchronized(component.treeLock) { node.requestAfterValidation(secondAction) }
         }
 
-        SwingUtilities.invokeAndWait {
-            synchronized(component.treeLock) { node.requestAfterValidation(firstAction) }
-        }
-        SwingUtilities.invokeAndWait { posted.removeAt(0)() }
+        synchronized(component.treeLock) { node.requestAfterValidation(firstAction) }
+        posted.removeAt(0)()
 
         assertEquals(listOf("first"), calls)
         assertEquals(1, posted.size)
-        SwingUtilities.invokeAndWait { posted.removeAt(0)() }
+        posted.removeAt(0)()
 
         assertEquals(listOf("first", "second"), calls)
         node.detach()
@@ -281,7 +258,7 @@ class AfterValidationActionTest {
     }
 
     @Test
-    fun aReentrantPostedTurnDoesNotSwapBuffersWhileTheCurrentTurnDrains() {
+    fun aReentrantPostedTurnDoesNotSwapBuffersWhileTheCurrentTurnDrains() = runSwingTest {
         val posted = mutableListOf<() -> Unit>()
         val owner = TestCompositionOwner(AfterValidationCoordinator(posted::add))
         val (component, node) = attachedNode(owner)
@@ -294,13 +271,11 @@ class AfterValidationActionTest {
             posted.removeAt(0)()
         }
 
-        SwingUtilities.invokeAndWait {
-            synchronized(component.treeLock) {
-                node.requestAfterValidation(firstAction)
-                node.requestAfterValidation(outerAction)
-            }
+        synchronized(component.treeLock) {
+            node.requestAfterValidation(firstAction)
+            node.requestAfterValidation(outerAction)
         }
-        SwingUtilities.invokeAndWait { posted.removeAt(0)() }
+        posted.removeAt(0)()
 
         assertEquals(listOf("first", "nested", "outer"), calls)
         assertEquals(0, posted.size)
@@ -309,7 +284,7 @@ class AfterValidationActionTest {
     }
 
     @Test
-    fun detachAndReattachDuringDrainDoesNotResurrectTheOldRequest() {
+    fun detachAndReattachDuringDrainDoesNotResurrectTheOldRequest() = runSwingTest {
         val posted = mutableListOf<() -> Unit>()
         val owner = TestCompositionOwner(AfterValidationCoordinator(posted::add))
         val (triggerComponent, trigger) = attachedNode(owner)
@@ -322,15 +297,13 @@ class AfterValidationActionTest {
             synchronized(targetComponent.treeLock) { target.requestAfterValidation(targetAction) }
         }
 
-        SwingUtilities.invokeAndWait {
-            synchronized(triggerComponent.treeLock) { trigger.requestAfterValidation(triggerAction) }
-            synchronized(targetComponent.treeLock) { target.requestAfterValidation(targetAction) }
-        }
-        SwingUtilities.invokeAndWait { posted.removeAt(0)() }
+        synchronized(triggerComponent.treeLock) { trigger.requestAfterValidation(triggerAction) }
+        synchronized(targetComponent.treeLock) { target.requestAfterValidation(targetAction) }
+        posted.removeAt(0)()
 
         assertEquals(0, calls)
         assertEquals(1, posted.size)
-        SwingUtilities.invokeAndWait { posted.removeAt(0)() }
+        posted.removeAt(0)()
 
         assertEquals(1, calls)
         trigger.detach()
@@ -339,7 +312,7 @@ class AfterValidationActionTest {
     }
 
     @Test
-    fun defersInsideACellRendererPaneWhileItsTreeLockIsHeld() {
+    fun defersInsideACellRendererPaneWhileItsTreeLockIsHeld() = runSwingTest {
         val posted = mutableListOf<() -> Unit>()
         val owner = TestCompositionOwner(AfterValidationCoordinator(posted::add))
         val pane = CellRendererPane()
@@ -348,13 +321,11 @@ class AfterValidationActionTest {
         val node = RequestNode().also { it.attach(CreatedNodeHolder(component).attachedTo(owner)) }
         var calls = 0
 
-        SwingUtilities.invokeAndWait {
-            synchronized(component.treeLock) { node.requestAfterValidation { calls++ } }
-        }
+        synchronized(component.treeLock) { node.requestAfterValidation { calls++ } }
 
         assertEquals(0, calls)
         assertEquals(1, posted.size)
-        SwingUtilities.invokeAndWait { posted.removeAt(0)() }
+        posted.removeAt(0)()
 
         assertEquals(1, calls)
         node.detach()
@@ -362,7 +333,7 @@ class AfterValidationActionTest {
     }
 
     @Test
-    fun movingAComponentToAnotherOwnerDropsItsModifierNodesOldRequest() {
+    fun movingAComponentToAnotherOwnerDropsItsModifierNodesOldRequest() = runSwingTest {
         val posted = mutableListOf<() -> Unit>()
         val coordinator = AfterValidationCoordinator(posted::add)
         val owner = TestCompositionOwner(coordinator)
@@ -371,12 +342,10 @@ class AfterValidationActionTest {
         val holder = CreatedNodeHolder(component).attachedTo(owner)
         val node = RequestNode().also { it.attach(holder) }
         var calls = 0
-        SwingUtilities.invokeAndWait {
-            synchronized(component.treeLock) { node.requestAfterValidation { calls++ } }
-            holder.attachedTo(nextOwner)
-        }
+        synchronized(component.treeLock) { node.requestAfterValidation { calls++ } }
+        holder.attachedTo(nextOwner)
         assertEquals(1, posted.size, "moving to another owner keeps the queued drain")
-        SwingUtilities.invokeAndWait { posted.removeAt(0)() }
+        posted.removeAt(0)()
         assertEquals(0, calls, "moving to another owner drops the old modifier request")
         node.detach()
         holder.onRelease()
@@ -385,7 +354,7 @@ class AfterValidationActionTest {
     }
 
     @Test
-    fun aComponentNodeRequestDeferredUnderTheTreeLockRunsOnceUnlessTheNodeDetachesFirst() {
+    fun aComponentNodeRequestDeferredUnderTheTreeLockRunsOnceUnlessTheNodeDetachesFirst() = runSwingTest {
         val posted = mutableListOf<() -> Unit>()
         val coordinator = AfterValidationCoordinator(posted::add)
         val owner = TestCompositionOwner(coordinator)
@@ -404,15 +373,13 @@ class AfterValidationActionTest {
             val holder = CreatedNodeHolder(component).attachedTo(owner)
             val received = mutableListOf<SwingNodeHolder<LayoutPanel>>()
             val action: (SwingNodeHolder<LayoutPanel>) -> Unit = { received += it }
-            SwingUtilities.invokeAndWait {
-                synchronized(component.treeLock) {
-                    holder.requestAfterValidation(action)
-                    holder.requestAfterValidation(action)
-                }
-                end(holder)
+            synchronized(component.treeLock) {
+                holder.requestAfterValidation(action)
+                holder.requestAfterValidation(action)
             }
+            end(holder)
             assertEquals(1, posted.size, ending)
-            SwingUtilities.invokeAndWait { posted.removeAt(0)() }
+            posted.removeAt(0)()
             assertEquals(if (ending == "stays attached") 1 else 0, received.size, ending)
             if (ending == "stays attached") assertSame(holder, received.single(), ending)
             holder.onRelease()
@@ -422,69 +389,61 @@ class AfterValidationActionTest {
     }
 
     @Test
-    fun componentInvalidationIsImmediateAndRevalidationWaitsForTheLock() {
+    fun componentInvalidationIsImmediateAndRevalidationWaitsForTheLock() = runSwingTest {
         val posted = mutableListOf<() -> Unit>()
         val owner = TestCompositionOwner(AfterValidationCoordinator(posted::add))
         val component = LayoutPanel()
         val holder = CreatedNodeHolder(component).attachedTo(owner)
 
-        SwingUtilities.invokeAndWait {
-            component.resetCounts()
-            synchronized(component.treeLock) {
-                holder.invalidateLayout()
-                holder.invalidateLayout()
-                assertEquals(2, component.invalidations)
-                assertEquals(0, component.revalidations)
-            }
+        component.resetCounts()
+        synchronized(component.treeLock) {
+            holder.invalidateLayout()
+            holder.invalidateLayout()
+            assertEquals(2, component.invalidations)
+            assertEquals(0, component.revalidations)
         }
 
         assertEquals(1, posted.size)
-        SwingUtilities.invokeAndWait { posted.removeAt(0)() }
+        posted.removeAt(0)()
 
         assertEquals(1, component.revalidations)
         owner.dispose()
     }
 
     @Test
-    fun componentRevalidationSurvivesModifierDetachButReuseCancelsIt() {
+    fun componentRevalidationSurvivesModifierDetachButReuseCancelsIt() = runSwingTest {
         val posted = mutableListOf<() -> Unit>()
         val owner = TestCompositionOwner(AfterValidationCoordinator(posted::add))
         val component = LayoutPanel()
         val holder = CreatedNodeHolder(component).attachedTo(owner)
         val node = RequestNode().also { it.attach(holder) }
 
-        SwingUtilities.invokeAndWait {
-            component.resetCounts()
-            synchronized(component.treeLock) { holder.invalidateLayout() }
-            node.detach()
-        }
-        SwingUtilities.invokeAndWait { posted.removeAt(0)() }
+        component.resetCounts()
+        synchronized(component.treeLock) { holder.invalidateLayout() }
+        node.detach()
+        posted.removeAt(0)()
         assertEquals(1, component.revalidations)
 
-        SwingUtilities.invokeAndWait {
-            component.resetCounts()
-            synchronized(component.treeLock) { holder.invalidateLayout() }
-            holder.onReuse()
-        }
-        SwingUtilities.invokeAndWait { posted.removeAt(0)() }
+        component.resetCounts()
+        synchronized(component.treeLock) { holder.invalidateLayout() }
+        holder.onReuse()
+        posted.removeAt(0)()
 
         assertEquals(0, component.revalidations)
 
-        SwingUtilities.invokeAndWait {
-            synchronized(component.treeLock) { holder.invalidateLayout() }
-            holder.onDeactivate()
-        }
-        SwingUtilities.invokeAndWait { posted.removeAt(0)() }
+        synchronized(component.treeLock) { holder.invalidateLayout() }
+        holder.onDeactivate()
+        posted.removeAt(0)()
         assertEquals(0, component.revalidations)
 
-        SwingUtilities.invokeAndWait { holder.invalidateLayout() }
+        holder.invalidateLayout()
         assertEquals(0, posted.size)
         holder.onRelease()
         owner.dispose()
     }
 
     @Test
-    fun releaseCancelsComponentRevalidationEvenWhenTeardownThrows() {
+    fun releaseCancelsComponentRevalidationEvenWhenTeardownThrows() = runSwingTest {
         val posted = mutableListOf<() -> Unit>()
         val owner = TestCompositionOwner(AfterValidationCoordinator(posted::add))
         val component = LayoutPanel()
@@ -494,15 +453,11 @@ class AfterValidationActionTest {
             error("release failed")
         }
 
-        SwingUtilities.invokeAndWait {
-            component.resetCounts()
-            synchronized(component.treeLock) { holder.invalidateLayout() }
-        }
-        SwingUtilities.invokeAndWait {
-            val failure = assertFailsWith<IllegalStateException> { holder.onRelease() }
-            assertEquals("release failed", failure.message)
-        }
-        SwingUtilities.invokeAndWait { posted.removeAt(0)() }
+        component.resetCounts()
+        synchronized(component.treeLock) { holder.invalidateLayout() }
+        val failure = assertFailsWith<IllegalStateException> { holder.onRelease() }
+        assertEquals("release failed", failure.message)
+        posted.removeAt(0)()
 
         assertEquals(0, component.revalidations)
         assertEquals(null, holder.owner)
@@ -510,7 +465,7 @@ class AfterValidationActionTest {
     }
 
     @Test
-    fun callbackFailureDoesNotDropAnotherOwnersActions() {
+    fun callbackFailureDoesNotDropAnotherOwnersActions() = runSwingTest {
         val posted = mutableListOf<() -> Unit>()
         val coordinator = AfterValidationCoordinator(posted::add)
         val throwingOwner = TestCompositionOwner(coordinator)
@@ -519,19 +474,14 @@ class AfterValidationActionTest {
         val (otherComponent, otherNode) = attachedNode(otherOwner)
         var otherCalls = 0
 
-        SwingUtilities.invokeAndWait {
-            synchronized(throwingComponent.treeLock) {
-                throwingNode.requestAfterValidation { error("callback failed") }
-            }
-            synchronized(otherComponent.treeLock) { otherNode.requestAfterValidation { otherCalls++ } }
+        synchronized(throwingComponent.treeLock) {
+            throwingNode.requestAfterValidation { error("callback failed") }
         }
+        synchronized(otherComponent.treeLock) { otherNode.requestAfterValidation { otherCalls++ } }
 
-        val failure =
-            assertFailsWith<InvocationTargetException> {
-                SwingUtilities.invokeAndWait { posted.removeAt(0)() }
-            }
+        val failure = assertFailsWith<IllegalStateException> { posted.removeAt(0)() }
 
-        assertEquals("callback failed", failure.targetException.message)
+        assertEquals("callback failed", failure.message)
         assertEquals(1, otherCalls)
         throwingNode.detach()
         otherNode.detach()

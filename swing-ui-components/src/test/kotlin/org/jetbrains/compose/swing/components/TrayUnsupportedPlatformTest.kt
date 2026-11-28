@@ -1,8 +1,7 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.components
 
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.window.awaitApplication
 import org.junit.jupiter.api.Assumptions.assumeFalse
 import java.awt.SystemTray
@@ -25,27 +24,23 @@ import kotlin.time.Duration.Companion.seconds
  */
 class TrayUnsupportedPlatformTest {
     @Test
-    fun aTrayOnlyApplicationEndsWhenTheSystemTrayIsUnsupported() = runBlocking {
+    fun aTrayOnlyApplicationEndsWhenTheSystemTrayIsUnsupported() = runSwingTest(timeout = EXIT_TIMEOUT) {
         assumeFalse(SystemTray.isSupported(), "The platform provides a system tray")
 
         // The bounded await is the assertion: it completes only because an unsupported Tray keeps
         // no reason for the application to stay open.
-        withTimeout(EXIT_TIMEOUT) {
-            awaitApplication { Tray(image = icon(), onAction = {}) }
-        }
+        awaitApplication { Tray(image = icon(), onAction = {}) }
     }
 
     @Test
-    fun anUnsupportedTrayReportsTheConditionOnStandardError() = runBlocking {
+    fun anUnsupportedTrayReportsTheConditionOnStandardError() = runSwingTest(timeout = EXIT_TIMEOUT) {
         assumeFalse(SystemTray.isSupported(), "The platform provides a system tray")
 
         val captured = ByteArrayOutputStream()
         val originalErr = System.err
         System.setErr(PrintStream(captured, true))
         try {
-            withTimeout(EXIT_TIMEOUT) {
-                awaitApplication { Tray(image = icon(), onAction = {}) }
-            }
+            awaitApplication { Tray(image = icon(), onAction = {}) }
         } finally {
             System.setErr(originalErr)
         }
