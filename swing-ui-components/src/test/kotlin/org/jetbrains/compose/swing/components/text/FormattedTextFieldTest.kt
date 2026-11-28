@@ -8,6 +8,9 @@ import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.fixtures.components.text.FormattedTextFieldFixture
 import org.jetbrains.compose.swing.fixtures.components.text.FormattedTextFieldStateFixture
+import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
+import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.rawSwingTests
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.interaction.assertTreeMatches
@@ -17,6 +20,7 @@ import org.junit.jupiter.api.TestFactory
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.text.ParseException
+import java.util.Date
 import java.util.Locale
 import javax.swing.JFormattedTextField
 import javax.swing.text.DefaultFormatterFactory
@@ -271,6 +275,49 @@ class FormattedTextFieldTest {
         onNodeOfType<JFormattedTextField>().assertTreeMatches(JFormattedTextField())
     }
 
+    @Test
+    fun firstValueOfAFieldWithoutAFactoryChangesTheFormatterFactoryOnce() = runComposeSwingTest {
+        var value by mutableStateOf<Any?>(null)
+        setContent { FormattedTextField(value = value, onValueChange = {}) }
+        var factoryChanges = 0
+        onNodeOfType<JFormattedTextField>().assertProperty(Unit) {
+            addPropertyChangeListener("formatterFactory") { factoryChanges++ }
+        }
+
+        value = 42
+        awaitIdle()
+
+        assertEquals(1, factoryChanges, "only the derived default factory should be installed")
+        onNodeOfType<JFormattedTextField>().assertProperty("42") { text }
+    }
+
+    @Test
+    fun aFieldHoldingADateWithoutAFactoryTakesANumberDeclaredAfterIt() = runComposeSwingTest {
+        var value by mutableStateOf<Any?>(Date(0L))
+        var factoryCleared by mutableStateOf(false)
+        setContent {
+            FormattedTextField(
+                value = value,
+                onValueChange = {},
+                modifier = if (factoryCleared) SwingModifier.property(NoFormatterFactory, null) else SwingModifier,
+            )
+        }
+        factoryCleared = true
+        awaitIdle()
+        onNodeOfType<JFormattedTextField>().assertProperty(
+            null,
+            "the cleared field holds no factory",
+        ) { formatterFactory }
+
+        value = 42
+        awaitIdle()
+
+        onNodeOfType<JFormattedTextField>().assertProperty(
+            42,
+            "the number is written through a derived formatter",
+        ) { value }
+    }
+
     @TestFactory
     fun formattedTextFieldStateRawSwing() = FormattedTextFieldStateFixture.rawSwingTests()
 
@@ -302,3 +349,10 @@ private class BlankIsNoValueFormatter : JFormattedTextField.AbstractFormatter() 
 
     override fun valueToString(value: Any?): String = value?.toString().orEmpty()
 }
+
+private val NoFormatterFactory =
+    ComponentPropertyDescriptor<JFormattedTextField, JFormattedTextField.AbstractFormatterFactory?>(
+        "formatterFactory",
+        { it.formatterFactory },
+        { field, factory -> field.formatterFactory = factory },
+    )

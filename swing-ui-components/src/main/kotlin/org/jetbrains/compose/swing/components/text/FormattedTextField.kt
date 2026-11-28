@@ -226,7 +226,8 @@ private inline fun FormattedTextFieldNode(
  * next `setValue` installs the formatter it derived against the value the field is still holding, and a
  * formatter derived for a number cannot format a date. So the field is carried to [declared] with no
  * formatter installed - which is what an empty factory leaves it with - and only then asked to derive
- * one, against the value it now holds.
+ * one, against the value it now holds. A field with no factory and no value takes the plain write, because
+ * `setValue` derives the default from [declared] then.
  *
  * A `null` [declared] derives nothing and keeps the formatter the field has. The second write of
  * [declared] moves nothing and reports nothing either - a field fires its value property only for a value
@@ -237,7 +238,8 @@ private fun JFormattedTextField.writeValue(
     declared: Any?,
     ownsFormatter: Boolean,
 ) {
-    if (!ownsFormatter || declared == null || held?.javaClass == declared.javaClass) {
+    val plainWriteFormats = held?.javaClass == declared?.javaClass || (held == null && formatterFactory == null)
+    if (!ownsFormatter || declared == null || plainWriteFormats) {
         value = declared
         return
     }
