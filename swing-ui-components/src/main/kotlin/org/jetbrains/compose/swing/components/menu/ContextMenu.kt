@@ -176,7 +176,10 @@ private class ContextMenuHost(
             }
         }
 
-    override fun onBound(component: Component) {
+    override fun onBound(
+        anchor: PopupAnchor,
+        component: Component,
+    ) {
         check(component is JComponent) {
             "A context menu needs a JComponent to carry it, and ${component.javaClass.name} is not one. " +
                 "Bind the anchor to a Swing component rather than a bare AWT one."

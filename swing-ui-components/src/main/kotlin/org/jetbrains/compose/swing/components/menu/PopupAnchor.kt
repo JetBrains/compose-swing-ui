@@ -44,33 +44,42 @@ public class PopupAnchor
         // orders - the anchor's component arriving and a menu being declared - both work out.
         private val menus = mutableListOf<AnchorAttachment>()
 
+        // The menus waiting for the component to show, which hold the one listener below on it for as long
+        // as any of them does. They open in the order they were declared, not the order they began waiting.
+        private val waiting = mutableListOf<AnchorAttachment>()
+
+        // A plain listener rather than a callback modifier: a callback's failure is reported to the uncaught
+        // handler, while a menu body that throws as it opens must reach the event that showed the anchor.
+        private val showingListener =
+            HierarchyListener { event ->
+                val showingChanged = event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong() != 0L
+                if (event.component === component && showingChanged && event.component.isShowing) {
+                    // Swing's multicaster still calls a listener removed during the dispatch in progress, and
+                    // a menu opening may end the wait of one declared after it or take another declaration
+                    // away, so the dispatch walks a snapshot and asks each menu as its turn comes whether it
+                    // still waits.
+                    menus.toList().fastForEach { if (it in waiting) it.onShowing() }
+                }
+            }
+
         internal fun bind(component: Component) {
             // A component arriving while another is still bound gives the menus back first, so the one being
             // left behind is not left carrying them. Nothing orders one node's detach before another's attach,
             // so this is a transition to carry out rather than one to refuse.
             this.component?.let { unbind(it) }
             this.component = component
-            component.addHierarchyListener(showingListener)
-            menus.fastForEach { it.onBound(component) }
+            menus.fastForEach { it.onBound(this, component) }
         }
 
         internal fun unbind(component: Component) {
             if (this.component !== component) return
             this.component = null
+            // Every wait ends before any menu releases its content: a release can put the component on
+            // screen, and a menu still waiting would open into an unbind.
+            waiting.clear()
             component.removeHierarchyListener(showingListener)
             menus.fastForEach { it.onUnbound(component) }
         }
-
-        // Installed with the binding, so it lives and dies with the one node that holds the anchor. A plain
-        // listener rather than a callback modifier: a callback's failure is reported to the uncaught
-        // handler, while a menu body that throws as it opens must reach the event that showed the anchor.
-        private val showingListener =
-            HierarchyListener { event ->
-                val shown = event.component
-                if (event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong() != 0L && component === shown) {
-                    menus.fastForEach { it.onShowingChanged(shown) }
-                }
-            }
 
         internal fun attach(menu: AnchorAttachment) {
             check(!menu.exclusive || menus.none { it.exclusive }) {
@@ -78,7 +87,18 @@ public class PopupAnchor
                     "Declare the second menu against an anchor of its own, or make it a PopupMenu."
             }
             menus += menu
-            component?.let(menu::onBound)
+            component?.let { menu.onBound(this, it) }
+        }
+
+        /** Starts [menu]'s wait for the bound component to show; its [AnchorAttachment.onShowing] ends it. */
+        internal fun awaitShowing(menu: AnchorAttachment) {
+            val component = component ?: return
+            if (waiting.isEmpty()) component.addHierarchyListener(showingListener)
+            waiting += menu
+        }
+
+        internal fun stopAwaitingShowing(menu: AnchorAttachment) {
+            if (waiting.remove(menu) && waiting.isEmpty()) component?.removeHierarchyListener(showingListener)
         }
 
         internal fun detach(menu: AnchorAttachment) {
@@ -95,12 +115,15 @@ internal interface AnchorAttachment {
     /** Whether this menu takes over the component's own popup menu, of which there is one to take. */
     val exclusive: Boolean get() = false
 
-    fun onBound(component: Component)
+    fun onBound(
+        anchor: PopupAnchor,
+        component: Component,
+    )
 
     fun onUnbound(component: Component)
 
-    /** The bound [component] started or stopped being on screen. */
-    fun onShowingChanged(component: Component) {}
+    /** The component showed while this menu waited on [PopupAnchor.awaitShowing]. */
+    fun onShowing() = Unit
 }
 
 /** Creates and remembers a [PopupAnchor] for the composition it is called in. */

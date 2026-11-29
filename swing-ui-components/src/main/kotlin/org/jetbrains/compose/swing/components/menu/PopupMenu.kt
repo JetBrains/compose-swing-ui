@@ -122,8 +122,9 @@ private class PopupMenuHost(
     private var component: Component? = null
     private var open: MenuPopup? = null
 
-    // Whether the declaration is open and waiting for its component to be on screen.
-    private var awaitingShowing = false
+    // The anchor holds its listener on the component only while a declaration is open and the component is
+    // not showing, so a menu that is closed or already open costs the component nothing.
+    private var anchor: PopupAnchor? = null
 
     // The declaration this host has applied, so only a change of it opens or closes the menu: a menu the
     // user dismissed is not reopened by an unrelated recomposition. It outlives an unbind, so an anchor
@@ -137,7 +138,11 @@ private class PopupMenuHost(
         if (expanded) show() else close()
     }
 
-    override fun onBound(component: Component) {
+    override fun onBound(
+        anchor: PopupAnchor,
+        component: Component,
+    ) {
+        this.anchor = anchor
         this.component = component
         if (applied == true) show()
     }
@@ -146,21 +151,18 @@ private class PopupMenuHost(
         if (this.component !== component) return
         close()
         this.component = null
-    }
-
-    override fun onShowingChanged(component: Component) {
-        if (awaitingShowing && this.component === component && component.isShowing) show()
+        anchor = null
     }
 
     // A menu declared open before there is a component, or against one not showing yet, waits: a popup is
     // anchored to its invoker, and a component that is not showing has no place on screen to anchor to.
     private fun show() {
         val invoker = component ?: return
-        awaitingShowing = !invoker.isShowing
-        if (!awaitingShowing) present(invoker)
-    }
-
-    private fun present(invoker: Component) {
+        anchor?.stopAwaitingShowing(this)
+        if (!invoker.isShowing) {
+            anchor?.awaitShowing(this)
+            return
+        }
         open?.release()
         val menu = MenuPopup(parentContext, content, onClosed = { onDismiss.report { it() } })
         open = menu
@@ -169,8 +171,10 @@ private class PopupMenuHost(
         display(menu.popup, invoker, 0, invoker.height)
     }
 
+    override fun onShowing() = show()
+
     private fun close() {
-        awaitingShowing = false
+        anchor?.stopAwaitingShowing(this)
         open?.release()
         open = null
     }

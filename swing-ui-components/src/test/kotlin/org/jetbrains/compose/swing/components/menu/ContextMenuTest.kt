@@ -507,7 +507,10 @@ class ContextMenuTest {
         name: String,
         events: MutableList<String>,
     ) = object : AnchorAttachment {
-        override fun onBound(component: Component) {
+        override fun onBound(
+            anchor: PopupAnchor,
+            component: Component,
+        ) {
             events += "$name bound"
         }
 
