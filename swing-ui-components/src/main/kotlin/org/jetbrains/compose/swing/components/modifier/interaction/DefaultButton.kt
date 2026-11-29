@@ -35,43 +35,60 @@ private class DefaultButtonElement(
 
     override fun create(): Node = Node()
 
-    override fun update(node: Node) {
-        node.default = default
-        node.apply()
-    }
+    override fun update(node: Node) = node.apply(default)
 
     override fun equals(other: Any?): Boolean = other is DefaultButtonElement && default == other.default
 
     override fun hashCode(): Int = default.hashCode()
 
-    class Node : SwingModifier.ComponentNode<JButton>() {
-        var default: Boolean = false
-        private var placeChanges: HierarchyListener? = null
+    class Node :
+        SwingModifier.ComponentNode<JButton>(),
+        HierarchyListener {
+        /** Whether this node is registered as a hierarchy listener on its button. */
+        private var listening = false
 
         /** The root pane this button is currently the default of, to release. */
         private var madeDefaultOn: JRootPane? = null
 
-        override fun onAttach() {
-            // The button reaches its root pane only once its ancestors are added, after the update that
-            // declared the flag; a parent change anywhere above it reaches the button, so it is what
-            // re-resolves the root pane.
-            val listener =
-                HierarchyListener { event ->
-                    if (event.changeFlags and HierarchyEvent.PARENT_CHANGED.toLong() != 0L) apply()
-                }
-            placeChanges = listener
-            component.addHierarchyListener(listener)
+        /**
+         * Listens only while [default] is true. The button reaches its root pane only once its ancestors are added,
+         * after the update that declared the flag, and a parent change anywhere above it reaches the button, so
+         * that event re-resolves the root pane.
+         */
+        fun apply(default: Boolean) {
+            if (default) {
+                if (!listening) component.addHierarchyListener(this)
+                listening = true
+                makeDefault()
+            } else {
+                stopListening()
+                release()
+            }
         }
 
-        fun apply() {
+        /**
+         * A dispatch under way still calls a listener removed during it, so an earlier listener may have detached
+         * this node before its turn.
+         */
+        override fun hierarchyChanged(event: HierarchyEvent) {
+            if (!listening || !isAttached) return
+            if (event.changeFlags and HierarchyEvent.PARENT_CHANGED.toLong() != 0L) makeDefault()
+        }
+
+        private fun makeDefault() {
             val rootPane = SwingUtilities.getRootPane(component)
-            if (!default || rootPane == null) {
+            if (rootPane == null) {
                 release()
                 return
             }
             if (madeDefaultOn !== rootPane) release()
             report { rootPane.defaultButton = component }
             madeDefaultOn = rootPane
+        }
+
+        private fun stopListening() {
+            if (listening) component.removeHierarchyListener(this)
+            listening = false
         }
 
         private fun release() {
@@ -81,8 +98,7 @@ private class DefaultButtonElement(
         }
 
         override fun onDetach() {
-            placeChanges?.let(component::removeHierarchyListener)
-            placeChanges = null
+            stopListening()
             release()
         }
     }
