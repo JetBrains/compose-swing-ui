@@ -2,6 +2,7 @@
 package org.jetbrains.compose.swing.rules
 
 import io.nlopez.compose.rules.ComposableAnnotationNaming
+import io.nlopez.compose.rules.ComputedStateNeverEqualPolicy
 import io.nlopez.compose.rules.ContentSlotReused
 import io.nlopez.compose.rules.ContentTrailingLambda
 import io.nlopez.compose.rules.MutableParameters
@@ -76,6 +77,7 @@ import org.jetbrains.compose.swing.rules.runtime.ComposableLambdaParameterPositi
 import org.jetbrains.compose.swing.rules.runtime.ComposableNaming
 import org.jetbrains.compose.swing.rules.runtime.CompositionLocalAllowlist
 import org.jetbrains.compose.swing.rules.runtime.CompositionLocalNaming
+import org.jetbrains.compose.swing.rules.runtime.ComputedStateWrite
 import org.jetbrains.compose.swing.rules.runtime.CoroutineCreationDuringComposition
 import org.jetbrains.compose.swing.rules.runtime.DefaultsVisibility
 import org.jetbrains.compose.swing.rules.runtime.FlowOperatorInvokedInComposition
@@ -207,6 +209,14 @@ public object ComposeSwingRuleSets {
                     CompositionLocalAllowlist,
                     CompositionLocalNaming,
                     ComposeRulesRule(
+                        id = "ComputedStateNeverEqualPolicy",
+                        severity = ComposeSwingRule.Severity.Warning,
+                        description = "neverEqualPolicy should not be used with computedStateOf",
+                        visitor = ::ComputedStateNeverEqualPolicy,
+                        findingMessage = COMPUTED_STATE_NEVER_EQUAL_POLICY_MESSAGE,
+                    ),
+                    ComputedStateWrite,
+                    ComposeRulesRule(
                         id = "ContentSlotReused",
                         severity = ComposeSwingRule.Severity.Info,
                         description = "Content lambda parameters should not be invoked more than once",
@@ -312,6 +322,11 @@ public object ComposeSwingRuleSets {
 private const val COMPOSABLE_ANNOTATION_NAMING_MESSAGE =
     "This annotation marks composable targets but its name is missing the `Composable` suffix. " +
         "The suffix makes its purpose clear at use sites. Rename the annotation to end in `Composable`."
+
+private const val COMPUTED_STATE_NEVER_EQUAL_POLICY_MESSAGE =
+    "Using `neverEqualPolicy()` with `computedStateOf` defeats all the skipping behavior it provides, " +
+        "as every change in the states it reads will invalidate its readers. " +
+        "Use the default policy (or `referentialEqualityPolicy()`), or read the state directly instead."
 
 private const val CONTENT_SLOT_REUSED_MESSAGE =
     "This content slot is used in multiple places. Each use has its own state. " +

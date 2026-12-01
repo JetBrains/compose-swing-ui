@@ -11,7 +11,7 @@ Apache License, Version 2.0.
   Android Lint checks from lint/libs/lint-checks.
   Copyright The Android Open Source Project
 
-  compose-rules v0.6.8 (commit 84794e3175a8ab6e1d024a5db6c299be2454ae6b)
+  compose-rules v0.6.10 (commit d69a978d543e312d3a4319079b326374532143dd)
   https://github.com/mrmans0n/compose-rules
   Rule sources and tests from rules/common and rules/detekt.
   Copyright 2023-2026 Nacho Lopez

@@ -87,4 +87,4 @@ fun isHotReloadEnabled(): Boolean {
 private fun hotReloadEntryPoint(
     name: String,
     vararg parameterTypes: Class<*>,
-) = Recomposer.Companion::class.java.getMethod("$name\$runtime", *parameterTypes)
+) = Recomposer.Companion::class.java.getMethod("$name\$androidx_compose_runtime_runtime", *parameterTypes)

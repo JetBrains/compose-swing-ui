@@ -23,6 +23,7 @@ class ComposeSwingRuleCatalogTest {
             "ComposableParamOrder" to modifiers + lambdas + emitters,
             "CompositionLocalAllowlist" to mapOf("allowedCompositionLocals" to "[]"),
             "CompositionLocalNaming" to emptyMap(),
+            "ComputedStateNeverEqualPolicy" to emptyMap(),
             "ConditionHoist" to
                 mapOf(
                     "contentEmitters" to "[]",
@@ -113,6 +114,8 @@ class ComposeSwingRuleCatalogTest {
                     "ComposableParamOrder",
                     "ComposableSwingModifierFactory",
                     "CompositionLocalNaming",
+                    "ComputedStateNeverEqualPolicy",
+                    "ComputedStateWrite",
                     "ContentEmitterReturningValues",
                     "ContentTrailingLambda",
                     "DefaultsVisibility",

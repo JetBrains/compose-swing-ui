@@ -218,6 +218,12 @@ compose-runtime:
   CompositionLocalNaming:
     active: true
     severity: warning
+  ComputedStateNeverEqualPolicy:
+    active: true
+    severity: warning
+  ComputedStateWrite:
+    active: true
+    severity: warning
   ContentSlotReused:
     active: true
     severity: info

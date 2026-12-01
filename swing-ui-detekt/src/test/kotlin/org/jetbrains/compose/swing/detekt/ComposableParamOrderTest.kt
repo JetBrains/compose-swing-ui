@@ -33,7 +33,7 @@ class ComposableParamOrderTest {
     }
 
     @Test
-    fun `keeping a callback nontrailing on a value composable still requires leading required parameters`() {
+    fun `a value composable that ends with an optional callback still reports a misplaced modifier`() {
         val source =
             """
             import androidx.compose.runtime.Composable
@@ -43,9 +43,63 @@ class ComposableParamOrderTest {
             @Composable fun second(onDone: () -> Unit = {}, modifier: SwingModifier = SwingModifier, value: Int) = value
             """.trimIndent()
 
+        val findings = composeSwingRule("ComposableParamOrder").lint(source)
+
+        assertEquals(2, findings.size)
+        assertContains(findings[0].message, "Use this order: modifier, onDone.")
+        assertContains(findings[1].message, "Use this order: value, modifier, onDone.")
+    }
+
+    @Test
+    fun `a composable that emits nothing reports a modifier placed after defaulted callbacks`() {
+        val source =
+            """
+            import androidx.compose.runtime.Composable
+            import org.jetbrains.compose.swing.modifier.SwingModifier
+
+            @Composable
+            fun Foo(
+                state: String,
+                onConfirmClose: () -> Unit = {},
+                onDismissConfirmation: () -> Unit = {},
+                modifier: SwingModifier = SwingModifier,
+            ) { }
+
+            @Composable
+            fun Bar(
+                onConfirm: () -> Unit = {},
+                modifier: SwingModifier = SwingModifier,
+            ) { }
+
+            @Composable
+            fun Baz(
+                onValueChange: (Int) -> Unit = {},
+                modifier: SwingModifier = SwingModifier,
+                value: Int,
+            ) { }
+            """.trimIndent()
+
+        val findings = composeSwingRule("ComposableParamOrder").lint(source)
+
+        assertEquals(3, findings.size)
+        assertContains(findings[0].message, "Use this order: state, modifier, onConfirmClose, onDismissConfirmation.")
+        assertContains(findings[1].message, "Use this order: modifier, onConfirm.")
+        assertContains(findings[2].message, "Use this order: value, modifier, onValueChange.")
+    }
+
+    @Test
+    fun `a required last parameter keeps an optional callback nontrailing`() {
+        val source =
+            """
+            import androidx.compose.runtime.Composable
+
+            @Composable fun Pick(count: Int = 1, onDone: () -> Unit = {}, value: Int) { }
+            """.trimIndent()
+
         val finding = composeSwingRule("ComposableParamOrder").lint(source).single()
 
         assertContains(finding.message, "Start with `value`")
+        assertFalse("onDone" in finding.message)
     }
 
     @Test
@@ -126,7 +180,7 @@ class ComposableParamOrderTest {
         val emitters = TestConfig("contentEmitters" to listOf("Other"))
         val denied = TestConfig("contentEmitters" to listOf("Other"), "contentEmittersDenylist" to listOf("Other"))
 
-        assertEquals(1, factory(emitters).lint(source).size)
-        assertEquals(0, factory(denied).lint(source).size)
+        assertContains(factory(emitters).lint(source).single().message, "first optional parameter")
+        assertFalse("first optional parameter" in factory(denied).lint(source).single().message)
     }
 }

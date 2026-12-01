@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Adapted to the library's host-neutral rule API.
 
+// Keeps the upstream compose-rules shape so later upstream fixes port as a minimal diff.
+@file:Suppress("CyclomaticComplexMethod")
+
 package org.jetbrains.compose.swing.rules.core.modifier
 
 import com.intellij.psi.PsiElement
@@ -66,23 +69,27 @@ internal object ParameterOrder : ComposeSwingRule {
         val wouldMakeCallbackTrailing =
             !hasTrailingFunction && last.hasDefaultValue() && lastType?.isLambda(lambdaTypes) == true &&
                 !lastType.isComposableLambda(lambdaTypes, file.composableLambdaTypes(config))
+        // The author ended with a required parameter so the optional callback does not become trailing.
+        val keepsCallbackNontrailing =
+            wouldMakeCallbackTrailing && !currentOrder.last().hasDefaultValue() && withDefaults == sortedWithDefaults
         val message =
             when {
-                !wouldMakeCallbackTrailing -> {
-                    parameterOrderMessage(properOrder)
+                keepsCallbackNontrailing -> {
+                    // Keeping an optional callback nontrailing does not change where required parameters belong.
+                    if (withoutDefaults != currentOrder.take(withoutDefaults.size)) {
+                        requiredParametersFirstMessage(withoutDefaults)
+                    } else {
+                        return
+                    }
                 }
 
-                withDefaults.first() != sortedWithDefaults.first() && emission.count(function) > 0 -> {
+                wouldMakeCallbackTrailing && withDefaults.first() != sortedWithDefaults.first() &&
+                    emission.count(function) > 0 -> {
                     ELEMENT_PARAMETER_ORDER_MESSAGE
                 }
 
-                // Keeping an optional callback nontrailing does not change where required parameters belong.
-                withoutDefaults != currentOrder.take(withoutDefaults.size) -> {
-                    requiredParametersFirstMessage(withoutDefaults)
-                }
-
                 else -> {
-                    return
+                    parameterOrderMessage(properOrder)
                 }
             }
         reporter.report(function.nameIdentifier ?: function, message)

@@ -19,6 +19,7 @@ class ComposeRulesCatalogTest {
             "ComposableNestingDepth",
             "ComposableParamOrder",
             "CompositionLocalAllowlist",
+            "ComputedStateNeverEqualPolicy",
             "ContentEmitterReturningValues",
             "ContentSlotReused",
             "ContentTrailingLambda",
@@ -493,6 +494,13 @@ class ComposeRulesCatalogTest {
                 import androidx.compose.runtime.compositionLocalOf
 
                 val LocalForbidden = compositionLocalOf { 0 }
+                """.trimIndent(),
+            "ComputedStateNeverEqualPolicy" to
+                """
+                import androidx.compose.runtime.computedStateOf
+                import androidx.compose.runtime.neverEqualPolicy
+
+                val example = computedStateOf(neverEqualPolicy()) { 1 }
                 """.trimIndent(),
             "ContentEmitterReturningValues" to
                 """

@@ -9,6 +9,7 @@ import io.nlopez.compose.core.Emitter
 import org.jetbrains.compose.swing.rules.core.modifier.isComposable
 import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtClassOrObject
+import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtFunction
 import org.jetbrains.kotlin.psi.KtNamedDeclaration
 import org.jetbrains.kotlin.psi.KtVisitorVoid
@@ -59,8 +60,9 @@ internal open class ComposeRulesRule private constructor(
             }
         return object : KtVisitorVoid() {
             override fun visitElement(element: PsiElement) {
-                if (element !is KtClassOrObject && element !is KtFunction) return
+                if (element !is KtClassOrObject && element !is KtFunction && element !is KtFile) return
                 val upstream = configuredVisitor(config)
+                if (element is KtFile) upstream.visitFile(element, emitter, composeConfig)
                 if (element is KtClass) upstream.visitClass(element, emitter, composeConfig)
                 if (element is KtClassOrObject) upstream.visitClassOrObject(element, emitter, composeConfig)
                 if (element is KtFunction) {

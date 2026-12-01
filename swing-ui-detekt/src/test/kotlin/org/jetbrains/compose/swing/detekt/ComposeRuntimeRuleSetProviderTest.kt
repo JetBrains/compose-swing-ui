@@ -19,6 +19,8 @@ class ComposeRuntimeRuleSetProviderTest {
                 RuleName("ComposableNaming"),
                 RuleName("CompositionLocalAllowlist"),
                 RuleName("CompositionLocalNaming"),
+                RuleName("ComputedStateNeverEqualPolicy"),
+                RuleName("ComputedStateWrite"),
                 RuleName("ContentSlotReused"),
                 RuleName("ContentTrailingLambda"),
                 RuleName("CoroutineCreationDuringComposition"),

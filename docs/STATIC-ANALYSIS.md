@@ -167,7 +167,7 @@ private fun SyncDetails(message: String) {
 
 ### ComposableParamOrder
 
-Callers should be able to pass the required arguments and then a `SwingModifier` by position across components. Put required parameters first. On a composable that emits an element, make the defaulted modifier the first optional parameter, including when the component takes an optional event callback. Reserve the trailing lambda for content. On other composables, an optional callback can keep its position among the optional parameters when reordering would make it trailing.
+Callers should be able to pass the required arguments and then a `SwingModifier` by position across components. Put required parameters first. On a composable that emits an element, make the defaulted modifier the first optional parameter, including when the component takes an optional event callback. Reserve the trailing lambda for content. A composable that ends with a required parameter can keep an optional callback among the other optional parameters to avoid making it a trailing lambda, as long as those optional parameters are already in order. Any other composable, including one that emits nothing, is reported when its modifier is not the first optional parameter.
 
 <table>
 <tbody>
@@ -2921,6 +2921,80 @@ val LocalWindow: CompositionLocal<Window?> = window
 ```
 
 <!--- KNIT example-CompositionLocalNaming-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
+
+### ComputedStateNeverEqualPolicy
+
+`computedStateOf` only invalidates its readers when the result of its calculation changes according to its `policy`. With `neverEqualPolicy()` no two results are equal, so every change in the state the calculation reads invalidates the readers, which defeats the skipping `computedStateOf` provides. The rule checks the whole file, because `computedStateOf` is also used in state holder classes. It matches by name, so a policy passed through a variable is not reported.
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x26A0;&#xFE0F; Warning</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+// Recomposes on every scroll change.
+val showScrollToTop by remember {
+    computedStateOf(neverEqualPolicy()) { listState.firstVisibleItemIndex > 0 }
+}
+```
+
+<!--- CLEAR -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+// Recomposes only when the result changes.
+val showScrollToTop by remember {
+    computedStateOf { listState.firstVisibleItemIndex > 0 }
+}
+```
+
+<!--- CLEAR -->
+
+</td></tr>
+</tbody>
+</table>
+
+### ComputedStateWrite
+
+The calculation of `computedStateOf` runs in a read-only snapshot, so writing to any state in it throws an `IllegalStateException` when the value is read. `derivedStateOf` allows such writes, so code migrated from it compiles and then crashes at runtime. The rule needs the Analysis API and reports direct writes in the calculation: assignments and increments of a state value or of a property delegated to state, including inside lambdas that run eagerly such as `forEach`. A write in a function the calculation calls, such as a helper or `SnapshotStateList.add`, is not reported.
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x26A0;&#xFE0F; Warning</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+// Throws when the value is read.
+var calculations by remember { mutableIntStateOf(0) }
+val showScrollToTop by remember {
+    computedStateOf {
+        calculations++
+        listState.firstVisibleItemIndex > 0
+    }
+}
+```
+
+<!--- CLEAR -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+// The calculation only reads state.
+val showScrollToTop by remember {
+    computedStateOf { listState.firstVisibleItemIndex > 0 }
+}
+```
+
+<!--- CLEAR -->
 
 </td></tr>
 </tbody>
