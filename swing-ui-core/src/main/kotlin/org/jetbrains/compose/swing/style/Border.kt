@@ -149,7 +149,9 @@ internal data class BorderElement(
 
         override fun onAttach() {
             captured =
-                checkNotNull(holder?.modifierState).captures().capture(
+                checkNotNull(checkNotNull(holder) { "holder is set before onAttach" }.modifierState) {
+                    "modifierState is present while attached"
+                }.captures().capture(
                     "border",
                     component,
                     { it.border },

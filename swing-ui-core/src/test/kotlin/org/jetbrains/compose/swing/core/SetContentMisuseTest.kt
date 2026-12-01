@@ -576,4 +576,7 @@ private class FirstPassRow<C : Container>(
 }
 
 /** Thrown by content under test, so a test asserts the failure by its type rather than by its message. */
-private class FirstPassFailure : RuntimeException()
+class FirstPassFailure(
+    message: String? = null,
+    cause: Throwable? = null,
+) : RuntimeException(message, cause)

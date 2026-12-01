@@ -89,8 +89,15 @@ class SwingNodeUpdateWritesComponentPartTest {
             import org.jetbrains.compose.swing.node.SwingNode
             import org.jetbrains.compose.swing.node.SwingNode as Node
             import org.jetbrains.compose.swing.detekt.fixture.LibraryCard
-            """.trimIndent() + "\n\n" + componentSources() + "\n\n" + inheritanceSources() +
-                "\n@Composable\nfun show(text: String, flag: Boolean) {\n$body\n}"
+            """.trimIndent() + """
+
+${componentSources()}
+
+${inheritanceSources()}
+@Composable
+fun show(text: String, flag: Boolean) {
+$body
+}"""
 
         private fun componentSources(): String =
             """

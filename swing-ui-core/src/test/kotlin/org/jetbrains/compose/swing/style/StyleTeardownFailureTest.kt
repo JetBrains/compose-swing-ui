@@ -238,5 +238,5 @@ private class FailOnceInset(
     override fun equals(other: Any?): Boolean =
         other is FailOnceInset && amount == other.amount && armed === other.armed
 
-    override fun hashCode(): Int = amount
+    override fun hashCode(): Int = 31 * amount.hashCode() + System.identityHashCode(armed)
 }

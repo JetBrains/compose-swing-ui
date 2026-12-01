@@ -62,11 +62,13 @@ class PreferCanvasDrawingTest {
     @Test
     fun `does not report a Decoratable component that draws itself`() {
         val code =
-            "$HEADER\n${DECORATABLE_IMPORTS}\n" +
-                "class Panel : JPanel(), Decoratable {\n" +
-                " override var decoration: Decoration = Decoration.None\n" +
-                " override fun paintComponent(g: Graphics) { g.fillRect(0, 0, 1, 1) }\n}\n" +
-                "@Composable fun Show() { SwingNode(factory = { Panel() }) {} }"
+            """$HEADER
+${DECORATABLE_IMPORTS}
+class Panel : JPanel(), Decoratable {
+ override var decoration: Decoration = Decoration.None
+ override fun paintComponent(g: Graphics) { g.fillRect(0, 0, 1, 1) }
+}
+@Composable fun Show() { SwingNode(factory = { Panel() }) {} }"""
 
         assertEquals(emptyList(), lint(code).map { it.message })
     }
@@ -74,7 +76,10 @@ class PreferCanvasDrawingTest {
     @Test
     fun `reports a plain JComponent override next to Decoratable in the module`() {
         val code =
-            "$HEADER\n${DECORATABLE_IMPORTS}\n$DOT\n" +
+            """$HEADER
+${DECORATABLE_IMPORTS}
+$DOT
+""" +
                 "class Panel : JPanel(), Decoratable { override var decoration: Decoration = Decoration.None }\n" +
                 "@Composable fun Show() { SwingNode(factory = { Dot() }) {} }"
 
@@ -333,13 +338,15 @@ $members
                 ),
                 Arguments.of(
                     "a class that overrides only paintChildren",
-                    "class Widget : JPanel() {\n" +
+                    """class Widget : JPanel() {
+""" +
                         " override fun paintChildren(g: Graphics) { g.fillRect(0, 0, 1, 1) }\n}\n" +
                         show("Widget()"),
                 ),
                 Arguments.of(
                     "a class that overrides only paintBorder",
-                    "class Widget : JPanel() {\n" +
+                    """class Widget : JPanel() {
+""" +
                         " override fun paintBorder(g: Graphics) { g.fillRect(0, 0, 1, 1) }\n}\n" +
                         show("Widget()"),
                 ),
@@ -353,7 +360,8 @@ $members
             listOf(
                 Arguments.of(
                     "a private paintComponent overload on Graphics2D that Swing never calls",
-                    "class Widget : JComponent() {\n" +
+                    """class Widget : JComponent() {
+""" +
                         " private fun paintComponent(g: Graphics2D) { g.fillRect(0, 0, 1, 1) }\n}\n" +
                         show("Widget()"),
                 ),
@@ -428,7 +436,8 @@ $members
                 ),
                 Arguments.of(
                     "a component that is not a JComponent",
-                    "class Surface : java.awt.Canvas() {\n" +
+                    """class Surface : java.awt.Canvas() {
+""" +
                         " override fun paint(g: Graphics) { g.fillRect(0, 0, 1, 1) }\n}\n" + show("Surface()"),
                 ),
             )

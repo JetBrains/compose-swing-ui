@@ -30,7 +30,11 @@ class AutoboxingStateCreationDetectorTest {
         body: String,
         reported: Boolean,
     ) {
-        val source = "package test\n\nimport androidx.compose.runtime.*\n\n$body"
+        val source = """package test
+
+import androidx.compose.runtime.*
+
+$body"""
         val findings = RuntimeRuleLint.lint("MutableStateAutoboxing", source)
 
         val texts = findings.map { source.substring(it.entity.location.text.start, it.entity.location.text.end) }

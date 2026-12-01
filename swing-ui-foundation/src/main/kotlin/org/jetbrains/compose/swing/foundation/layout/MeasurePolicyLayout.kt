@@ -1191,7 +1191,7 @@ internal class UnmodifiedIntrinsicPlaceable(
 
     override fun get(alignmentLine: AlignmentLine): Int {
         child.recordLineRead()
-        return super.get(alignmentLine)
+        return super[alignmentLine]
     }
 
     override fun alignmentLineAt(

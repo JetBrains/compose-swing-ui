@@ -112,7 +112,10 @@ class FrequentlyChangingValueDetectorTest {
         val source =
             if (declarationInSource) {
                 RememberInCompositionFixtures.composableGetters("fixture") +
-                    "\n\n@androidx.compose.runtime.annotation.FrequentlyChangingValue\nfun test(): Int = 5"
+                    """
+
+@androidx.compose.runtime.annotation.FrequentlyChangingValue
+fun test(): Int = 5"""
             } else {
                 RememberInCompositionFixtures.composableGetters("fixture").replace(
                     "import androidx.compose.runtime.*",

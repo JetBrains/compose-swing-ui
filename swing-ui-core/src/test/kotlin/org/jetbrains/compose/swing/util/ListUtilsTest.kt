@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// The copied test keeps upstream's explicit empty factory calls so the file stays a diff of upstream.
+@file:Suppress("UseEmptyCounterpart")
+
 package org.jetbrains.compose.swing.util
 
 import kotlin.test.Test

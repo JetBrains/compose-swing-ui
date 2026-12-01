@@ -83,12 +83,13 @@ $declarations
 
         private fun scene(body: String): String =
             source(
-                "@Composable fun scene(\n" +
-                    "    icon: Icon, imageIcon: ImageIcon, image: Image, buffered: BufferedImage, " +
-                    "volatile: VolatileImage,\n" +
-                    "    label: JLabel, border: Border, etched: EtchedBorder, ui: ComponentUI, font: Font,\n" +
-                    "    icons: List<Icon>, g: Graphics2D,\n" +
-                    ") {\n$body\n}",
+                """@Composable fun scene(
+    icon: Icon, imageIcon: ImageIcon, image: Image, buffered: BufferedImage, volatile: VolatileImage,
+    label: JLabel, border: Border, etched: EtchedBorder, ui: ComponentUI, font: Font,
+    icons: List<Icon>, g: Graphics2D,
+) {
+$body
+}""",
             )
 
         private fun case(
@@ -104,11 +105,14 @@ $declarations
 
         private fun node(body: String): String =
             source(
-                "class Node(\n" +
-                    "    val icon: Icon, val font: Font, val label: JLabel, val ui: ComponentUI,\n" +
-                    "    val other: SwingModifier.ComponentNode<JPanel>,\n" +
-                    ") : DrawModifierNode<JPanel>() {\n" +
-                    "    override fun ContentDrawScope.draw() {\n$body\n    }\n}",
+                """class Node(
+    val icon: Icon, val font: Font, val label: JLabel, val ui: ComponentUI,
+    val other: SwingModifier.ComponentNode<JPanel>,
+) : DrawModifierNode<JPanel>() {
+    override fun ContentDrawScope.draw() {
+$body
+    }
+}""",
             )
 
         private const val PAINT = "paintIcon(null, graphics, 0, 0)"
@@ -153,11 +157,12 @@ $declarations
                 case(
                     "an icon of a class that implements Icon",
                     source(
-                        "class Glyph : Icon {\n" +
-                            "    override fun paintIcon(c: Component?, g: Graphics, x: Int, y: Int) {}\n" +
-                            "    override fun getIconWidth(): Int = 1\n" +
-                            "    override fun getIconHeight(): Int = 1\n}\n" +
-                            "@Composable fun scene(glyph: Glyph) { Canvas { glyph.$PAINT } }",
+                        """class Glyph : Icon {
+    override fun paintIcon(c: Component?, g: Graphics, x: Int, y: Int) {}
+    override fun getIconWidth(): Int = 1
+    override fun getIconHeight(): Int = 1
+}
+@Composable fun scene(glyph: Glyph) { Canvas { glyph.$PAINT } }""",
                     ),
                     PAINT,
                 ),
@@ -269,13 +274,14 @@ $declarations
                 case(
                     "font metrics of the component of an enclosing node",
                     source(
-                        "class Outer : DrawModifierNode<JPanel>() {\n" +
-                            "    override fun ContentDrawScope.draw() {}\n" +
-                            "    inner class Inner(val font: Font) : DrawModifierNode<JPanel>() {\n" +
-                            "        override fun ContentDrawScope.draw() {\n" +
-                            "            this@Outer.component.getFontMetrics(font)\n" +
-                            "        }\n" +
-                            "    }\n}",
+                        """class Outer : DrawModifierNode<JPanel>() {
+    override fun ContentDrawScope.draw() {}
+    inner class Inner(val font: Font) : DrawModifierNode<JPanel>() {
+        override fun ContentDrawScope.draw() {
+            this@Outer.component.getFontMetrics(font)
+        }
+    }
+}""",
                     ),
                     "getFontMetrics(font)",
                 ),
@@ -291,9 +297,9 @@ $declarations
                 case(
                     "a label laid out for a component",
                     scene(
-                        "Canvas {\n" +
-                            "    SwingUtilities.layoutCompoundLabel(label, g.fontMetrics, \"x\", icon, 0, 0, 0, 0, " +
-                            "java.awt.Rectangle(), java.awt.Rectangle(), java.awt.Rectangle(), 0)\n}",
+                        """Canvas {
+    SwingUtilities.layoutCompoundLabel(label, g.fontMetrics, "x", icon, 0, 0, 0, 0, java.awt.Rectangle(), java.awt.Rectangle(), java.awt.Rectangle(), 0)
+}""",
                     ),
                     "layoutCompoundLabel(label, g.fontMetrics, \"x\", icon, 0, 0, 0, 0, " +
                         "java.awt.Rectangle(), java.awt.Rectangle(), java.awt.Rectangle(), 0)",
@@ -323,12 +329,13 @@ $declarations
                 clean(
                     "the component of the node",
                     source(
-                        "class Node(val icon: Icon, val font: Font) : DrawModifierNode<JPanel>() {\n" +
-                            "    override fun ContentDrawScope.draw() {\n" +
-                            "        icon.paintIcon(component, graphics, 0, 0)\n" +
-                            "        component.getFontMetrics(font)\n" +
-                            "        component.border?.getBorderInsets(component)\n" +
-                            "    }\n}",
+                        """class Node(val icon: Icon, val font: Font) : DrawModifierNode<JPanel>() {
+    override fun ContentDrawScope.draw() {
+        icon.paintIcon(component, graphics, 0, 0)
+        component.getFontMetrics(font)
+        component.border?.getBorderInsets(component)
+    }
+}""",
                     ),
                 ),
                 clean(

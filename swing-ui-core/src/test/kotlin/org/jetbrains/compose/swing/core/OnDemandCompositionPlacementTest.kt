@@ -549,7 +549,7 @@ private suspend fun ComposeSwingTest.failureOf(
 }
 
 /** A failure thrown by the test's own placement or content. */
-private class TestFailure : RuntimeException()
+class TestFailure : RuntimeException()
 
 private val AnyContainer = parentProtocolOf<Container>("any container") { true }
 

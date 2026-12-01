@@ -34,7 +34,13 @@ internal class StyleableProperties {
         for (i in 0 until incoming.size) {
             val element = incoming[i]
             val found = findEntry(i, element)
-            val entry = if (found == size) PropertyEntry(style, element) else checkNotNull(entries?.get(found))
+            val entry =
+                if (found == size) {
+                    PropertyEntry(style, element)
+                } else {
+                    val standing = checkNotNull(entries) { "entries is null while a standing entry was found" }
+                    checkNotNull(standing[found])
+                }
             if (placeEntry(entry, i, found)) rewriting = true
             val writes = rewriting || mode.writes(entry.element, element)
             val registrationChanged = entry.rebind(element)
@@ -81,7 +87,10 @@ internal class StyleableProperties {
             val element = incoming[index]
             // An unchanged restyle keeps each entry at its index, so the keyed entry is found without a search.
             val standing = entries
-            val inPlace = index < size && checkNotNull(standing?.get(index)).element.key == element.key
+            val inPlace =
+                index < size &&
+                    checkNotNull(checkNotNull(standing) { "entries is null while an entry is in place" }[index])
+                        .element.key == element.key
             val found = if (inPlace) index else findEntry(0, element)
             val entry = if (found < size) standing?.get(found) else null
             if (entry != null && entry.reconcileCaptures(element)) released = true

@@ -199,5 +199,25 @@ style:
   # ktlint reports no unused import, whatever the import is, so without this rule nothing in the
   # build notices one. It resolves the references it counts, and runs in detektMain/detektTest,
   # which `check` depends on.
+  AvoidDollarLiteralInterpolation:
+    active: true
+  CollapseAnnotationUseSiteTargets:
+    active: true
+  UnnecessaryChainedSafeCall:
+    active: true
   UnusedImport:
+    active: true
+
+potential-bugs:
+  EqualsWithHashCodeUseSameFields:
+    active: true
+  IgnoredJavaDefaultMethod:
+    active: true
+
+coroutines:
+  MissingStackTraceRecoverable:
+    active: true
+
+performance:
+  UnnecessarySubjectlessWhen:
     active: true

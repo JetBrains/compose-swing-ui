@@ -265,7 +265,9 @@ public interface SwingModifier {
         }
 
         internal fun requireOwner(): SwingCompositionOwner =
-            checkNotNull(holder?.owner) { "The modifier node is not attached" }
+            checkNotNull(checkNotNull(holder) { "The modifier node is not attached" }.owner) {
+                "The modifier node is not attached"
+            }
 
         /**
          * Marks the node attached in the modifier of [holder], and so to its composition, without running

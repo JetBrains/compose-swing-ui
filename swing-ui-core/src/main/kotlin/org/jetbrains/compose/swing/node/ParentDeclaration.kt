@@ -289,20 +289,20 @@ private fun ParentDeclaration.checkedHost(): Container? =
     attachedHost?.takeUnless { node.awaitingAttachment || node.deactivated }
 
 /**
- * What a node's own modifier declares to its parent.
+ * What a node's own modifier declares to its parent. Its [declarations] are the parent declarations the modifier
+ * retains after key resolution.
  *
- * @param declarations the parent declarations the modifier retains after key resolution.
  * @property parentData what the retained parent-data declarations fold to.
  * @property parentProtocol the family of [parentData].
  * @property layoutElements the non-data layout declarations, with each [ParentLayoutNodeElement] replaced by its
  *   node.
- * @param retainedNodes the layout records and resolution metadata retained by this declaration.
  */
 internal class OwnDeclaration private constructor(
     declarations: List<ParentElement>,
     val parentData: Any?,
     val parentProtocol: ParentProtocol<*>?,
     val layoutElements: List<ParentLayoutElement>,
+    /** The layout records and resolution metadata retained by this declaration. */
     private val retainedNodes: List<RetainedLayoutDeclaration> = emptyList(),
 ) {
     private val mutableDeclarations = declarations.toMutableList()

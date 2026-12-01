@@ -225,7 +225,11 @@ class VisibleForTestsTest {
                 ),
                 case(
                     "a write of a property whose restriction is on its setter",
-                    "fun use(d: Declaring) {\n    d.restrictedSetter = \"changed\"\n}",
+                    """
+                    fun use(d: Declaring) {
+                        d.restrictedSetter = "changed"
+                    }
+                    """.trimIndent(),
                     "Declaring.restrictedSetter $PRIVATE",
                 ),
                 case(
@@ -299,8 +303,12 @@ class VisibleForTestsTest {
                 ),
                 case(
                     "a class that is itself VisibleForTesting",
-                    "@androidx.annotation.VisibleForTesting\nclass User {\n" +
-                        "    fun use(d: Declaring) = d.explicitPrivate()\n}",
+                    """
+                    @androidx.annotation.VisibleForTesting
+                    class User {
+                        fun use(d: Declaring) = d.explicitPrivate()
+                    }
+                    """.trimIndent(),
                 ),
                 case(
                     "a member annotated with org.jetbrains.annotations.VisibleForTesting",

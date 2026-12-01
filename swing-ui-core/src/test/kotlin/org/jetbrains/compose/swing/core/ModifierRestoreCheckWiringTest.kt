@@ -67,7 +67,11 @@ class ModifierRestoreCheckWiringTest {
         setContent {
             Table(
                 rows = listOf(if (failing) FAILING_ROW else "row"),
-                columns = { column("Name") { row -> if (row == FAILING_ROW) throw CellValueFailure() else row } },
+                columns = {
+                    column("Name") { row ->
+                        if (row == FAILING_ROW) throw CellValueFailure("the caller's own cell value") else row
+                    }
+                },
             )
             Label(text)
         }
@@ -92,7 +96,9 @@ class ModifierRestoreCheckWiringTest {
 /** The row whose cell value throws, standing for any caller code a watched read runs. */
 private const val FAILING_ROW = "failing"
 
-private class CellValueFailure : RuntimeException("the caller's own cell value")
+class CellValueFailure(
+    message: String,
+) : RuntimeException(message)
 
 /** A label carrying [UnrestoredName] while [declared], and nothing once it is not. */
 @Composable

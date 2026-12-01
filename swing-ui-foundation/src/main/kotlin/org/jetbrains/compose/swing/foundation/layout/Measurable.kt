@@ -177,7 +177,7 @@ internal sealed class PlacedPlaceable : Placeable() {
 
     override fun get(alignmentLine: AlignmentLine): Int {
         child.recordLineRead()
-        return super.get(alignmentLine)
+        return super[alignmentLine]
     }
 }
 

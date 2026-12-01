@@ -194,7 +194,7 @@ class ExistingSwingNodeClaimTest {
 
     @Test
     fun aChangedClaimIsNotCalledAndTheNodeKeepsItsComponent() = runComposeSwingTest {
-        val later: PartsPanel.() -> JLabel = { throw LaterClaimCalled() }
+        val later: PartsPanel.() -> JLabel = { throw LaterClaimCalled("the changed claim should not be called") }
         var changed by mutableStateOf(false)
         setContent {
             SwingNode(factory = { PartsPanel() }) {
@@ -336,4 +336,6 @@ private class ChangedCall(
 )
 
 /** Thrown by a claim a test supplies after the node is created, to fail the test if the claim is ever called. */
-private class LaterClaimCalled : RuntimeException()
+class LaterClaimCalled(
+    message: String,
+) : RuntimeException(message)

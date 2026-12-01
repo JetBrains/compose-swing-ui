@@ -27,7 +27,7 @@ class ComposeSwingRuleCatalogTest {
                 mapOf(
                     "contentEmitters" to "[]",
                     "ignoreCallsWithArgumentNames" to
-                        "[\"modifier\", \"contentAlignment\", \"horizontalArrangement\", \"verticalAlignment\"]",
+                        """["modifier", "contentAlignment", "horizontalArrangement", "verticalAlignment"]""",
                 ),
             "ContentEmitterReturningValues" to emitters,
             "ContentSlotReused" to lambdas,

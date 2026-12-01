@@ -127,7 +127,7 @@ class MatcherContractTest {
         val combined = SwingMatcher.hasText("combined") and SwingMatcher.hasName("combined-name")
         onNode(combined).assertExists()
         assertEquals(
-            "(hasText(\"combined\") && hasName(\"combined-name\"))",
+            """(hasText("combined") && hasName("combined-name"))""",
             combined.description,
             "the combined description should name both operands so failure messages stay readable",
         )
@@ -164,7 +164,7 @@ class MatcherContractTest {
         val either = SwingMatcher.hasText("alpha") or SwingMatcher.hasText("beta")
         onAllNodes(either).assertCountEquals(2)
         assertEquals(
-            "(hasText(\"alpha\") || hasText(\"beta\"))",
+            """(hasText("alpha") || hasText("beta"))""",
             either.description,
             "the disjunction should name both operands so failure messages stay readable",
         )

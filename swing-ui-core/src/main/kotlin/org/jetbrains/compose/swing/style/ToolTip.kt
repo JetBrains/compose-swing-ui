@@ -112,7 +112,9 @@ internal class ToolTipElement(
 
         override fun onAttach() {
             captured =
-                checkNotNull(holder?.modifierState).captures().capture(
+                checkNotNull(checkNotNull(holder) { "holder is set before onAttach" }.modifierState) {
+                    "modifierState is set while the node is attached"
+                }.captures().capture(
                     "toolTipText",
                     component,
                     { it.toolTipText },

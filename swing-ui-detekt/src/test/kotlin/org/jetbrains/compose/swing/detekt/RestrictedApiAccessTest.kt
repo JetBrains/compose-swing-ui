@@ -153,18 +153,45 @@ class RestrictedApiAccessTest {
         @JvmStatic
         fun testRestrictedWrappers(): List<Arguments> =
             listOf(
-                Arguments.of("a function", "@RestrictTo(TESTS)\nfun wrapper() {\n    helper()\n}"),
+                Arguments.of(
+                    "a function",
+                    """
+                    @RestrictTo(TESTS)
+                    fun wrapper() {
+                        helper()
+                    }
+                    """.trimIndent(),
+                ),
                 Arguments.of(
                     "a member function of an unannotated class",
-                    "class Host {\n    @RestrictTo(TESTS)\n    fun wrapper() {\n        helper()\n    }\n}",
+                    """
+                    class Host {
+                        @RestrictTo(TESTS)
+                        fun wrapper() {
+                            helper()
+                        }
+                    }
+                    """.trimIndent(),
                 ),
                 Arguments.of(
                     "a member of a restricted class",
-                    "@RestrictTo(TESTS)\nclass Host {\n    fun wrapper() {\n        helper()\n    }\n}",
+                    """
+                    @RestrictTo(TESTS)
+                    class Host {
+                        fun wrapper() {
+                            helper()
+                        }
+                    }
+                    """.trimIndent(),
                 ),
                 Arguments.of(
                     "a function whose restriction also names another scope",
-                    "@RestrictTo(TESTS, SUBCLASSES)\nfun wrapper() {\n    helper()\n}",
+                    """
+                    @RestrictTo(TESTS, SUBCLASSES)
+                    fun wrapper() {
+                        helper()
+                    }
+                    """.trimIndent(),
                 ),
                 Arguments.of("a restricted property initializer", "@RestrictTo(TESTS)\nval wrapped: Unit = helper()"),
             )

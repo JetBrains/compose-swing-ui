@@ -600,7 +600,7 @@ private fun SwingNodeHolder<*>.reset(
 ) {
     if (detaching) tellComponentDetached()
     try {
-        runEveryStep(::clearPublishedNode, { resetModifierState(resetNodes) })
+        runEveryStep(::clearPublishedNode) { resetModifierState(resetNodes) }
     } finally {
         owner?.snapshotObserver?.clear(this)
         owner?.cancelAfterValidation(this)
@@ -753,23 +753,30 @@ internal class CallerComponentNodeHolder(
 
 /**
  * A node whose component its claim found; the composition only borrows it. See [ExistingSwingNode].
- *
- * @param parentType the type of the component of the node this one is inserted under; the node is refused when
- *   that component is not a [parentType]
- * @param type the type of the claimed component; the node is refused when [claim] returns `null` or something
- *   that is not a [type]
- * @property declaringCall the call that declared this node, which a refusal names it by when no slot does; its
- *   value is null when the caller gave none
- * @param claim runs as the applier first inserts the node, on the component of the node it inserts it under,
- *   before the node's update runs
  */
 @PublishedApi
 internal class ExistingNodeHolder<P : Component, T : Component>
     @PublishedApi
     internal constructor(
+        /**
+         * The type of the component of the node this one is inserted under; the node is refused when
+         * that component is not a [parentType].
+         */
         private val parentType: Class<P>,
+        /**
+         * The type of the claimed component; the node is refused when [claim] returns `null` or something
+         * that is not a [type].
+         */
         private val type: Class<out T>,
+        /**
+         * The call that declared this node, which a refusal names it by when no slot does; its
+         * value is null when the caller gave none.
+         */
         internal val declaringCall: State<String?>,
+        /**
+         * Runs as the applier first inserts the node, on the component of the node it inserts it under,
+         * before the node's update runs.
+         */
         private val claim: P.() -> Component?,
     ) : SwingNodeHolder<T>() {
         private lateinit var claimed: T

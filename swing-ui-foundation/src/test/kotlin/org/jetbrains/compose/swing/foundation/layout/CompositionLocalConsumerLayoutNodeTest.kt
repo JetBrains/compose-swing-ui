@@ -472,7 +472,13 @@ private class LocalReadingElement(
         other is LocalReadingElement && other.probe === probe && other.width === width && other.x === x &&
             other.alpha === alpha
 
-    override fun hashCode(): Int = System.identityHashCode(probe)
+    override fun hashCode(): Int {
+        var result = System.identityHashCode(probe)
+        result = 31 * result + System.identityHashCode(width)
+        result = 31 * result + System.identityHashCode(x)
+        result = 31 * result + System.identityHashCode(alpha)
+        return result
+    }
 }
 
 private class LocalReadingNode(

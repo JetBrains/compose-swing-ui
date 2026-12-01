@@ -282,8 +282,8 @@ class IntrinsicCacheSnapshotTest {
 }
 
 private class IntrinsicDependencyFixture(
-    private val hook: Int,
-    private val firstExtent: Int,
+    hook: Int,
+    firstExtent: Int,
 ) {
     val firstState = mutableIntStateOf(17)
     val secondState = mutableIntStateOf(23)

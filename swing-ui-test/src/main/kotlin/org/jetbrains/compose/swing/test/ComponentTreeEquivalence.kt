@@ -74,12 +74,12 @@ internal fun assertComponentTreesEquivalent(
     val divergence =
         firstDivergence(expected, actual, rootSegment(expected), allowSubclasses, ROOT_PROPERTIES) ?: return
     throw AssertionError(
-        "Component trees are not equivalent.\n" +
-            "First difference at ${divergence.path}\n" +
-            "  ${divergence.property}: expected <${divergence.expected}>, " +
-            "actual <${divergence.actual}>\n" +
-            "Expected tree:\n${dumpOf(expected)}" +
-            "Actual tree:\n${dumpOf(actual)}",
+        """Component trees are not equivalent.
+First difference at ${divergence.path}
+  ${divergence.property}: expected <${divergence.expected}>, actual <${divergence.actual}>
+Expected tree:
+${dumpOf(expected)}Actual tree:
+${dumpOf(actual)}""",
     )
 }
 

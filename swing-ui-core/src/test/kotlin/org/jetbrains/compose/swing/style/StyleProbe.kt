@@ -226,7 +226,7 @@ internal class LifecycleElement(
     override fun equals(other: Any?): Boolean =
         other is LifecycleElement && value == other.value && events === other.events
 
-    override fun hashCode(): Int = value.hashCode()
+    override fun hashCode(): Int = 31 * value.hashCode() + System.identityHashCode(events)
 
     class Node(
         private val events: MutableList<String>,

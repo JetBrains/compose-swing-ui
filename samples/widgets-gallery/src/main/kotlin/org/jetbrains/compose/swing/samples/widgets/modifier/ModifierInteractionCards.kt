@@ -128,7 +128,7 @@ internal fun ColumnScope.DisplayedMnemonicIndexCard() {
         var underlineAs by remember { mutableStateOf(false) }
         WrappedCaption("mnemonic('A') matches both letters in \"Save As\"; the index picks which one is underlined.")
         CheckBox(
-            text = "Underline the A of \"As\" instead of the a of \"Save\"",
+            text = """Underline the A of "As" instead of the a of "Save"""",
             checked = underlineAs,
             onCheckedChange = { underlineAs = it },
         )

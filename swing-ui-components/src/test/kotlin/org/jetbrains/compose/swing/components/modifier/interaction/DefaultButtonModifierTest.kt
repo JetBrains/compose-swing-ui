@@ -45,9 +45,9 @@ class DefaultButtonModifierTest {
 
     /** The single button the composition mounted under the root pane's content pane. */
     private fun theButton(): JButton {
-        fun find(component: Component): JButton? = when {
-            component is JButton -> component
-            component is Container -> component.components.firstNotNullOfOrNull(::find)
+        fun find(component: Component): JButton? = when (component) {
+            is JButton -> component
+            is Container -> component.components.firstNotNullOfOrNull(::find)
             else -> null
         }
         return find(root) ?: error("the composition mounted no button")

@@ -15,7 +15,11 @@ class MutableStateAutoboxingResolutionTest {
         recommended: String?,
     ) {
         val imports = "import androidx.compose.runtime.*\nimport kotlinx.collections.immutable.*"
-        val source = "package test\n\n$imports\n\n$declarations"
+        val source = """package test
+
+$imports
+
+$declarations"""
         val immutableCollections =
             """
             package kotlinx.collections.immutable

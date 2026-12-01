@@ -40,7 +40,11 @@ class SwingNodeMixedWithContentTest {
 
     @Test
     fun `names the function and what to do`() {
-        val finding = lint("$HEADER\n@Composable fun Show() { SwingNode({ JPanel() }); Label(\"x\") }").single()
+        val finding =
+            lint(
+                """$HEADER
+@Composable fun Show() { SwingNode({ JPanel() }); Label("x") }""",
+            ).single()
 
         assertEquals(
             "`Show` emits a raw Swing component together with other content. A Swing component placed directly " +
@@ -63,12 +67,13 @@ class SwingNodeMixedWithContentTest {
     @Test
     fun `reports a compiled library menu group next to a menu node`() {
         val source =
-            "$HEADER\nimport javax.swing.JMenuItem\n" +
-                "import org.jetbrains.compose.swing.components.menu.RadioButtonMenuGroup\n" +
-                "@Composable fun Show() {\n" +
-                "    MenuNode(factory = { JMenuItem(\"Custom\") })\n" +
-                "    RadioButtonMenuGroup(0, {}) { option(\"Compact\") }\n" +
-                "}"
+            """$HEADER
+import javax.swing.JMenuItem
+import org.jetbrains.compose.swing.components.menu.RadioButtonMenuGroup
+@Composable fun Show() {
+    MenuNode(factory = { JMenuItem("Custom") })
+    RadioButtonMenuGroup(0, {}) { option("Compact") }
+}"""
 
         assertEquals(listOf("MenuNode(factory = { JMenuItem(\"Custom\") })"), positionsIn(source))
     }
@@ -402,10 +407,12 @@ import sample.support.rememberRenderer
                 ),
                 Arguments.of(
                     "claims with child content",
-                    "@Composable fun Show() {\n" +
-                        "    ExistingSwingNode<JPanel, _, JPanel>({ this }) { Label(\"a\") }\n" +
-                        "    ExistingSwingNode<JPanel, _, JPanel>({ this })\n" +
-                        "}",
+                    """
+                    @Composable fun Show() {
+                        ExistingSwingNode<JPanel, _, JPanel>({ this }) { Label("a") }
+                        ExistingSwingNode<JPanel, _, JPanel>({ this })
+                    }
+                    """.trimIndent(),
                 ),
             )
 

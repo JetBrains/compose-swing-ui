@@ -149,7 +149,7 @@ internal fun RowColumnMeasurePolicy.measureRowColumn(
         for (index in measurables.indices) {
             if (placeables[index] != null) continue
             val child = measurables[index]
-            val weight = checkNotNull(child.linearConstraint?.weight)
+            val weight = checkNotNull(checkNotNull(child.linearConstraint).weight)
             val remainderUnit = remainder.sign
             remainder -= remainderUnit
             val allocated =

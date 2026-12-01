@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// Empty listOf()/setOf()/mapOf() calls are the fixtures under test, kept verbatim from upstream AOSP.
+@file:Suppress("UseEmptyCounterpart")
+
 package stubs
 
 /** Returns an empty mutable list. */

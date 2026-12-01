@@ -24,8 +24,12 @@ public fun ComposeSwingTest.assertRestartScopeCount(
         key(contentKey) { content() }
     }
 
+    val composition =
+        checkNotNull(data) {
+            "the setContent block did not capture the composition data"
+        }
     val contentGroup =
-        checkNotNull(data?.allGroups()?.firstOrNull { it.key == contentKey }) {
+        checkNotNull(composition.allGroups().firstOrNull { it.key == contentKey }) {
             "the content the assertion composed is not in the slot table"
         }
     // The key group holds exactly the content lambda, whose own scope is not one the widget opened; the

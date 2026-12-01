@@ -633,4 +633,7 @@ private class InvokerRow(
 )
 
 /** Thrown by content under test, so a test asserts the failure by its type rather than by its message. */
-private class DisposeFailure : RuntimeException()
+class DisposeFailure(
+    message: String? = null,
+    cause: Throwable? = null,
+) : RuntimeException(message, cause)

@@ -246,7 +246,11 @@ fun Clickable(onClick: () -> Unit) {}
             vararg positions: String,
         ): Arguments = Arguments.of(label, code.trimIndent(), positions.toList())
 
-        private fun composable(body: String): String = "@Composable\nfun Sample() {\n$body\n}"
+        private fun composable(body: String): String =
+            """@Composable
+fun Sample() {
+$body
+}"""
 
         @JvmStatic
         fun reported(): List<Arguments> =
@@ -291,7 +295,14 @@ fun Clickable(onClick: () -> Unit) {}
                 case("a call in SideEffect", composable("SideEffect { Thread.sleep(10) }"), "sleep(10)"),
                 case(
                     "a call in DisposableEffect",
-                    composable("DisposableEffect(Unit) {\nThread.sleep(10)\nonDispose {}\n}"),
+                    composable(
+                        """
+                        DisposableEffect(Unit) {
+                        Thread.sleep(10)
+                        onDispose {}
+                        }
+                        """.trimIndent(),
+                    ),
                     "sleep(10)",
                 ),
                 case(
@@ -408,38 +419,30 @@ fun Clickable(onClick: () -> Unit) {}
                 case("a function that is not composable", "fun work() { Thread.sleep(10) }"),
                 case("a property initializer", "val blocked = runBlocking { 1 }"),
                 case("a plain lambda", "val work = { Thread.sleep(10) }"),
-                case(
-                    "an onClick callback",
-                    composable("Clickable(onClick = { Thread.sleep(10) })"),
-                ),
-                case(
-                    "a trailing click callback",
-                    composable("Clickable { Thread.sleep(10) }"),
-                ),
-                case(
-                    "a listener",
-                    composable("JButton().addActionListener { Thread.sleep(10) }"),
-                ),
+                case("an onClick callback", composable("Clickable(onClick = { Thread.sleep(10) })")),
+                case("a trailing click callback", composable("Clickable { Thread.sleep(10) }")),
+                case("a listener", composable("JButton().addActionListener { Thread.sleep(10) }")),
                 case(
                     "a node factory",
-                    composable("SwingNode(factory = {\nThread.sleep(10)\nJLabel()\n})"),
+                    composable(
+                        """
+                        SwingNode(factory = {
+                        Thread.sleep(10)
+                        JLabel()
+                        })
+                        """.trimIndent(),
+                    ),
                 ),
                 case(
                     "a callback inside rememberSaveable",
                     composable("rememberSaveable { Clickable { Thread.sleep(10) } }"),
                 ),
-                case(
-                    "a callback inside retain",
-                    composable("retain { Clickable { Thread.sleep(10) } }"),
-                ),
+                case("a callback inside retain", composable("retain { Clickable { Thread.sleep(10) } }")),
                 case(
                     "a callback inside an effect",
                     composable("LaunchedEffect(Unit) { Clickable { Thread.sleep(10) } }"),
                 ),
-                case(
-                    "a lambda handed to another thread",
-                    composable("thread { Thread.sleep(10) }"),
-                ),
+                case("a lambda handed to another thread", composable("thread { Thread.sleep(10) }")),
                 case(
                     "a lambda handed to another dispatcher",
                     composable("LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Thread.sleep(10) } }"),
@@ -448,18 +451,12 @@ fun Clickable(onClick: () -> Unit) {}
                     "a coroutine launched on another dispatcher",
                     composable("LaunchedEffect(Unit) { launch(Dispatchers.IO) { runBlocking { 1 } } }"),
                 ),
-                case(
-                    "a lambda run by Runnable",
-                    composable("Thread { Thread.sleep(10) }.start()"),
-                ),
+                case("a lambda run by Runnable", composable("Thread { Thread.sleep(10) }.start()")),
                 case(
                     "an object expression in a composable",
                     composable("val task = object : Runnable { override fun run() { Thread.sleep(10) } }"),
                 ),
-                case(
-                    "a local function in a composable",
-                    composable("fun later() { Thread.sleep(10) }"),
-                ),
+                case("a local function in a composable", composable("fun later() { Thread.sleep(10) }")),
             )
 
         private fun passedValues(): List<Arguments> =

@@ -384,7 +384,8 @@ class ModifierNodeUpdateFailureTest {
         override fun equals(other: Any?): Boolean =
             other is LifecycleElement && name == other.name && additive == other.additive && events === other.events
 
-        override fun hashCode(): Int = 31 * name.hashCode() + System.identityHashCode(events)
+        override fun hashCode(): Int =
+            31 * (31 * name.hashCode() + additive.hashCode()) + System.identityHashCode(events)
     }
 
     /** A subscription element of another kind than [LifecycleElement], recording its node's lifecycle. */

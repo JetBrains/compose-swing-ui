@@ -63,14 +63,24 @@ class FindingSignatureTest {
                 case(
                     "SwingComponentInComposableSignature names the declaration of an inferred return type",
                     { ComposeSwingRuleLint.lint("SwingComponentInComposableSignature", it) },
-                    "import androidx.compose.runtime.Composable\nimport javax.swing.JPanel\n\n" +
-                        "@Composable\nfun parentOf() = JPanel().parent",
+                    """
+                    import androidx.compose.runtime.Composable
+                    import javax.swing.JPanel
+
+                    @Composable
+                    fun parentOf() = JPanel().parent
+                    """.trimIndent(),
                     "@Composable fun parentOf",
                 ),
                 case(
                     "ComposableNaming names the declaration",
                     { RuntimeRuleLint.lint("ComposableNaming", it) },
-                    "import androidx.compose.runtime.Composable\n\n@Composable\nfun greeting() {}",
+                    """
+                    import androidx.compose.runtime.Composable
+
+                    @Composable
+                    fun greeting() {}
+                    """.trimIndent(),
                     "@Composable fun greeting",
                 ),
             )

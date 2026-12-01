@@ -130,7 +130,13 @@ class Plain {
 
         @JvmStatic
         fun reported(): List<Arguments> =
-            listOf(reportedCalls(), reportedReads(), reportedListeners(), reportedEventCopies()).flatten()
+            listOf(
+                reportedCalls(),
+                reportedReads(),
+                reportedListeners(),
+                reportedEventCopies(),
+                reportedDocumentCopies(),
+            ).flatten()
 
         private fun reportedCalls(): List<Arguments> =
             listOf(
@@ -232,18 +238,42 @@ class Plain {
                 ),
             )
 
+        private fun reportedDocumentCopies(): List<Arguments> =
+            listOf(
+                Arguments.of(
+                    "a document text copied from the event",
+                    """
+                    var copy by remember { mutableStateOf("") }
+                    TextArea(copy, { }, SwingModifier.documentListener { copy = it.document.getText(0, it.document.length) })
+                    """.trimIndent(),
+                    listOf("copy = it.document.getText(0, it.document.length)"),
+                ),
+                Arguments.of(
+                    "a document text copied in a later callback of the same modifier",
+                    """
+                    var copy by remember { mutableStateOf("") }
+                    TextArea(copy, { }, SwingModifier.documentListener(onInsert = { }, onRemove = { copy = it.document.getText(0, it.document.length) }))
+                    """.trimIndent(),
+                    listOf("copy = it.document.getText(0, it.document.length)"),
+                ),
+            )
+
         private fun reportedEventCopies(): List<Arguments> =
             listOf(
                 Arguments.of(
                     "a caret position copied from a named event",
-                    "var dot by remember { mutableStateOf(0) }\n" +
-                        "TextArea(\"\", { }, SwingModifier.caretListener { event -> dot = event.dot })",
+                    """
+                    var dot by remember { mutableStateOf(0) }
+                    TextArea("", { }, SwingModifier.caretListener { event -> dot = event.dot })
+                    """.trimIndent(),
                     listOf("dot = event.dot"),
                 ),
                 Arguments.of(
                     "a caret mark written to the value of a state",
-                    "val mark = remember { mutableStateOf(0) }\n" +
-                        "TextArea(\"\", { }, SwingModifier.caretListener { mark.value = it.mark })",
+                    """
+                    val mark = remember { mutableStateOf(0) }
+                    TextArea("", { }, SwingModifier.caretListener { mark.value = it.mark })
+                    """.trimIndent(),
                     listOf("mark.value = it.mark"),
                 ),
                 Arguments.of(
@@ -252,20 +282,6 @@ class Plain {
                         "Tree(items, { emptyList() }, " +
                         "SwingModifier.treeSelectionListener { path = tree.selectionPath })",
                     listOf("path = tree.selectionPath"),
-                ),
-                Arguments.of(
-                    "a document text copied from the event",
-                    "var copy by remember { mutableStateOf(\"\") }\n" +
-                        "TextArea(copy, { }, SwingModifier.documentListener " +
-                        "{ copy = it.document.getText(0, it.document.length) })",
-                    listOf("copy = it.document.getText(0, it.document.length)"),
-                ),
-                Arguments.of(
-                    "a document text copied in a later callback of the same modifier",
-                    "var copy by remember { mutableStateOf(\"\") }\n" +
-                        "TextArea(copy, { }, SwingModifier.documentListener(onInsert = { }, " +
-                        "onRemove = { copy = it.document.getText(0, it.document.length) }))",
-                    listOf("copy = it.document.getText(0, it.document.length)"),
                 ),
                 Arguments.of(
                     "a tree selection copied through the getter call",
@@ -282,8 +298,10 @@ class Plain {
                 ),
                 Arguments.of(
                     "a caret position copied from the event",
-                    "var dot by remember { mutableStateOf(0) }\n" +
-                        "TextArea(\"\", { }, SwingModifier.caretListener { dot = it.dot })",
+                    """
+                    var dot by remember { mutableStateOf(0) }
+                    TextArea("", { }, SwingModifier.caretListener { dot = it.dot })
+                    """.trimIndent(),
                     listOf("dot = it.dot"),
                 ),
             )
@@ -347,7 +365,8 @@ class Plain {
                 ),
                 Arguments.of(
                     "a text set in an effect of a function that is not composable",
-                    "$HEADER\nfun place(field: JTextField) { SideEffect { field.setText(\"a\") } }",
+                    """$HEADER
+fun place(field: JTextField) { SideEffect { field.setText("a") } }""",
                 ),
             )
 

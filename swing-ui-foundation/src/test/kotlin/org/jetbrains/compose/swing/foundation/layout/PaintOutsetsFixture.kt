@@ -112,7 +112,7 @@ internal class ReachingElement(
     override fun equals(other: Any?): Boolean =
         other is ReachingElement && other.reach === reach && other.whilePlacing == whilePlacing
 
-    override fun hashCode(): Int = reach.hashCode()
+    override fun hashCode(): Int = 31 * System.identityHashCode(reach) + whilePlacing.hashCode()
 }
 
 /**

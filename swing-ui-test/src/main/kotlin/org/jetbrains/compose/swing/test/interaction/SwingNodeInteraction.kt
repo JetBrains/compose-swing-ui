@@ -177,8 +177,7 @@ public class SwingNodeInteraction<out T : Component> internal constructor(
         val actual = resolve().textOrNull()
         if (actual != expected) {
             throw AssertionError(
-                "Node '$description' text was ${actual?.let { "\"$it\"" } ?: "null"}, " +
-                    "expected \"$expected\".",
+                """Node '$description' text was ${actual?.let { "\"$it\"" } ?: "null"}, expected "$expected".""",
             )
         }
         return this

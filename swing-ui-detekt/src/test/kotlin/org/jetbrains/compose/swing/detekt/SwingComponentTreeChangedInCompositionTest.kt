@@ -185,7 +185,7 @@ class SwingComponentTreeChangedInCompositionTest {
                 case("a container typed as Container", "val c: Container = panel\nc.add(label)", "add(label)"),
                 case(
                     "a subclass declaring its own add",
-                    "JMenu(\"File\").add(JMenuItem(\"Open\"))",
+                    """JMenu("File").add(JMenuItem("Open"))""",
                     "add(JMenuItem(\"Open\"))",
                 ),
                 case(
@@ -195,9 +195,12 @@ class SwingComponentTreeChangedInCompositionTest {
                 ),
                 case(
                     "a call through an overridable add",
-                    "open class Base : JPanel() { override fun add(comp: Component): Component = comp }\n" +
-                        "class Child : Base() { override fun add(comp: Component): Component = super.add(comp, 0) }\n" +
-                        "val target: Base = Child()\ntarget.add(label)",
+                    """
+                    open class Base : JPanel() { override fun add(comp: Component): Component = comp }
+                    class Child : Base() { override fun add(comp: Component): Component = super.add(comp, 0) }
+                    val target: Base = Child()
+                    target.add(label)
+                    """.trimIndent(),
                     "add(label)",
                 ),
                 case("a remember calculation", "remember { JPanel().apply { add(label) } }", "add(label)"),
@@ -206,7 +209,12 @@ class SwingComponentTreeChangedInCompositionTest {
                 case("LaunchedEffect", "LaunchedEffect(Unit) { panel.removeAll() }", "removeAll()"),
                 case(
                     "DisposableEffect and onDispose",
-                    "DisposableEffect(Unit) {\npanel.remove(label)\nonDispose { panel.removeAll() }\n}",
+                    """
+                    DisposableEffect(Unit) {
+                    panel.remove(label)
+                    onDispose { panel.removeAll() }
+                    }
+                    """.trimIndent(),
                     "remove(label)",
                     "removeAll()",
                 ),
@@ -372,8 +380,12 @@ class SwingComponentTreeChangedInCompositionTest {
                     "a function that is not composable",
                     "",
                     top =
-                        "fun build(panel: JPanel, label: JLabel) {\n" +
-                            "    panel.add(label)\n    panel.setLayout(BorderLayout())\n}",
+                        """
+                        fun build(panel: JPanel, label: JLabel) {
+                            panel.add(label)
+                            panel.setLayout(BorderLayout())
+                        }
+                        """.trimIndent(),
                 ),
             )
     }

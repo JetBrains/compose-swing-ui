@@ -221,5 +221,5 @@ internal class DisplayedMnemonicIndexElement<C : JComponent>(
     override fun equals(other: Any?): Boolean =
         other is DisplayedMnemonicIndexElement<*> && other.targetType == targetType && other.index == index
 
-    override fun hashCode(): Int = index
+    override fun hashCode(): Int = 31 * targetType.hashCode() + index
 }

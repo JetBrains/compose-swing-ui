@@ -138,11 +138,13 @@ $declaration
                 ),
                 case(
                     "a write lambda that ignores its value",
-                    "val renderer = $DESCRIPTOR<JList<String>, ListCellRenderer<in String>?>(\n" +
-                        "    \"r\",\n" +
-                        "    read = { it.cellRenderer },\n" +
-                        "    write = { list, _ -> list.cellRenderer = DefaultListCellRenderer() },\n" +
-                        ")",
+                    """
+                    val renderer = $DESCRIPTOR<JList<String>, ListCellRenderer<in String>?>(
+                        "r",
+                        read = { it.cellRenderer },
+                        write = { list, _ -> list.cellRenderer = DefaultListCellRenderer() },
+                    )
+                    """.trimIndent(),
                     "list.cellRenderer = DefaultListCellRenderer()",
                 ),
                 case("a default list renderer", "class Names : DefaultListCellRenderer()", "Names"),
@@ -264,11 +266,13 @@ abstract class Names : ListCellRenderer<String>
                 ),
                 clean(
                     "a write lambda that forwards its value through an inline scope",
-                    "val renderer = $DESCRIPTOR<JList<String>, ListCellRenderer<in String>?>(\n" +
-                        "    \"r\",\n" +
-                        "    read = { it.cellRenderer },\n" +
-                        "    write = { list, r -> run { list.cellRenderer = r } },\n" +
-                        ")",
+                    """
+                    val renderer = $DESCRIPTOR<JList<String>, ListCellRenderer<in String>?>(
+                        "r",
+                        read = { it.cellRenderer },
+                        write = { list, r -> run { list.cellRenderer = r } },
+                    )
+                    """.trimIndent(),
                 ),
                 clean(
                     "an object literal handed to an aliased listItemRenderer",
@@ -323,21 +327,25 @@ abstract class Names : ListCellRenderer<String>
                 ),
                 clean(
                     "a write lambda of the property descriptor",
-                    "val renderer = $DESCRIPTOR<JList<String>, ListCellRenderer<in String>?>(\n" +
-                        "    \"r\",\n" +
-                        "    read = { it.cellRenderer },\n" +
-                        "    write = { list, r -> list.cellRenderer = r },\n" +
-                        ")",
+                    """
+                    val renderer = $DESCRIPTOR<JList<String>, ListCellRenderer<in String>?>(
+                        "r",
+                        read = { it.cellRenderer },
+                        write = { list, r -> list.cellRenderer = r },
+                    )
+                    """.trimIndent(),
                 ),
                 clean(
                     "a write lambda of an accessor of the property descriptor",
-                    "val renderer = $DESCRIPTOR(\n" +
-                        "    \"r\",\n" +
-                        "    $DESCRIPTOR.accessor<JComboBox<Any?>, ListCellRenderer<in Any?>?>(\n" +
-                        "        read = { it.renderer },\n" +
-                        "        write = { combo, r -> combo.renderer = r },\n" +
-                        "    ),\n" +
-                        ")",
+                    """
+                    val renderer = $DESCRIPTOR(
+                        "r",
+                        $DESCRIPTOR.accessor<JComboBox<Any?>, ListCellRenderer<in Any?>?>(
+                            read = { it.renderer },
+                            write = { combo, r -> combo.renderer = r },
+                        ),
+                    )
+                    """.trimIndent(),
                 ),
             )
     }

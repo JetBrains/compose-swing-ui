@@ -560,7 +560,10 @@ class ComposeRulesBuiltInTypesTest {
                 """.trimIndent() to emptyList(),
             )
         sources.forEach { (body, dependencies) ->
-            val source = "package sample\n\nimport org.jetbrains.compose.swing.modifier.SwingModifier\n$body"
+            val source = """package sample
+
+import org.jetbrains.compose.swing.modifier.SwingModifier
+$body"""
             val findings = rule("ModifierComposed").lint(source, dependencyContents = dependencies.toTypedArray())
             assertEquals(0, findings.size, body)
         }

@@ -27,20 +27,23 @@ import kotlin.reflect.KProperty1
  * say - a registration cannot be held in a `val`, and [key] is what says which registration it is
  * instead: two registrations carrying equal keys are the same registration. Give the key a type of the
  * site's own, since it is compared against the keys of every other registration.
- *
- * @property name the event source this registers on, which is what an error about a listener element and
- *     a tool showing the chain a component carries both name it by. Display only: two registrations
- *     sharing a name are still two registrations.
- * @property attach adds a listener to the component.
- * @property detach removes a listener from the component.
- * @param key what identifies this registration among registrations built at the same site; `null` where
- *     the registration is held in a `val` and is therefore identified by being that object.
  */
 @SwingComponentLibraryApi
 public class ListenerRegistration<in T : Component, L : EventListener>(
+    /**
+     * The event source this registers on, which is what an error about a listener element and a tool showing
+     * the chain a component carries both name it by. Display only: two registrations sharing a name are still
+     * two registrations.
+     */
     internal val name: String,
+    /** Adds a listener to the component. */
     internal val attach: (component: T, listener: L) -> Unit,
+    /** Removes a listener from the component. */
     internal val detach: (component: T, listener: L) -> Unit,
+    /**
+     * What identifies this registration among registrations built at the same site; `null` where the
+     * registration is held in a `val` and is therefore identified by being that object.
+     */
     private val key: Any? = null,
 ) {
     override fun equals(other: Any?): Boolean =
@@ -115,16 +118,16 @@ public fun <C> rememberDeclaredCallback(callback: C): DeclaredCallback<C> {
  *
  * This constructor compares two callbacks by reference. Where the callback is an immutable value made of
  * callbacks, [byCallbackIdentity] compares each of them instead.
- *
- * @property adapter builds the listener; its `callback` argument reaches the callback declared right now.
- * @param registration where the built listener is registered.
- * @param callbackProperties the properties of the callback value compared by identity, or `null` to compare
- *   the value itself.
  */
 @SwingComponentLibraryApi
 public class CallbackRegistration<in T : Component, C : Any, L : EventListener> private constructor(
+    /** Builds the listener; its `callback` argument reaches the callback declared right now. */
     internal val adapter: (callback: DeclaredCallback<C>) -> L,
+    /** Where the built listener is registered. */
     private val registration: ListenerRegistration<T, L>,
+    /**
+     * The properties of the callback value compared by identity, or `null` to compare the value itself.
+     */
     private val callbackProperties: Array<out KProperty1<C, Function<*>?>>?,
 ) {
     public constructor(

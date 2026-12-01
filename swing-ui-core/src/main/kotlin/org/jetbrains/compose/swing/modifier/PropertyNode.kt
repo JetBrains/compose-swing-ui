@@ -71,7 +71,8 @@ internal class PropertyNode<T : Component, V>(
         val component = component
         // A node built outside the modifier machinery holds no state, which this refuses rather than
         // capturing nothing.
-        val state = checkNotNull(holder?.modifierState) { "A property node is attached by the modifier it belongs to" }
+        val holder = checkNotNull(holder) { "A property node is attached by the modifier it belongs to" }
+        val state = checkNotNull(holder.modifierState) { "A property node is attached by the modifier it belongs to" }
         val captures = state.captures()
         capture = captures.capture(name, component, read, write)
         overwrittenCaptures =

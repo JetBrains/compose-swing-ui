@@ -59,8 +59,8 @@ class ConditionHoistCheckSwingTest {
             "if (flag) { SideEffect {} }",
             "if (flag) { remember { \"a\" } }",
             "if (flag) { Text(\"a\") } else { SideEffect {} }",
-            "if (flag) { Text(\"a\") } else { val computed = listOf(\"work\") }",
-            "if (flag) { Text(\"a\") }; if (!flag) { Text(\"b\") }",
+            """if (flag) { Text("a") } else { val computed = listOf("work") }""",
+            """if (flag) { Text("a") }; if (!flag) { Text("b") }""",
             "Text(\"a\")",
             "if (flag) { @Composable fun Inner() { Text(\"a\") } }",
             "if (flag) { class Inner { @Composable fun Render() { Text(\"a\") } } }",
@@ -74,7 +74,7 @@ class ConditionHoistCheckSwingTest {
 
     @Test
     fun `reports conditional whose branch calls a non composable function before the composable child`() {
-        val findings = lint(contentFunction("if (flag) { listOf(\"a\"); Text(\"a\") }"))
+        val findings = lint(contentFunction("""if (flag) { listOf("a"); Text("a") }"""))
 
         assertEquals(1, findings.size)
     }

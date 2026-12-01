@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// The copied test methods keep upstream's shape so the file stays a diff of upstream.
+@file:Suppress("LongMethod")
+
 package org.jetbrains.compose.swing.detekt
 
 import org.junit.jupiter.params.ParameterizedTest
@@ -31,19 +34,27 @@ class OpaqueUnitKeyDetectorTest {
                 }
 
                 "disposableEffect" -> {
-                    "DisposableEffect(Unit) {\n        onDispose {\n            // Do nothing.\n        }\n   "
+                    """DisposableEffect(Unit) {
+        onDispose {
+            // Do nothing.
+        }
+   """
                 }
 
                 "launchedEffect" -> {
-                    "LaunchedEffect(Unit) {\n        // Do nothing.\n   "
+                    """LaunchedEffect(Unit) {
+        // Do nothing.
+   """
                 }
 
                 "produceState" -> {
-                    "val x by produceState(\"123\", Unit) { /* Do nothing. */"
+                    """val x by produceState("123", Unit) { /* Do nothing. */"""
                 }
 
                 "key" -> {
-                    "key(Unit) {\n        // Do nothing.\n   "
+                    """key(Unit) {
+        // Do nothing.
+   """
                 }
 
                 else -> {
@@ -75,20 +86,27 @@ class OpaqueUnitKeyDetectorTest {
                 }
 
                 "disposableEffect" -> {
-                    "DisposableEffect(unitProperty) {\n        onDispose {\n            // Do nothing.\n" +
-                        "        }\n   "
+                    """DisposableEffect(unitProperty) {
+        onDispose {
+            // Do nothing.
+        }
+   """
                 }
 
                 "launchedEffect" -> {
-                    "LaunchedEffect(unitProperty) {\n        // Do nothing.\n   "
+                    """LaunchedEffect(unitProperty) {
+        // Do nothing.
+   """
                 }
 
                 "produceState" -> {
-                    "val x by produceState(\"123\", unitProperty) { /* Do nothing. */"
+                    """val x by produceState("123", unitProperty) { /* Do nothing. */"""
                 }
 
                 "key" -> {
-                    "key(unitProperty) {\n        // Do nothing.\n   "
+                    """key(unitProperty) {
+        // Do nothing.
+   """
                 }
 
                 else -> {
@@ -135,20 +153,27 @@ class OpaqueUnitKeyDetectorTest {
                 }
 
                 "disposableEffect" -> {
-                    "DisposableEffect(produceUnit()) {\n        onDispose {\n            // Do nothing.\n" +
-                        "        }\n   "
+                    """DisposableEffect(produceUnit()) {
+        onDispose {
+            // Do nothing.
+        }
+   """
                 }
 
                 "launchedEffect" -> {
-                    "LaunchedEffect(produceUnit()) {\n        // Do nothing.\n   "
+                    """LaunchedEffect(produceUnit()) {
+        // Do nothing.
+   """
                 }
 
                 "produceState" -> {
-                    "val x by produceState(\"123\", produceUnit()) { /* Do nothing. */"
+                    """val x by produceState("123", produceUnit()) { /* Do nothing. */"""
                 }
 
                 "key" -> {
-                    "key(produceUnit()) {\n        // Do nothing.\n   "
+                    """key(produceUnit()) {
+        // Do nothing.
+   """
                 }
 
                 else -> {
@@ -195,20 +220,27 @@ class OpaqueUnitKeyDetectorTest {
                 }
 
                 "disposableEffect" -> {
-                    "DisposableEffect(AnotherComposable()) {\n        onDispose {\n            // Do nothing.\n" +
-                        "        }\n   "
+                    """DisposableEffect(AnotherComposable()) {
+        onDispose {
+            // Do nothing.
+        }
+   """
                 }
 
                 "launchedEffect" -> {
-                    "LaunchedEffect(AnotherComposable()) {\n        // Do nothing.\n   "
+                    """LaunchedEffect(AnotherComposable()) {
+        // Do nothing.
+   """
                 }
 
                 "produceState" -> {
-                    "val x by produceState(\"123\", AnotherComposable()) { /* Do nothing. */"
+                    """val x by produceState("123", AnotherComposable()) { /* Do nothing. */"""
                 }
 
                 "key" -> {
-                    "key(AnotherComposable()) {\n        // Do nothing.\n   "
+                    """key(AnotherComposable()) {
+        // Do nothing.
+   """
                 }
 
                 else -> {
@@ -252,30 +284,62 @@ class OpaqueUnitKeyDetectorTest {
         val call =
             when (effect) {
                 "remember" -> {
-                    "val x = remember(\n        if (condition) {\n            doSomething()\n        } else {\n" +
-                        "            doSomethingElse()\n        }\n    ) { listOf(1, 2, 3)"
+                    """val x = remember(
+        if (condition) {
+            doSomething()
+        } else {
+            doSomethingElse()
+        }
+    ) { listOf(1, 2, 3)"""
                 }
 
                 "disposableEffect" -> {
-                    "DisposableEffect(\n        if (condition) {\n            doSomething()\n        } else {\n" +
-                        "            doSomethingElse()\n        }\n    ) {\n        onDispose {\n" +
-                        "            // Do nothing.\n        }\n   "
+                    """DisposableEffect(
+        if (condition) {
+            doSomething()
+        } else {
+            doSomethingElse()
+        }
+    ) {
+        onDispose {
+            // Do nothing.
+        }
+   """
                 }
 
                 "launchedEffect" -> {
-                    "LaunchedEffect(\n        if (condition) {\n            doSomething()\n        } else {\n" +
-                        "            doSomethingElse()\n        }\n    ) {\n        // Do nothing.\n   "
+                    """LaunchedEffect(
+        if (condition) {
+            doSomething()
+        } else {
+            doSomethingElse()
+        }
+    ) {
+        // Do nothing.
+   """
                 }
 
                 "produceState" -> {
-                    "val x by produceState(\n        initialValue = \"123\",\n        if (condition) {\n" +
-                        "            doSomething()\n        } else {\n            doSomethingElse()\n        }\n" +
-                        "    ) { /* Do nothing. */"
+                    """val x by produceState(
+        initialValue = "123",
+        if (condition) {
+            doSomething()
+        } else {
+            doSomethingElse()
+        }
+    ) { /* Do nothing. */"""
                 }
 
                 "key" -> {
-                    "key(\n        if (condition) {\n            doSomething()\n        } else {\n" +
-                        "            doSomethingElse()\n        }\n    ) {\n        // Do nothing.\n   "
+                    """key(
+        if (condition) {
+            doSomething()
+        } else {
+            doSomethingElse()
+        }
+    ) {
+        // Do nothing.
+   """
                 }
 
                 else -> {
@@ -319,30 +383,62 @@ class OpaqueUnitKeyDetectorTest {
         val call =
             when (effect) {
                 "remember" -> {
-                    "val x = remember(\n        if (condition) {\n            doSomething()\n        } else {\n" +
-                        "            42\n        }\n    ) { listOf(1, 2, 3)"
+                    """val x = remember(
+        if (condition) {
+            doSomething()
+        } else {
+            42
+        }
+    ) { listOf(1, 2, 3)"""
                 }
 
                 "disposableEffect" -> {
-                    "DisposableEffect(\n        if (condition) {\n            doSomething()\n        } else {\n" +
-                        "            42\n        }\n    ) {\n        onDispose {\n            // Do nothing.\n" +
-                        "        }\n   "
+                    """DisposableEffect(
+        if (condition) {
+            doSomething()
+        } else {
+            42
+        }
+    ) {
+        onDispose {
+            // Do nothing.
+        }
+   """
                 }
 
                 "launchedEffect" -> {
-                    "LaunchedEffect(\n        if (condition) {\n            doSomething()\n        } else {\n" +
-                        "            42\n        }\n    ) {\n        // Do nothing.\n   "
+                    """LaunchedEffect(
+        if (condition) {
+            doSomething()
+        } else {
+            42
+        }
+    ) {
+        // Do nothing.
+   """
                 }
 
                 "produceState" -> {
-                    "val x by produceState(\n        initialValue = \"123\",\n        if (condition) {\n" +
-                        "            doSomething()\n        } else {\n            42\n        }\n" +
-                        "    ) { /* Do nothing */"
+                    """val x by produceState(
+        initialValue = "123",
+        if (condition) {
+            doSomething()
+        } else {
+            42
+        }
+    ) { /* Do nothing */"""
                 }
 
                 "key" -> {
-                    "key(\n        if (condition) {\n            doSomething()\n        } else {\n            42\n" +
-                        "        }\n    ) {\n        // Do nothing.\n   "
+                    """key(
+        if (condition) {
+            doSomething()
+        } else {
+            42
+        }
+    ) {
+        // Do nothing.
+   """
                 }
 
                 else -> {
@@ -376,20 +472,27 @@ class OpaqueUnitKeyDetectorTest {
                 }
 
                 "disposableEffect" -> {
-                    "DisposableEffect(42, produceUnit()) {\n        onDispose {\n            // Do nothing.\n" +
-                        "        }\n   "
+                    """DisposableEffect(42, produceUnit()) {
+        onDispose {
+            // Do nothing.
+        }
+   """
                 }
 
                 "launchedEffect" -> {
-                    "LaunchedEffect(42, produceUnit()) {\n        // Do nothing.\n   "
+                    """LaunchedEffect(42, produceUnit()) {
+        // Do nothing.
+   """
                 }
 
                 "produceState" -> {
-                    "val x by produceState(\"123\", produceUnit()) { /* Do nothing */"
+                    """val x by produceState("123", produceUnit()) { /* Do nothing */"""
                 }
 
                 "key" -> {
-                    "key(42, produceUnit()) {\n        // Do nothing.\n   "
+                    """key(42, produceUnit()) {
+        // Do nothing.
+   """
                 }
 
                 else -> {

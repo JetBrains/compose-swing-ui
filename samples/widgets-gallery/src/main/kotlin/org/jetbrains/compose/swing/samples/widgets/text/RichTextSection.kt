@@ -121,8 +121,8 @@ private fun ColumnScope.BaseUrlCard() {
             }
         EditorPane(
             markup =
-                "<p>The relative link below resolves against the base \"$baseUrl\": " +
-                    "<a href=\"guide.html\">guide.html</a></p>",
+                """<p>The relative link below resolves against the base "$baseUrl": """ +
+                    """<a href="guide.html">guide.html</a></p>""",
             onLinkActivate = {},
             modifier = SwingModifier.hyperlinkListener(listener),
             contentType = "text/html",
@@ -151,8 +151,8 @@ private fun ColumnScope.TextPaneStateCard() {
     ExampleCard("TextPane (DocumentState)") {
         val state =
             rememberDocumentState(
-                "{\\rtf1\\ansi\\deff0 {\\b A styled document} driven by state.\\par " +
-                    "Edits here go through the undo manager.}",
+                """{\rtf1\ansi\deff0 {\b A styled document} driven by state.\par """ +
+                    """Edits here go through the undo manager.}""",
                 contentType = "text/rtf",
             )
         Button("Undo", onClick = state::undo, style = { enabled(state.canUndo) })

@@ -41,9 +41,12 @@ class ComposableNamingResolvedReturnTypeTest {
 
     companion object {
         private fun sourceOf(declarations: String): String =
-            "package androidx.compose.runtime.foo\n\n" +
-                "import androidx.compose.runtime.Composable\n\n" +
-                "class Scope\n\n$declarations"
+            listOf(
+                "package androidx.compose.runtime.foo",
+                "import androidx.compose.runtime.Composable",
+                "class Scope",
+                declarations,
+            ).joinToString("\n\n")
 
         private fun case(
             label: String,
@@ -57,74 +60,157 @@ class ComposableNamingResolvedReturnTypeTest {
         ): Arguments = Arguments.of(label, declarations, emptyList<String>(), true)
 
         @JvmStatic
-        fun cases(): Stream<Arguments> = Stream.concat(declaredTypeCases(), inferredTypeCases())
+        fun cases(): Stream<Arguments> =
+            Stream.concat(
+                Stream.concat(unitDeclaredTypeCases(), valueDeclaredTypeCases()),
+                inferredTypeCases(),
+            )
 
-        private fun declaredTypeCases(): Stream<Arguments> =
+        private fun unitDeclaredTypeCases(): Stream<Arguments> =
             Stream.of(
                 case("a lowercase Unit function", "@Composable\nfun button() {}", "button"),
                 case("an uppercase Unit function", "@Composable\nfun Button() {}"),
-                case("a lowercase value function", "@Composable\nfun getInt(): Int { return 5 }"),
-                case("an uppercase value function", "@Composable\nfun GetInt(): Int { return 5 }", "GetInt"),
                 case(
                     "functions that are not composable",
-                    "fun button() {}\nfun Button() {}\nfun GetInt(): Int { return 5 }\nfun getInt(): Int { return 5 }",
+                    """
+                    fun button() {}
+                    fun Button() {}
+                    fun GetInt(): Int { return 5 }
+                    fun getInt(): Int { return 5 }
+                    """.trimIndent(),
                 ),
                 case(
                     "operator functions",
-                    "object Test {\n    @Composable\n    operator fun invoke() {}\n\n" +
-                        "    @Composable\n    operator fun unaryPlus() {}\n}",
+                    """
+                    object Test {
+                        @Composable
+                        operator fun invoke() {}
+
+                        @Composable
+                        operator fun unaryPlus() {}
+                    }
+                    """.trimIndent(),
                 ),
                 case(
                     "overrides of a generic return type",
-                    "interface Test<T> {\n    @Composable\n    operator fun invoke()\n\n" +
-                        "    @Composable\n    fun generic(): T\n}\n\n" +
-                        "object TestImpl : Test<Unit> {\n    @Composable\n    override fun invoke() {}\n\n" +
-                        "    @Composable\n    override fun generic() {}\n}",
-                ),
-                case(
-                    "nested and internal functions",
-                    "object Holder {\n    @Composable\n    internal fun button() {}\n\n" +
-                        "    @Composable\n    internal fun GetInt(): Int { return 5 }\n}",
-                    "button",
-                    "GetInt",
+                    """
+                    interface Test<T> {
+                        @Composable
+                        operator fun invoke()
+
+                        @Composable
+                        fun generic(): T
+                    }
+
+                    object TestImpl : Test<Unit> {
+                        @Composable
+                        override fun invoke() {}
+
+                        @Composable
+                        override fun generic() {}
+                    }
+                    """.trimIndent(),
                 ),
                 unresolvedCase(
                     "an override of an unresolved supertype",
-                    "class MyImpl : MyComposer {\n    @Composable\n    override fun button() {}\n}",
+                    """
+                    class MyImpl : MyComposer {
+                        @Composable
+                        override fun button() {}
+                    }
+                    """.trimIndent(),
+                ),
+                case("a lowercase Unit extension", "@Composable\nfun Scope.render() {}", "render"),
+                case("an uppercase Unit extension", "@Composable\nfun Scope.Render() {}"),
+            )
+
+        private fun valueDeclaredTypeCases(): Stream<Arguments> =
+            Stream.of(
+                case("a lowercase value function", "@Composable\nfun getInt(): Int { return 5 }"),
+                case("an uppercase value function", "@Composable\nfun GetInt(): Int { return 5 }", "GetInt"),
+                case(
+                    "nested and internal functions",
+                    """
+                    object Holder {
+                        @Composable
+                        internal fun button() {}
+
+                        @Composable
+                        internal fun GetInt(): Int { return 5 }
+                    }
+                    """.trimIndent(),
+                    "button",
+                    "GetInt",
                 ),
                 case(
                     "an uppercase expression body that returns a value",
-                    "@Composable\nfun Theme() = \"dark\"",
+                    """
+                    @Composable
+                    fun Theme() = "dark"
+                    """.trimIndent(),
                     "Theme",
                 ),
-                case("a lowercase expression body that returns a value", "@Composable\nfun theme() = \"dark\""),
-                case("a lowercase Unit extension", "@Composable\nfun Scope.render() {}", "render"),
-                case("an uppercase Unit extension", "@Composable\nfun Scope.Render() {}"),
+                case(
+                    "a lowercase expression body that returns a value",
+                    """
+                    @Composable
+                    fun theme() = "dark"
+                    """.trimIndent(),
+                ),
             )
 
         private fun inferredTypeCases(): Stream<Arguments> =
             Stream.of(
                 case(
                     "a lowercase expression body that returns Unit",
-                    "@Composable\nfun Button() {}\n\n@Composable\nfun wrapper() = Button()",
+                    """
+                    @Composable
+                    fun Button() {}
+
+                    @Composable
+                    fun wrapper() = Button()
+                    """.trimIndent(),
                     "wrapper",
                 ),
                 case(
                     "an escaped uppercase expression body that returns a value",
-                    "@Composable\nfun `Theme Factory`() = \"dark\"",
+                    """
+                    @Composable
+                    fun `Theme Factory`() = "dark"
+                    """.trimIndent(),
                     "`Theme Factory`",
                 ),
                 case(
                     "an escaped lowercase expression body that returns Unit",
-                    "@Composable\nfun Button() {}\n\n@Composable\nfun `paint button`() = Button()",
+                    """
+                    @Composable
+                    fun Button() {}
+
+                    @Composable
+                    fun `paint button`() = Button()
+                    """.trimIndent(),
                     "`paint button`",
                 ),
                 case(
                     "an escaped uppercase expression body that returns Unit",
-                    "@Composable\nfun Button() {}\n\n@Composable\nfun `Paint button`() = Button()",
+                    """
+                    @Composable
+                    fun Button() {}
+
+                    @Composable
+                    fun `Paint button`() = Button()
+                    """.trimIndent(),
                 ),
                 unresolvedCase("an expression body that does not resolve", "@Composable\nfun Widget() = missing()"),
-                case("a Unit alias as the return type", "typealias Done = Unit\n\n@Composable\nfun Widget(): Done {}"),
+                case(
+                    "a Unit alias as the return type",
+                    """
+                    typealias Done = Unit
+
+                    @Composable
+                    fun Widget(): Done {}
+                    """.trimIndent(),
+                ),
                 case("a qualified Unit as the return type", "@Composable\nfun Widget(): kotlin.Unit {}"),
             )
 
@@ -133,7 +219,10 @@ class ComposableNamingResolvedReturnTypeTest {
             Stream.of(
                 Arguments.of(
                     "a value in an expression body",
-                    "@Composable\nfun Theme() = \"dark\"",
+                    """
+                    @Composable
+                    fun Theme() = "dark"
+                    """.trimIndent(),
                     VALUE_MESSAGE,
                 ),
                 Arguments.of(

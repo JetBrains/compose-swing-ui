@@ -79,7 +79,7 @@ private class NameFromLocalElement(
     override fun equals(other: Any?): Boolean =
         other is NameFromLocalElement && local === other.local && additive == other.additive
 
-    override fun hashCode(): Int = System.identityHashCode(local)
+    override fun hashCode(): Int = 31 * System.identityHashCode(local) + additive.hashCode()
 }
 
 private fun SwingModifier.nameFrom(

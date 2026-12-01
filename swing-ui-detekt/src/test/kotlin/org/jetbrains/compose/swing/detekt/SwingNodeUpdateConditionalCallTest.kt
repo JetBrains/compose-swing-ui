@@ -168,8 +168,8 @@ class SwingNodeUpdateConditionalCallTest {
                 reportedCase("when subject", "when (set(1) {}) { else -> Unit }", "set(1) {}"),
                 reportedCase(
                     "declare",
-                    "if (flag) declare(\"x\", mirror, { \"\" }, { })",
-                    "declare(\"x\", mirror, { \"\" }, { })",
+                    """if (flag) declare("x", mirror, { "" }, { })""",
+                    """declare("x", mirror, { "" }, { })""",
                 ),
                 reportedCase("block expression", "set(1, block = if (flag) { set(2) {}; {} } else ({}))", "set(2) {}"),
                 reportedCase("parenthesized", "if (flag) (set(1) {})", "set(1) {}"),
@@ -192,10 +192,10 @@ class SwingNodeUpdateConditionalCallTest {
                 case("unresolved", "if (flag) missing(1)", allowCompilationErrors = true),
                 case(
                     "unconditional",
-                    "set(1) {}; update(2) {}; declare(\"x\", mirror, { \"\" }, { })",
+                    """set(1) {}; update(2) {}; declare("x", mirror, { "" }, { })""",
                 ),
                 case("unrelated declare", "if (flag) declare(\"x\")"),
-                case("foreign declare", "if (flag) other.declare(\"x\", mirror, { \"\" }, { })"),
+                case("foreign declare", """if (flag) other.declare("x", mirror, { "" }, { })"""),
                 case("unresolved argument", "if (flag) set(missing) {}", allowCompilationErrors = true),
                 case("unresolved receiver", "if (flag) missing.set(1) {}", allowCompilationErrors = true),
                 case("direct parenthesized", "(set(1) {}); label@ set(2) {}; (this@SwingNode.set(3) {})"),

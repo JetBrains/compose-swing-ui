@@ -225,7 +225,12 @@ internal class DecorationSteps private constructor(
                     paintOutsets == other.paintOutsets
             )
 
-    override fun hashCode(): Int = decorators.hashCode()
+    override fun hashCode(): Int {
+        var result = decorators.hashCode()
+        result = 31 * result + outsets.hashCode()
+        result = 31 * result + (paintOutsets?.hashCode() ?: 0)
+        return result
+    }
 
     companion object {
         /** No steps. */

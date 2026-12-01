@@ -1,5 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 import buildsrc.kotlinDefaults
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 
 plugins {
@@ -11,7 +12,8 @@ plugins {
 
 // Rules run inside detekt, not inside a composition, so nothing here is composed and the module takes
 // the shared settings directly rather than the `kotlin-jvm` convention, which adds the Compose plugin.
-kotlinDefaults()
+// detekt 2 runs only on Java 17 or newer, so its API and this module target JVM 17.
+kotlinDefaults(JvmTarget.JVM_17)
 
 // A module cannot contribute its own ruleset to itself, so the sections detekt.yml configures for it
 // are not on this module's detekt classpath and would fail config validation.

@@ -12,15 +12,17 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
-private val publishedJvmTarget = JvmTarget.JVM_11
+private val defaultJvmTarget = JvmTarget.JVM_11
 
 /**
  * The compiler and test settings every module in this repository is built under.
  *
  * A convention plugin cannot apply another from the same `buildSrc`, so a caller takes these settings
  * by calling this rather than by applying a plugin.
+ *
+ * @param publishedJvmTarget the bytecode target and published JVM version of the module.
  */
-public fun Project.kotlinDefaults() {
+public fun Project.kotlinDefaults(publishedJvmTarget: JvmTarget = defaultJvmTarget) {
     extensions.configure<KotlinJvmProjectExtension>("kotlin") {
         compilerOptions {
             allWarningsAsErrors.set(true)

@@ -298,7 +298,13 @@ class NoUselessWrapperFunctionsResolutionTest {
             1,
             lintInternalRule(
                 "NoUselessWrapperFunctions",
-                "package sample\n\nimport other.describe\n\nfun describe(b: String, a: Int) = describe(a, b)",
+                """
+                package sample
+
+                import other.describe
+
+                fun describe(b: String, a: Int) = describe(a, b)
+                """.trimIndent(),
                 "package other\n\nfun describe(a: Int, b: String) = Unit",
             ).size,
         )

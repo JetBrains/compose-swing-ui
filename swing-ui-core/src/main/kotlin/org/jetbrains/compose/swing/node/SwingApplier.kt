@@ -58,16 +58,17 @@ import java.awt.Container
  * Every container mutated during a change pass is revalidated once, by [ComponentUpdateBatch]. The applier
  * repaints the area a child leaves or arrives in.
  *
+ * The root slot policy observes the root after a pass has settled, before its single-child invariant is
+ * checked. The standard invariant check follows if the policy returns normally. `null` uses only the
+ * standard check.
+ *
  * Internal implementation type; not public API.
  *
- * @param rootHolder the node this composition is rooted at, attached to the composition that owns it.
- * @param rootSlotPolicy observes the root after a pass has settled, before its single-child invariant is
- *   checked. The standard invariant check follows if the policy returns normally. `null` uses only the
- *   standard check.
  * @see org.jetbrains.compose.swing.node.SwingNode
  */
 @PublishedApi
 internal class SwingApplier internal constructor(
+    /** The node this composition is rooted at, attached to the composition that owns it. */
     private val rootHolder: SwingNodeHolder<out Container>,
     rootSlotPolicy: RootSlotPolicy? = null,
 ) : AbstractApplier<NodeHolder>(rootHolder) {

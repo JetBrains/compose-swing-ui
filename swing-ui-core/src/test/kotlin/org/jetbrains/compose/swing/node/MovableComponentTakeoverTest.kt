@@ -303,7 +303,7 @@ class MovableComponentTakeoverTest {
         fun supersededChanges(): List<SupersededChange> = listOf(
             SupersededChange("its modifier changes") {
                 var firstName by mutableStateOf("first")
-                SupersededCallChange(listOf({ firstName = "changed" })) { movable ->
+                SupersededCallChange(listOf { firstName = "changed" }) { movable ->
                     movable(SwingModifier.name(firstName))
                 }
             },
@@ -315,7 +315,7 @@ class MovableComponentTakeoverTest {
             },
             SupersededChange("it is inserted again under a changed key") {
                 var generation by mutableIntStateOf(0)
-                SupersededCallChange(listOf({ generation = 1 })) { movable ->
+                SupersededCallChange(listOf { generation = 1 }) { movable ->
                     Panel { key(generation) { movable() } }
                 }
             },

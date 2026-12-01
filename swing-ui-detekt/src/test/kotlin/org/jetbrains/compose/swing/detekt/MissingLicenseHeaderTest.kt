@@ -51,7 +51,16 @@ class MissingLicenseHeaderTest {
 
     @Test
     fun `reports a file with no comment at the start`() {
-        assertNoHeader(lint("package sample\n\nclass Demo\n"))
+        assertNoHeader(
+            lint(
+                """
+                package sample
+
+                class Demo
+
+                """.trimIndent(),
+            ),
+        )
     }
 
     @Test
@@ -61,17 +70,48 @@ class MissingLicenseHeaderTest {
 
     @Test
     fun `accepts a header containing Copyright under the default template`() {
-        assertEquals(emptyList(), lint("// Copyright 2026 Someone\npackage sample\n\nclass Demo\n"))
+        assertEquals(
+            emptyList(),
+            lint(
+                """
+                // Copyright 2026 Someone
+                package sample
+
+                class Demo
+
+                """.trimIndent(),
+            ),
+        )
     }
 
     @Test
     fun `reports a header without Copyright under the default template`() {
-        assertWrongHeader(lint("// Licensed to nobody\npackage sample\n\nclass Demo\n"))
+        assertWrongHeader(
+            lint(
+                """
+                // Licensed to nobody
+                package sample
+
+                class Demo
+
+                """.trimIndent(),
+            ),
+        )
     }
 
     @Test
     fun `reports a header that contains Copyright only inside another word`() {
-        assertWrongHeader(lint("// Not Copyrighted\npackage sample\n\nclass Demo\n"))
+        assertWrongHeader(
+            lint(
+                """
+                // Not Copyrighted
+                package sample
+
+                class Demo
+
+                """.trimIndent(),
+            ),
+        )
     }
 
     @Test
@@ -128,45 +168,112 @@ class MissingLicenseHeaderTest {
             package sample
             """.trimIndent()
 
-        assertEquals(emptyList(), lint(source, "/\\*\n \\* Copyright 2020 Acme\n \\*/\n// Adapted from upstream\\."))
+        assertEquals(
+            emptyList(),
+            lint(
+                source,
+                """
+                /\*
+                 \* Copyright 2020 Acme
+                 \*/
+                // Adapted from upstream\.
+                """.trimIndent(),
+            ),
+        )
     }
 
     @Test
     fun `keeps a blank line between header comments`() {
-        val source = "// Copyright 2026 Acme\n\n// Note.\npackage sample\n"
+        val source =
+            """
+            // Copyright 2026 Acme
 
-        assertEquals(emptyList(), lint(source, "// Copyright 2026 Acme\n\n// Note\\."))
+            // Note.
+            package sample
+
+            """.trimIndent()
+
+        assertEquals(
+            emptyList(),
+            lint(
+                source,
+                """
+                // Copyright 2026 Acme
+
+                // Note\.
+                """.trimIndent(),
+            ),
+        )
     }
 
     @Test
     fun `accepts a template whose dot matches a line break in the header`() {
-        val source = "// Copyright 2026 Acme\n// Note.\npackage sample\n"
+        val source =
+            """
+            // Copyright 2026 Acme
+            // Note.
+            package sample
 
-        assertEquals(emptyList(), lint(source, "// Copyright 2026 Acme.// Note\\."))
+            """.trimIndent()
+
+        assertEquals(emptyList(), lint(source, """// Copyright 2026 Acme.// Note\."""))
     }
 
     @Test
     fun `ends the header before file annotations`() {
-        val source = "// Copyright 2026 Acme\n@file:JvmName(\"Demo\")\n// Not part of the header\npackage sample\n"
+        val source =
+            """
+            // Copyright 2026 Acme
+            @file:JvmName("Demo")
+            // Not part of the header
+            package sample
+
+            """.trimIndent()
 
         assertEquals(emptyList(), lint(source, "// Copyright 2026 Acme"))
     }
 
     @Test
     fun `reports a file whose first comment follows its file annotations`() {
-        val source = "@file:JvmName(\"Demo\")\n// Copyright 2026 Acme\npackage sample\n"
+        val source =
+            """
+            @file:JvmName("Demo")
+            // Copyright 2026 Acme
+            package sample
+
+            """.trimIndent()
 
         assertNoHeader(lint(source))
     }
 
     @Test
     fun `reads the header of a file with no package directive`() {
-        assertEquals(emptyList(), lint("// Copyright 2026 Acme\n\nclass Demo\n"))
+        assertEquals(
+            emptyList(),
+            lint(
+                """
+                // Copyright 2026 Acme
+
+                class Demo
+
+                """.trimIndent(),
+            ),
+        )
     }
 
     @Test
     fun `does not take the documentation of the first declaration for a header`() {
-        assertNoHeader(lint("package sample\n\n/** Copyright 2026 Acme */\nclass Demo\n"))
+        assertNoHeader(
+            lint(
+                """
+                package sample
+
+                /** Copyright 2026 Acme */
+                class Demo
+
+                """.trimIndent(),
+            ),
+        )
     }
 
     @Test
@@ -176,6 +283,18 @@ class MissingLicenseHeaderTest {
 
     @Test
     fun `ignores blank lines before the header`() {
-        assertEquals(emptyList(), lint("\n\n// Copyright 2026 Acme\npackage sample\n", "// Copyright 2026 Acme"))
+        assertEquals(
+            emptyList(),
+            lint(
+                """
+
+
+                // Copyright 2026 Acme
+                package sample
+
+                """.trimIndent(),
+                "// Copyright 2026 Acme",
+            ),
+        )
     }
 }

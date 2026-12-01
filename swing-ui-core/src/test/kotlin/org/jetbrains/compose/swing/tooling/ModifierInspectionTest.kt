@@ -403,7 +403,7 @@ class ModifierInspectionTest {
             )
         assertEquals(
             listOf("testTag" to mapOf("testTag" to CHAIN_LABEL_TAG), "name" to mapOf("name" to "x")),
-            node.modifier.foldIn(listOf<Pair<String, Map<String, Any?>>>()) { acc, element ->
+            node.modifier.foldIn(emptyList<Pair<String, Map<String, Any?>>>()) { acc, element ->
                 val inspectable = assertIs<SwingModifier.InspectableElement>(element, "a chain entry: $element")
                 acc + (inspectable.name to inspectable.declaredValues)
             },

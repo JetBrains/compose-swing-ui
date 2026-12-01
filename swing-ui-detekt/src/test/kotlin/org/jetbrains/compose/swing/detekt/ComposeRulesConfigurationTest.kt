@@ -18,7 +18,7 @@ class ComposeRulesConfigurationTest {
     fun `provider-free validation configuration covers every library rule set`() {
         val overrides = File("../config/detekt/rule-provider-overrides.yml").readText()
         val expected = composeDetektRuleSets.map { it.id.value }.sorted()
-        val configured = Regex("(?m)^    - \"([^\"]+)\"$").findAll(overrides).map { it.groupValues[1] }.toList()
+        val configured = Regex("""(?m)^    - "([^"]+)"$""").findAll(overrides).map { it.groupValues[1] }.toList()
 
         assertEquals(expected, configured)
     }
@@ -342,9 +342,13 @@ class ComposeRulesConfigurationTest {
         val decoys =
             arrayOf(
                 "package com.slack.circuit.retained\n\nfun produceRetainedState(key: Any?, body: () -> Unit) = Unit",
-                "package example.effects\n\n" +
-                    "fun LaunchedEffect(key: Any?, body: () -> Unit) = Unit\n\n" +
-                    "fun LifecycleStartEffect(key: Any?, body: () -> Unit) = Unit",
+                """
+                package example.effects
+
+                fun LaunchedEffect(key: Any?, body: () -> Unit) = Unit
+
+                fun LifecycleStartEffect(key: Any?, body: () -> Unit) = Unit
+                """.trimIndent(),
                 "fun KeyedEffect(key: Any?, body: () -> Unit) = Unit",
             )
 

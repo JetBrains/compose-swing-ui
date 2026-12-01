@@ -67,17 +67,20 @@ private class DetektRuleConfig(
     override fun <T> valueOrDefault(
         key: String,
         default: T,
-    ): T = default?.let { config.valueOrDefault(key, it) } ?: default
+    ): T = default?.let { value -> config.valueOrNull(key, value::class) } ?: default
 
     override fun valueOrDefault(
         key: String,
         default: List<String>,
     ): List<String> =
         try {
-            config.valueOrDefault(key, default)
+            config.valueOrNull(key, List::class)?.map { element -> element.toString() } ?: default
         } catch (_: ClassCastException) {
             separatedNames(key, default)
         } catch (_: IllegalStateException) {
+            separatedNames(key, default)
+        } catch (_: IllegalArgumentException) {
+            // Since detekt 2.0.0-alpha.7, YamlConfig reports a type mismatch this way.
             separatedNames(key, default)
         }
 
@@ -85,8 +88,7 @@ private class DetektRuleConfig(
         key: String,
         default: List<String>,
     ): List<String> =
-        config
-            .valueOrDefault(key, default.joinToString(","))
+        (config.valueOrNull(key, String::class) ?: default.joinToString(","))
             .split(',', ';')
             .map(String::trim)
             .filter(String::isNotEmpty)

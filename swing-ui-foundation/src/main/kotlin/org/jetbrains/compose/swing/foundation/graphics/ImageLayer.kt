@@ -593,10 +593,11 @@ public class ImageLayer
          *
          * @throws IllegalStateException if this layer has no content.
          */
-        public fun toBufferedImage(): BufferedImage =
-            checkNotNull(recording?.let { recording -> recording.copy().takeUnless { dropIfLost(recording) } }) {
-                "This ImageLayer has nothing recorded to return. Record drawing or a component first."
-            }
+        public fun toBufferedImage(): BufferedImage {
+            val noContent = "This ImageLayer has nothing recorded to return. Record drawing or a component first."
+            val current = checkNotNull(recording) { noContent }
+            return checkNotNull(current.copy().takeUnless { dropIfLost(current) }) { noContent }
+        }
 
         /**
          * Frees the recorded buffer and the buffers kept for reuse, leaving this layer empty: [hasContent]

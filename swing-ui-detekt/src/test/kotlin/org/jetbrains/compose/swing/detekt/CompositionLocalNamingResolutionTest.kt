@@ -183,15 +183,21 @@ class CompositionLocalNamingResolutionTest {
                 ),
             )
 
-        private fun sourceOf(declarations: String): String =
-            """
-            package androidx.compose.runtime.foo
+        private fun sourceOf(declarations: String): String {
+            val header =
+                """
+                package androidx.compose.runtime.foo
 
-            import androidx.compose.runtime.*
+                import androidx.compose.runtime.*
 
-            class Theme
-            fun makeThemeLocal(): ProvidableCompositionLocal<Theme> = compositionLocalOf { Theme() }
-            typealias ThemeLocal = ProvidableCompositionLocal<Theme>
-            """.trimIndent() + "\n\n$declarations\n"
+                class Theme
+                fun makeThemeLocal(): ProvidableCompositionLocal<Theme> = compositionLocalOf { Theme() }
+                typealias ThemeLocal = ProvidableCompositionLocal<Theme>
+                """.trimIndent()
+            return """$header
+
+$declarations
+"""
+        }
     }
 }

@@ -285,9 +285,10 @@ $body
             listOf(
                 updaterCase(
                     "a value read only by the write of a declare",
-                    "val mirror = rememberMirrorState(\"\")\n" +
-                        "SwingNode(factory = { JLabel(text) }, " +
-                        "update = { declare(\"\", mirror, JLabel::getText, write = { setText(text) }) })",
+                    """
+                    val mirror = rememberMirrorState("")
+                    SwingNode(factory = { JLabel(text) }, update = { declare("", mirror, JLabel::getText, write = { setText(text) }) })
+                    """.trimIndent(),
                     "text #2",
                 ),
                 updaterCase(
@@ -338,10 +339,12 @@ $body
                 ),
                 updaterCase(
                     "a value set in an object expression of the update",
-                    "SwingNode(\n" +
-                        "factory = { JLabel(text) },\n" +
-                        "update = { object : Runnable { override fun run() { set(text) { this.text = it } } } },\n" +
-                        ")",
+                    """
+                    SwingNode(
+                    factory = { JLabel(text) },
+                    update = { object : Runnable { override fun run() { set(text) { this.text = it } } } },
+                    )
+                    """.trimIndent(),
                     "text #2",
                 ),
             )
@@ -383,7 +386,10 @@ $body
                     "a value set in a lambda that an inline function never runs",
                     updaterSource(
                         "SwingNode(factory = { JLabel(text) }, update = { ignore { set(text) { this.text = it } } })",
-                    ) + "\n\ninline fun ignore(block: () -> Unit) {}\n",
+                    ) + """
+
+inline fun ignore(block: () -> Unit) {}
+""",
                     "text #2",
                 ),
                 updaterCase(
