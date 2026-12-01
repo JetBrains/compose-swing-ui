@@ -2,7 +2,6 @@
 package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.api.Finding
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -27,8 +26,9 @@ class SwingNodeUpdateWritesComponentPartTest {
     fun `does not report a write that leaves the parts alone`(
         label: String,
         code: String,
+        allowCompilationErrors: Boolean,
     ) {
-        assertEquals(emptyList(), lint(code).textsIn(code), label)
+        assertEquals(emptyList(), lint(code, allowCompilationErrors).textsIn(code), label)
     }
 
     @Test
@@ -60,20 +60,20 @@ class SwingNodeUpdateWritesComponentPartTest {
     private fun List<Finding>.positionsIn(code: String) =
         map { positionOf(code, it.entity.location.text.start, it.entity.location.text.end) }
 
-    private fun lint(code: String) =
-        assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("SwingNodeUpdateWritesComponentPart"))
-            .lintWithContext(
-                environment,
-                code,
-                COMPOSABLE_STUBS,
-                NODE_UPDATER_STUBS,
-                UPDATING_NODE_STUBS,
-                """
-                package other
+    private fun lint(
+        code: String,
+        allowCompilationErrors: Boolean = false,
+    ) = assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("SwingNodeUpdateWritesComponentPart"))
+        .lintWithContext(
+            environment,
+            code,
+            """
+            package other
 
-                fun outside(): javax.swing.JLabel = javax.swing.JLabel()
-                """.trimIndent(),
-            )
+            fun outside(): javax.swing.JLabel = javax.swing.JLabel()
+            """.trimIndent(),
+            allowCompilationErrors = allowCompilationErrors,
+        )
 
     companion object {
         private val environment = createEnvironment()
@@ -179,6 +179,12 @@ class SwingNodeUpdateWritesComponentPartTest {
             vararg positions: String,
         ): Arguments = Arguments.of(label, code, positions.toList())
 
+        private fun passedCase(
+            label: String,
+            code: String,
+            allowCompilationErrors: Boolean = false,
+        ): Arguments = Arguments.of(label, code, allowCompilationErrors)
+
         @JvmStatic
         fun reported(): List<Arguments> = reportedParts() + reportedWriteForms() + reportedRepeats()
 
@@ -273,44 +279,55 @@ class SwingNodeUpdateWritesComponentPartTest {
 
         private fun passedComponents(): List<Arguments> =
             listOf(
-                case("a component class from a library", of("LibraryCard()", "set(text) { title.text = it }")),
-                case("a helper that another object declares", of("Remote(Source())", "set(text) { title.text = it }")),
-                case(
+                passedCase("a component class from a library", of("LibraryCard()", "set(text) { title.text = it }")),
+                passedCase(
+                    "a helper that another object declares",
+                    of("Remote(Source())", "set(text) { title.text = it }"),
+                ),
+                passedCase(
                     "a part that a constructor parameter hands in",
                     of("Handed(JLabel())", "set(text) { title.text = it }"),
                 ),
-                case("a part that is assigned later", of("Later()", "set(text) { title.text = it }")),
-                case("a part that a delegate supplies", of("Lazy()", "set(text) { title.text = it }")),
-                case("an initializer that calls a JDK function", card("set(text) { borrowed.text = it }")),
-                case(
+                passedCase("a part that is assigned later", of("Later()", "set(text) { title.text = it }")),
+                passedCase("a part that a delegate supplies", of("Lazy()", "set(text) { title.text = it }")),
+                passedCase("an initializer that calls a JDK function", card("set(text) { borrowed.text = it }")),
+                passedCase(
                     "a helper that the component inherits from the JDK",
                     of("Tipped()", "set(text) { tip.tipText = it }"),
                 ),
-                case("a top-level helper of another file", of("Elsewhere()", "set(text) { title.text = it }")),
-                case("an extension helper", of("Extended()", "set(text) { title.text = it }")),
+                passedCase("a top-level helper of another file", of("Elsewhere()", "set(text) { title.text = it }")),
+                passedCase("an extension helper", of("Extended()", "set(text) { title.text = it }")),
             )
 
         private fun passedWrites(): List<Arguments> =
             listOf(
-                case("a write through apply", card("set(text) { title.apply { text = it } }")),
-                case("a write through with", card("set(text) { with(title) { text = it } }")),
-                case("a write to the component itself", card("set(text) { name = it }")),
-                case("a write to the component through this", card("set(text) { this.name = it }")),
-                case("a read of a part", card("set(text) { val shown = title.text; name = shown }")),
-                case("a getter call on a part", card("set(text) { title.getText() }")),
-                case("a write in a reconcile block of the updater", card("reconcile { title.text = text }")),
-                case("a write in an init block of the updater", card("init { title.text = text }")),
-                case("a setter call that does not resolve", card("set(text) { title.setMissing(it) }")),
-                case("an assignment that does not resolve", card("set(text) { title.missing = it }")),
-                case(
+                passedCase("a write through apply", card("set(text) { title.apply { this.text = it } }")),
+                passedCase("a write through with", card("set(text) { with(title) { this.text = it } }")),
+                passedCase("a write to the component itself", card("set(text) { name = it }")),
+                passedCase("a write to the component through this", card("set(text) { this.name = it }")),
+                passedCase("a read of a part", card("set(text) { val shown = title.text; name = shown }")),
+                passedCase("a getter call on a part", card("set(text) { title.getText() }")),
+                passedCase("a write in a reconcile block of the updater", card("reconcile { title.text = text }")),
+                passedCase("a write in an init block of the updater", card("init { title.text = text }")),
+                passedCase(
+                    "a setter call that does not resolve",
+                    card("set(text) { title.setMissing(it) }"),
+                    allowCompilationErrors = true,
+                ),
+                passedCase(
+                    "an assignment that does not resolve",
+                    card("set(text) { title.missing = it }"),
+                    allowCompilationErrors = true,
+                ),
+                passedCase(
                     "a block of an updater that another node's update captured",
                     card(
                         "val outer = this; " +
                             "SwingNode(factory = { Card() }, update = { outer.set(text) { title.text = it } })",
                     ),
                 ),
-                case("a part of another object", card("set(text) { Parent().title.text = it }")),
-                case(
+                passedCase("a part of another object", card("set(text) { Parent().title.text = it }")),
+                passedCase(
                     "a part of another object in a nested lambda",
                     card("set(text) { run { Parent().title.text = it } }"),
                 ),

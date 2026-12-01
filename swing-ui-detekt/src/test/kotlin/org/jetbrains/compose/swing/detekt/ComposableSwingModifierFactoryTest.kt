@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.test.lint
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -16,6 +15,8 @@ class ComposableSwingModifierFactoryTest {
             lint(
                 """
                 package sample
+
+                import androidx.compose.runtime.Composable
 
                 @Composable
                 fun SwingModifier.highlighted(): SwingModifier = this
@@ -37,6 +38,8 @@ class ComposableSwingModifierFactoryTest {
             lint(
                 """
                 package sample
+
+                import androidx.compose.runtime.Composable
 
                 @get:Composable
                 val SwingModifier.highlighted: SwingModifier
@@ -69,6 +72,8 @@ class ComposableSwingModifierFactoryTest {
                 """
                 package sample
 
+                import androidx.compose.runtime.Composable
+
                 val SwingModifier.highlighted: SwingModifier
                     @Composable get() = this
                 """.trimIndent(),
@@ -83,6 +88,12 @@ class ComposableSwingModifierFactoryTest {
             lint(
                 """
                 package sample
+
+                import androidx.compose.runtime.Composable
+
+                object other {
+                    object SwingModifier
+                }
 
                 @get:Composable
                 val highlighted: other.SwingModifier
@@ -100,6 +111,8 @@ class ComposableSwingModifierFactoryTest {
                 """
                 package sample
 
+                import androidx.compose.runtime.Composable
+
                 @Composable
                 fun highlighted(): SwingModifier = SwingModifier
                 """.trimIndent(),
@@ -115,6 +128,7 @@ class ComposableSwingModifierFactoryTest {
                 """
                 package sample
 
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.modifier.SwingModifier as Chain
 
                 @Composable
@@ -146,6 +160,8 @@ class ComposableSwingModifierFactoryTest {
                 """
                 package sample
 
+                import androidx.compose.runtime.Composable
+
                 @Composable
                 fun Widget(modifier: SwingModifier = SwingModifier) = Unit
                 """.trimIndent(),
@@ -160,6 +176,10 @@ class ComposableSwingModifierFactoryTest {
             lint(
                 """
                 package sample
+
+                import androidx.compose.runtime.Composable
+
+                class Highlights
 
                 @Composable
                 fun rememberHighlights(): Highlights = Highlights()
@@ -176,6 +196,8 @@ class ComposableSwingModifierFactoryTest {
                 """
                 package sample
 
+                import androidx.compose.runtime.Composable
+
                 @Composable
                 fun SwingModifier.elements(): List<SwingModifier.InspectableElement> = emptyList()
                 """.trimIndent(),
@@ -190,6 +212,8 @@ class ComposableSwingModifierFactoryTest {
             lint(
                 """
                 package sample
+
+                import androidx.compose.runtime.Composable
 
                 @Composable
                 fun SwingModifier.value() = 42

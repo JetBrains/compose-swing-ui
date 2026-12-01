@@ -3,8 +3,6 @@ package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.api.RequiresAnalysisApi
 import dev.detekt.test.TestConfig
-import dev.detekt.test.lint
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.jetbrains.compose.swing.rules.ComposeRulesRule
 import org.jetbrains.compose.swing.rules.ComposeSwingRule
@@ -41,6 +39,11 @@ class ComposeRulesFunctionFormsTest {
 
         private val source =
             """
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun Child(count: Int) {}
+
             class Holder(val value: Int) {
                 constructor(text: String) : this(text.length)
 

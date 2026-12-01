@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -31,8 +30,9 @@ class SwingComponentInComposableSignatureTest {
     fun `does not report a signature free of components`(
         label: String,
         code: String,
+        allowCompilationErrors: Boolean,
     ) {
-        assertEquals(emptyList(), lintPositions(code), label)
+        assertEquals(emptyList(), lintPositions(code, allowCompilationErrors), label)
     }
 
     @Test
@@ -185,38 +185,51 @@ class SwingComponentInComposableSignatureTest {
         assertEquals(listOf("p: JLabel"), sourcePositions(source))
     }
 
-    private fun lint(code: String) = lintSource("$HEADER\n$code")
+    /** expect/actual needs a multiplatform module, which the JVM-only snippet harness does not compile. */
+    @Test
+    fun `reports an actual's function type once, at its expect`() {
+        val code =
+            """
+            expect fun host(content: @Composable (JLabel) -> Unit)
 
-    private fun lintSource(source: String) =
-        assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("SwingComponentInComposableSignature"))
-            .lintWithContext(
-                environment,
-                source,
-                COMPOSABLE_STUBS,
-                """
-package androidx.compose.runtime
+            actual fun host(content: @Composable (JLabel) -> Unit) {}
+            """.trimIndent()
 
-class State<T>(val value: T)
-""",
-                """
+        assertEquals(listOf("JLabel #1"), lintPositions(code, allowCompilationErrors = true))
+    }
+
+    private fun lint(
+        code: String,
+        allowCompilationErrors: Boolean = false,
+    ) = lintSource("$HEADER\n$code", allowCompilationErrors)
+
+    private fun lintSource(
+        source: String,
+        allowCompilationErrors: Boolean = false,
+    ) = assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("SwingComponentInComposableSignature"))
+        .lintWithContext(
+            environment,
+            source,
+            """
 package sample.base
 
 open class BaseLabel : javax.swing.JLabel()
 """,
-                """
-package org.jetbrains.compose.swing.annotations
-
-annotation class SwingComponentLibraryApi
-""",
-            )
+            allowCompilationErrors = allowCompilationErrors,
+        )
 
     private fun sourcePositions(source: String): List<String> =
         lintSource(source).map { positionOf(source, it.entity.location.text.start, it.entity.location.text.end) }
 
     /** The source each finding points at, read off the offsets because the PSI is gone once the lint returns. */
-    private fun lintPositions(code: String): List<String> {
+    private fun lintPositions(
+        code: String,
+        allowCompilationErrors: Boolean = false,
+    ): List<String> {
         val source = "$HEADER\n$code"
-        return lint(code).map { positionOf(source, it.entity.location.text.start, it.entity.location.text.end) }
+        return lint(code, allowCompilationErrors).map {
+            positionOf(source, it.entity.location.text.start, it.entity.location.text.end)
+        }
     }
 
     companion object {
@@ -267,7 +280,7 @@ import sample.base.BaseLabel
                     """
                     private class CountingLabel : JLabel()
 
-                    @Composable fun Show(label: CountingLabel) {}
+                    @Composable private fun Show(label: CountingLabel) {}
                     """,
                     "label: CountingLabel",
                 ),
@@ -597,15 +610,6 @@ import sample.base.BaseLabel
                     class Impl : Host {
                         override fun host(content: @Composable (JLabel) -> Unit) {}
                     }
-                    """,
-                    "JLabel #1",
-                ),
-                case(
-                    "an actual's function type, once, at its expect",
-                    """
-                    expect fun host(content: @Composable (JLabel) -> Unit)
-
-                    actual fun host(content: @Composable (JLabel) -> Unit) {}
                     """,
                     "JLabel #1",
                 ),
@@ -945,7 +949,8 @@ import sample.base.BaseLabel
         private fun clean(
             label: String,
             code: String,
-        ): Arguments = Arguments.of(label, code.trimIndent())
+            allowCompilationErrors: Boolean = false,
+        ): Arguments = Arguments.of(label, code.trimIndent(), allowCompilationErrors)
 
         @JvmStatic
         fun passed(): List<Arguments> =
@@ -1042,7 +1047,7 @@ import sample.base.BaseLabel
                     """,
                 ),
                 clean("a composable returning Nothing", "@Composable fun fail(): Nothing = error(\"never\")"),
-                clean("an unresolved type", "@Composable fun Show(x: NoSuchType) {}"),
+                clean("an unresolved type", "@Composable fun Show(x: NoSuchType) {}", allowCompilationErrors = true),
             )
 
         private fun passedNonComposableTypesAndSuppression(): List<Arguments> =
@@ -1069,11 +1074,19 @@ import sample.base.BaseLabel
             listOf(
                 clean(
                     "an override's constructor property function type",
-                    "class Impl(override val content: @Composable (JLabel) -> Unit) : Host",
+                    """
+                    interface Host {
+                        val content: Any
+                    }
+
+                    class Impl(override val content: @Composable (JLabel) -> Unit) : Host
+                    """,
                 ),
+                // expect/actual needs a multiplatform module, which the JVM-only snippet harness does not compile.
                 clean(
                     "an actual's constructor property function type",
                     "actual class Host(actual val content: @Composable (JLabel) -> Unit)",
+                    allowCompilationErrors = true,
                 ),
             )
     }

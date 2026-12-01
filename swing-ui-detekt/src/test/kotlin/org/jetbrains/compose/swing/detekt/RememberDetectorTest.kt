@@ -51,7 +51,7 @@ class RememberDetectorTest {
     @Test
     fun returnsUnit_dueToTypeError() {
         val source = typeErrorSource
-        val findings = RuntimeRuleLint.lint("RememberReturnType", source)
+        val findings = RuntimeRuleLint.lint("RememberReturnType", source, allowCompilationErrors = true)
         assertEquals(0, findings.size)
     }
 
@@ -75,7 +75,7 @@ class RememberDetectorTest {
     @Test
     fun noErrors() {
         val source = noErrorsSource
-        val findings = RuntimeRuleLint.lint("RememberReturnType", source)
+        val findings = RuntimeRuleLint.lint("RememberReturnType", source, allowCompilationErrors = true)
         assertEquals(0, findings.size)
     }
 

@@ -5,7 +5,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class OpaqueUnitKeyScopeTest {
-    private fun lint(source: String) = RuntimeRuleLint.lint("OpaqueUnitKey", source)
+    private fun lint(
+        source: String,
+        allowCompilationErrors: Boolean = false,
+    ) = RuntimeRuleLint.lint("OpaqueUnitKey", source, allowCompilationErrors = allowCompilationErrors)
 
     @Test
     fun `a remember that is not the runtime one is ignored`() {
@@ -62,6 +65,6 @@ class OpaqueUnitKeyScopeTest {
                 remember("key") { 1 }
             }
             """.trimIndent()
-        assertEquals(0, lint(source).size)
+        assertEquals(0, lint(source, allowCompilationErrors = true).size)
     }
 }

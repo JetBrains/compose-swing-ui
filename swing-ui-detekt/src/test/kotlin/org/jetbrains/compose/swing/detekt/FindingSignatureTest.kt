@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.api.Config
 import dev.detekt.api.Finding
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -56,17 +55,6 @@ class FindingSignatureTest {
                         ComposeSwingRuleLint.lint(
                             "ModifierNodeInspectableProperties",
                             sourceWithLibrarySwingModifierImport(it),
-                            Config.empty,
-                            """
-                            package org.jetbrains.compose.swing.modifier
-
-                            interface SwingModifier {
-                                interface InspectableElement {
-                                    val name: String get() = ""
-                                    val declaredValues: Map<String, Any?> get() = emptyMap()
-                                }
-                            }
-                            """.trimIndent(),
                         )
                     },
                     "internal data class KeyElement(val tokens: List<Any?>) : SwingModifier.InspectableElement",

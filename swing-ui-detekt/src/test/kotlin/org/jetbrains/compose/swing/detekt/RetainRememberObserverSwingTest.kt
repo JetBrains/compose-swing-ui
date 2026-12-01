@@ -44,7 +44,10 @@ class RetainRememberObserverSwingTest {
 
             fun test() { retain { Box<Missing>() } }
             """.trimIndent()
-        assertEquals(0, RuntimeRuleLint.lint("RetainRememberObserver", source).size)
+        assertEquals(
+            0,
+            RuntimeRuleLint.lint("RetainRememberObserver", source, allowCompilationErrors = true).size,
+        )
     }
 
     @Test

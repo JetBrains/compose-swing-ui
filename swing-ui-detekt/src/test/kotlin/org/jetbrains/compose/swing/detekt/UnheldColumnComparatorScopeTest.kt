@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.test.lint
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -32,8 +31,9 @@ class UnheldColumnComparatorScopeTest {
                 package sample
 
                 import org.jetbrains.compose.swing.components.selection.Table
+                import org.jetbrains.compose.swing.components.selection.column
 
-                fun table(byName: Comparator<String>) {
+                fun table(byName: Comparator<Any?>) {
                     Table(rows = emptyList<String>(), columns = {
                         column("Name", comparator = byName) { it }
                     })
@@ -52,8 +52,11 @@ class UnheldColumnComparatorScopeTest {
                 package sample
 
                 import org.jetbrains.compose.swing.components.selection.Table
+                import org.jetbrains.compose.swing.components.selection.column
 
-                fun table(byName: Comparator<String>) {
+                fun consume(comparator: Comparator<String>) {}
+
+                fun table(byName: Comparator<Any?>) {
                     run {
                         val byName = compareBy<String> { it }
                         consume(byName)
@@ -76,8 +79,9 @@ class UnheldColumnComparatorScopeTest {
                 package sample
 
                 import org.jetbrains.compose.swing.components.selection.Table
+                import org.jetbrains.compose.swing.components.selection.column
 
-                private val byName = compareBy<String> { it }
+                private val byName = compareBy<Any?> { it.toString() }
 
                 fun table() {
                     Table(rows = emptyList<String>(), columns = {
@@ -93,7 +97,20 @@ class UnheldColumnComparatorScopeTest {
     fun `does not report a positional comparator argument, which a name alone cannot tell apart`() {
         assertEquals(
             0,
-            lintTable("column(\"Name\", compareBy<String> { it }) { it }").size,
+            lint(
+                """
+                package sample
+
+                import org.jetbrains.compose.swing.components.selection.Table
+                import org.jetbrains.compose.swing.components.selection.column
+
+                fun table() {
+                    Table(rows = emptyList<String>(), columns = {
+                        column("Name", null, true, compareBy<Any?> { it.toString() }) { it }
+                    })
+                }
+                """.trimIndent(),
+            ).size,
         )
     }
 
@@ -104,6 +121,8 @@ class UnheldColumnComparatorScopeTest {
             lint(
                 """
                 package sample
+
+                fun reorder(comparator: Comparator<String>) {}
 
                 fun sortRows() {
                     reorder(comparator = compareBy<String> { it })
@@ -135,11 +154,12 @@ class UnheldColumnComparatorScopeTest {
                 package sample
 
                 import org.jetbrains.compose.swing.components.selection.Table as Grid
+                import org.jetbrains.compose.swing.components.selection.column
 
                 fun table() {
-                    Grid(rows = emptyList<String>()) {
-                        column("Name", comparator = compareBy<String> { it }) { it }
-                    }
+                    Grid(rows = emptyList<String>(), columns = {
+                        column("Name", comparator = compareBy<Any?> { it.toString() }) { it }
+                    })
                 }
                 """.trimIndent(),
             ).size,
@@ -154,9 +174,11 @@ class UnheldColumnComparatorScopeTest {
                 """
                 package sample
 
+                import org.jetbrains.compose.swing.components.selection.column
+
                 fun table() {
                     org.jetbrains.compose.swing.components.selection.Table(rows = emptyList<String>(), columns = {
-                        column("Name", comparator = compareBy<String> { it }) { it }
+                        column("Name", comparator = compareBy<Any?> { it.toString() }) { it }
                     })
                 }
                 """.trimIndent(),
@@ -176,7 +198,7 @@ class UnheldColumnComparatorScopeTest {
 
                 fun table() {
                     Table(rows = emptyList<String>(), columns = {
-                        column("Name", comparator = compareBy<String> { it }) { it }
+                        column("Name", comparator = compareBy<Any?> { it.toString() }) { it }
                     })
                 }
                 """.trimIndent(),
@@ -194,7 +216,7 @@ class UnheldColumnComparatorScopeTest {
 
                 fun table() {
                     Table(rows = emptyList<String>(), columns = {
-                        column("Name", comparator = compareBy<String> { it }) { it }
+                        column("Name", comparator = compareBy<Any?> { it.toString() }) { it }
                     })
                 }
                 """.trimIndent(),
@@ -232,7 +254,11 @@ class UnheldColumnComparatorScopeTest {
                 """
                 package sample
 
-                fun sortRows(scope: Any) {
+                class Scope {
+                    fun column(comparator: Comparator<String>) = comparator
+                }
+
+                fun sortRows(scope: Scope) {
                     scope.column(comparator = compareBy<String> { it })
                 }
                 """.trimIndent(),
@@ -246,6 +272,10 @@ class UnheldColumnComparatorScopeTest {
             0,
             lintTable(
                 """
+                class Other {
+                    fun column(comparator: Comparator<String>) = comparator
+                }
+
                 Other().run {
                     column(comparator = compareBy<String> { it })
                 }
@@ -263,12 +293,14 @@ class UnheldColumnComparatorScopeTest {
                 package sample
 
                 import org.jetbrains.compose.swing.components.selection.Table
+                import org.jetbrains.compose.swing.components.selection.TableScope
+                import org.jetbrains.compose.swing.components.selection.column
 
-                fun Table(rows: List<String>, block: () -> Unit) = block()
+                fun Table(rows: List<String>, block: TableScope<String>.() -> Unit) {}
 
                 fun table() {
                     Table(emptyList()) {
-                        column("Name", comparator = compareBy<String> { it }) { it }
+                        column("Name", comparator = compareBy<Any?> { it.toString() }) { it }
                     }
                 }
                 """.trimIndent(),

@@ -7,8 +7,7 @@ package org.jetbrains.compose.swing.detekt.composerules
 import dev.detekt.api.Config
 import dev.detekt.api.SourceLocation
 import dev.detekt.test.TestConfig
-import org.jetbrains.compose.swing.detekt.toDetektRule
-import org.jetbrains.compose.swing.rules.core.ConditionHoist
+import org.jetbrains.compose.swing.detekt.ComposeSwingRuleLint
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -16,16 +15,15 @@ import kotlin.test.assertTrue
 // Upstream compose-rules structure, kept so later releases replay onto the fork without restructuring.
 @Suppress("LargeClass", "LongMethod")
 class ConditionHoistCheckTest {
-    private val rule = ConditionHoist.toDetektRule(Config.empty)
-
     @Test
     fun `reports layout with a single conditional composable child`() {
         val findings =
-            rule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.Composable
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.foundation.layout.Column
                 import org.jetbrains.compose.swing.components.Label as Text
 
@@ -38,6 +36,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                Config.empty,
                 *fakeLayoutRuntime(),
             )
 
@@ -48,11 +47,12 @@ class ConditionHoistCheckTest {
     @Test
     fun `reports layout with a single expression conditional composable child`() {
         val findings =
-            rule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.Composable
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.foundation.layout.Column
                 import org.jetbrains.compose.swing.components.Label as Text
 
@@ -63,6 +63,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                Config.empty,
                 *fakeLayoutRuntime(),
             )
 
@@ -73,11 +74,12 @@ class ConditionHoistCheckTest {
     @Test
     fun `reports expression body layout with a single conditional composable child`() {
         val findings =
-            rule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.Composable
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.foundation.layout.Column
                 import org.jetbrains.compose.swing.components.Label as Text
 
@@ -88,6 +90,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                Config.empty,
                 *fakeLayoutRuntime(),
             )
 
@@ -98,11 +101,12 @@ class ConditionHoistCheckTest {
     @Test
     fun `reports property getter layout with a single conditional composable child`() {
         val findings =
-            rule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.Composable
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.foundation.layout.Column
                 import org.jetbrains.compose.swing.components.Label as Text
 
@@ -115,6 +119,7 @@ class ConditionHoistCheckTest {
 
                 fun showText(): Boolean = true
                 """.trimIndent(),
+                Config.empty,
                 *fakeLayoutRuntime(),
             )
 
@@ -125,11 +130,12 @@ class ConditionHoistCheckTest {
     @Test
     fun `does not report conditional with composable else branch`() {
         val findings =
-            rule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.Composable
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.foundation.layout.Column
                 import org.jetbrains.compose.swing.components.Label as Text
 
@@ -144,6 +150,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                Config.empty,
                 *fakeLayoutRuntime(),
             )
 
@@ -153,11 +160,12 @@ class ConditionHoistCheckTest {
     @Test
     fun `does not report conditional with single expression composable else branch`() {
         val findings =
-            rule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.Composable
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.foundation.layout.Column
                 import org.jetbrains.compose.swing.components.Label as Text
 
@@ -170,6 +178,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                Config.empty,
                 *fakeLayoutRuntime(),
             )
 
@@ -179,12 +188,13 @@ class ConditionHoistCheckTest {
     @Test
     fun `does not report conditional with composable lambda parameter in else branch`() {
         val findings =
-            rule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.BasicTextField
-                import com.example.compose.fake.Composable
+                import com.example.fake.BasicTextField
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.foundation.layout.Column
                 import org.jetbrains.compose.swing.components.Label as Text
 
@@ -201,6 +211,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                Config.empty,
                 *fakeLayoutRuntime(),
             )
 
@@ -210,11 +221,12 @@ class ConditionHoistCheckTest {
     @Test
     fun `reports conditional when else branch only declares deferred composable content`() {
         val findings =
-            rule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.Composable
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.foundation.layout.Column
                 import org.jetbrains.compose.swing.components.Label as Text
 
@@ -231,6 +243,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                Config.empty,
                 *fakeLayoutRuntime(),
             )
 
@@ -241,11 +254,12 @@ class ConditionHoistCheckTest {
     @Test
     fun `does not report conditional that only declares deferred composable content`() {
         val findings =
-            rule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.Composable
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.foundation.layout.Column
                 import org.jetbrains.compose.swing.components.Label as Text
 
@@ -260,6 +274,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                Config.empty,
                 *fakeLayoutRuntime(),
             )
 
@@ -268,15 +283,15 @@ class ConditionHoistCheckTest {
 
     @Test
     fun `does not report conditional in one slot when call has another composable slot`() {
-        val customRule = ConditionHoist.toDetektRule(TestConfig("contentEmitters" to listOf("ListItem")))
         val findings =
-            customRule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.Composable
-                import com.example.compose.fake.Icon
-                import com.example.compose.fake.ListItem
+                import androidx.compose.runtime.Composable
+                import com.example.fake.Icon
+                import com.example.fake.ListItem
                 import org.jetbrains.compose.swing.components.Label as Text
 
                 @Composable
@@ -293,6 +308,7 @@ class ConditionHoistCheckTest {
                     )
                 }
                 """.trimIndent(),
+                TestConfig("contentEmitters" to listOf("ListItem")),
                 *fakeLayoutRuntime(),
             )
 
@@ -301,14 +317,14 @@ class ConditionHoistCheckTest {
 
     @Test
     fun `does not report conditional in a single slot call with semantic arguments`() {
-        val customRule = ConditionHoist.toDetektRule(TestConfig("contentEmitters" to listOf("AnimatedVisibility")))
         val findings =
-            customRule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.AnimatedVisibility
-                import com.example.compose.fake.Composable
+                import com.example.fake.AnimatedVisibility
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.Label as Text
 
                 @Composable
@@ -320,6 +336,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                TestConfig("contentEmitters" to listOf("AnimatedVisibility")),
                 *fakeLayoutRuntime(),
             )
 
@@ -329,12 +346,13 @@ class ConditionHoistCheckTest {
     @Test
     fun `does not report conditional inside a non layout wrapper`() {
         val findings =
-            rule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.AppTheme
-                import com.example.compose.fake.Composable
+                import com.example.fake.AppTheme
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.Label as Text
 
                 @Composable
@@ -346,6 +364,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                Config.empty,
                 *fakeLayoutRuntime(),
             )
 
@@ -354,14 +373,14 @@ class ConditionHoistCheckTest {
 
     @Test
     fun `reports configured custom layout with a single conditional composable child`() {
-        val customRule = ConditionHoist.toDetektRule(TestConfig("contentEmitters" to listOf("DesignColumn")))
         val findings =
-            customRule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.Composable
-                import com.example.compose.fake.DesignColumn
+                import androidx.compose.runtime.Composable
+                import com.example.fake.DesignColumn
                 import org.jetbrains.compose.swing.components.Label as Text
 
                 @Composable
@@ -373,6 +392,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                TestConfig("contentEmitters" to listOf("DesignColumn")),
                 *fakeLayoutRuntime(),
             )
 
@@ -382,13 +402,13 @@ class ConditionHoistCheckTest {
 
     @Test
     fun `keeps default layouts when custom content emitters are configured`() {
-        val customRule = ConditionHoist.toDetektRule(TestConfig("contentEmitters" to listOf("DesignColumn")))
         val findings =
-            customRule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.Composable
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.foundation.layout.Column
                 import org.jetbrains.compose.swing.components.Label as Text
 
@@ -401,6 +421,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                TestConfig("contentEmitters" to listOf("DesignColumn")),
                 *fakeLayoutRuntime(),
             )
 
@@ -411,11 +432,12 @@ class ConditionHoistCheckTest {
     @Test
     fun `does not report conditional with composable siblings in the same layout`() {
         val findings =
-            rule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.Composable
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.foundation.layout.Column
                 import org.jetbrains.compose.swing.components.Label as Text
 
@@ -429,6 +451,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                Config.empty,
                 *fakeLayoutRuntime(),
             )
 
@@ -438,11 +461,12 @@ class ConditionHoistCheckTest {
     @Test
     fun `does not report conditional with non composable siblings in the same layout`() {
         val findings =
-            rule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.Composable
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.foundation.layout.Column
                 import org.jetbrains.compose.swing.components.Label as Text
 
@@ -456,6 +480,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                Config.empty,
                 *fakeLayoutRuntime(),
             )
 
@@ -465,11 +490,12 @@ class ConditionHoistCheckTest {
     @Test
     fun `does not report conditional nested in non-layout content`() {
         val findings =
-            rule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.Composable
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.foundation.layout.Column
                 import org.jetbrains.compose.swing.components.Label as Text
 
@@ -486,6 +512,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                Config.empty,
                 *fakeLayoutRuntime(),
             )
 
@@ -494,14 +521,14 @@ class ConditionHoistCheckTest {
 
     @Test
     fun `does not report conditional that depends on a composable receiver scope`() {
-        val customRule = ConditionHoist.toDetektRule(TestConfig("contentEmitters" to listOf("BoxWithConstraints")))
         val findings =
-            customRule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.BoxWithConstraints
-                import com.example.compose.fake.Composable
+                import com.example.fake.BoxWithConstraints
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.Label as Text
 
                 @Composable
@@ -513,6 +540,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                TestConfig("contentEmitters" to listOf("BoxWithConstraints")),
                 *fakeLayoutRuntime(),
             )
 
@@ -521,14 +549,14 @@ class ConditionHoistCheckTest {
 
     @Test
     fun `does not report simple conditional that depends on a composable receiver scope`() {
-        val customRule = ConditionHoist.toDetektRule(TestConfig("contentEmitters" to listOf("BoxWithConstraints")))
         val findings =
-            customRule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.BoxWithConstraints
-                import com.example.compose.fake.Composable
+                import com.example.fake.BoxWithConstraints
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.Label as Text
 
                 @Composable
@@ -540,6 +568,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                TestConfig("contentEmitters" to listOf("BoxWithConstraints")),
                 *fakeLayoutRuntime(),
             )
 
@@ -548,14 +577,14 @@ class ConditionHoistCheckTest {
 
     @Test
     fun `does not report conditional that calls a composable receiver scope function`() {
-        val customRule = ConditionHoist.toDetektRule(TestConfig("contentEmitters" to listOf("BoxWithConstraints")))
         val findings =
-            customRule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.BoxWithConstraints
-                import com.example.compose.fake.Composable
+                import com.example.fake.BoxWithConstraints
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.Label as Text
 
                 @Composable
@@ -567,6 +596,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                TestConfig("contentEmitters" to listOf("BoxWithConstraints")),
                 *fakeLayoutRuntime(),
             )
 
@@ -575,15 +605,15 @@ class ConditionHoistCheckTest {
 
     @Test
     fun `does not report conditional that depends on receiver scope extension property`() {
-        val customRule = ConditionHoist.toDetektRule(TestConfig("contentEmitters" to listOf("BoxWithConstraints")))
         val findings =
-            customRule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.BoxWithConstraints
-                import com.example.compose.fake.BoxWithConstraintsScope
-                import com.example.compose.fake.Composable
+                import com.example.fake.BoxWithConstraints
+                import com.example.fake.BoxWithConstraintsScope
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.Label as Text
 
                 val BoxWithConstraintsScope.isExpanded: Boolean
@@ -598,6 +628,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                TestConfig("contentEmitters" to listOf("BoxWithConstraints")),
                 *fakeLayoutRuntime(),
             )
 
@@ -606,15 +637,15 @@ class ConditionHoistCheckTest {
 
     @Test
     fun `does not report conditional that calls a receiver scope extension function`() {
-        val customRule = ConditionHoist.toDetektRule(TestConfig("contentEmitters" to listOf("BoxWithConstraints")))
         val findings =
-            customRule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.BoxWithConstraints
-                import com.example.compose.fake.BoxWithConstraintsScope
-                import com.example.compose.fake.Composable
+                import com.example.fake.BoxWithConstraints
+                import com.example.fake.BoxWithConstraintsScope
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.Label as Text
 
                 fun BoxWithConstraintsScope.isExpanded(): Boolean = maxWidth > 600
@@ -628,6 +659,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                TestConfig("contentEmitters" to listOf("BoxWithConstraints")),
                 *fakeLayoutRuntime(),
             )
 
@@ -636,14 +668,14 @@ class ConditionHoistCheckTest {
 
     @Test
     fun `reports scoped layout conditional that does not depend on receiver scope`() {
-        val customRule = ConditionHoist.toDetektRule(TestConfig("contentEmitters" to listOf("ScopedColumn")))
         val findings =
-            customRule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.Composable
-                import com.example.compose.fake.ScopedColumn
+                import androidx.compose.runtime.Composable
+                import com.example.fake.ScopedColumn
                 import org.jetbrains.compose.swing.components.Label as Text
 
                 @Composable
@@ -655,6 +687,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                TestConfig("contentEmitters" to listOf("ScopedColumn")),
                 *fakeLayoutRuntime(),
             )
 
@@ -664,14 +697,14 @@ class ConditionHoistCheckTest {
 
     @Test
     fun `does not report conditional in a slot lambda with parameters`() {
-        val customRule = ConditionHoist.toDetektRule(TestConfig("contentEmitters" to listOf("Items")))
         val findings =
-            customRule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.Composable
-                import com.example.compose.fake.Items
+                import androidx.compose.runtime.Composable
+                import com.example.fake.Items
                 import org.jetbrains.compose.swing.components.Label as Text
 
                 @Composable
@@ -683,6 +716,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                TestConfig("contentEmitters" to listOf("Items")),
                 *fakeLayoutRuntime(),
             )
 
@@ -691,14 +725,14 @@ class ConditionHoistCheckTest {
 
     @Test
     fun `does not report conditional in a slot lambda with inferred parameters`() {
-        val customRule = ConditionHoist.toDetektRule(TestConfig("contentEmitters" to listOf("Scaffold")))
         val findings =
-            customRule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.Composable
-                import com.example.compose.fake.Scaffold
+                import androidx.compose.runtime.Composable
+                import com.example.fake.Scaffold
                 import org.jetbrains.compose.swing.components.Label as Text
 
                 @Composable
@@ -710,6 +744,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                TestConfig("contentEmitters" to listOf("Scaffold")),
                 *fakeLayoutRuntime(),
             )
 
@@ -719,17 +754,18 @@ class ConditionHoistCheckTest {
     @Test
     fun `does not report layout with explicit ignored arguments`() {
         val findings =
-            rule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.Composable
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.foundation.layout.Column
-                import org.jetbrains.compose.swing.foundation.layout.Modifier
+                import org.jetbrains.compose.swing.modifier.SwingModifier
                 import org.jetbrains.compose.swing.components.Label as Text
 
                 @Composable
-                fun Content(showText: Boolean, modifier: Modifier) {
+                fun Content(showText: Boolean, modifier: SwingModifier) {
                     Column(modifier = modifier) {
                         if (showText) {
                             Text("Hello")
@@ -737,6 +773,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                Config.empty,
                 *fakeLayoutRuntime(),
             )
 
@@ -746,17 +783,18 @@ class ConditionHoistCheckTest {
     @Test
     fun `does not report layout with positional explicit ignored arguments`() {
         val findings =
-            rule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.Composable
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.foundation.layout.Column
-                import org.jetbrains.compose.swing.foundation.layout.Modifier
+                import org.jetbrains.compose.swing.modifier.SwingModifier
                 import org.jetbrains.compose.swing.components.Label as Text
 
                 @Composable
-                fun Content(showText: Boolean, modifier: Modifier) {
+                fun Content(showText: Boolean, modifier: SwingModifier) {
                     Column(modifier) {
                         if (showText) {
                             Text("Hello")
@@ -764,6 +802,7 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                Config.empty,
                 *fakeLayoutRuntime(),
             )
 
@@ -773,7 +812,8 @@ class ConditionHoistCheckTest {
     @Test
     fun `does not report conditionals outside composable functions`() {
         val findings =
-            rule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
@@ -788,8 +828,8 @@ class ConditionHoistCheckTest {
                     }
                 }
                 """.trimIndent(),
+                Config.empty,
                 *fakeLayoutRuntime(),
-                allowCompilationErrors = true,
             )
 
         assertTrue(findings.isEmpty())
@@ -798,11 +838,12 @@ class ConditionHoistCheckTest {
     @Test
     fun `reports local composable function conditionals only once`() {
         val findings =
-            rule.lintWithAnalysisApi(
+            ComposeSwingRuleLint.lint(
+                "ConditionHoist",
                 """
                 package com.example
 
-                import com.example.compose.fake.Composable
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.foundation.layout.Column
                 import org.jetbrains.compose.swing.components.Label as Text
 
@@ -820,6 +861,7 @@ class ConditionHoistCheckTest {
                     LocalContent()
                 }
                 """.trimIndent(),
+                Config.empty,
                 *fakeLayoutRuntime(),
             )
 
@@ -829,107 +871,106 @@ class ConditionHoistCheckTest {
 
     private fun fakeLayoutRuntime(): Array<String> =
         arrayOf(
-            conditionHoistFoundationLayout,
-            conditionHoistLabel,
-            codeWithFakeCompose(
-                """
-                import org.jetbrains.compose.swing.foundation.layout.Modifier
+            """
+            package com.example.fake
 
-                interface ColumnScope
+            import androidx.compose.runtime.Composable
+            import org.jetbrains.compose.swing.modifier.SwingModifier
 
-                @Composable
-                fun ScopedColumn(
-                    modifier: Modifier = Modifier,
-                    content: @Composable ColumnScope.() -> Unit,
-                ) {
-                    val scope = object : ColumnScope {
-                    }
-                    scope.content()
+            interface ColumnScope
+
+            @Composable
+            fun ScopedColumn(
+                modifier: SwingModifier = SwingModifier,
+                content: @Composable ColumnScope.() -> Unit,
+            ) {
+                val scope = object : ColumnScope {
                 }
+                scope.content()
+            }
 
-                @Composable
-                fun DesignColumn(
-                    content: @Composable () -> Unit,
-                ) {
+            @Composable
+            fun DesignColumn(
+                content: @Composable () -> Unit,
+            ) {
+                content()
+            }
+
+            @Composable
+            fun AppTheme(
+                content: @Composable () -> Unit,
+            ) {
+                content()
+            }
+
+            @Composable
+            fun Icon() {
+            }
+
+            @Composable
+            fun ListItem(
+                headlineContent: @Composable () -> Unit,
+                trailingContent: @Composable () -> Unit,
+            ) {
+                headlineContent()
+                trailingContent()
+            }
+
+            @Composable
+            fun AnimatedVisibility(
+                visible: Boolean,
+                content: @Composable () -> Unit,
+            ) {
+                if (visible) {
                     content()
                 }
+            }
 
-                @Composable
-                fun AppTheme(
-                    content: @Composable () -> Unit,
-                ) {
-                    content()
+            @Composable
+            fun <T> Items(
+                items: List<T>,
+                itemContent: @Composable (T) -> Unit,
+            ) {
+                items.forEach { itemContent(it) }
+            }
+
+            @Composable
+            fun BasicTextField(
+                decorationBox: @Composable (innerTextField: @Composable () -> Unit) -> Unit,
+            ) {
+                decorationBox {}
+            }
+
+            interface PaddingValues
+
+            @Composable
+            fun Scaffold(
+                content: @Composable (PaddingValues) -> Unit,
+            ) {
+                content(object : PaddingValues {
+                })
+            }
+
+            interface ParentScope {
+                val shouldShow: Boolean
+                fun shouldShow(): Boolean
+            }
+
+            interface BoxWithConstraintsScope : ParentScope {
+                val maxWidth: Int
+            }
+
+            @Composable
+            fun BoxWithConstraints(
+                content: @Composable BoxWithConstraintsScope.() -> Unit,
+            ) {
+                val scope = object : BoxWithConstraintsScope {
+                    override val maxWidth: Int = 0
+                    override val shouldShow: Boolean = false
+                    override fun shouldShow(): Boolean = false
                 }
-
-                @Composable
-                fun Icon() {
-                }
-
-                @Composable
-                fun ListItem(
-                    headlineContent: @Composable () -> Unit,
-                    trailingContent: @Composable () -> Unit,
-                ) {
-                    headlineContent()
-                    trailingContent()
-                }
-
-                @Composable
-                fun AnimatedVisibility(
-                    visible: Boolean,
-                    content: @Composable () -> Unit,
-                ) {
-                    if (visible) {
-                        content()
-                    }
-                }
-
-                @Composable
-                fun <T> Items(
-                    items: List<T>,
-                    itemContent: @Composable (T) -> Unit,
-                ) {
-                    items.forEach { itemContent(it) }
-                }
-
-                @Composable
-                fun BasicTextField(
-                    decorationBox: @Composable (innerTextField: @Composable () -> Unit) -> Unit,
-                ) {
-                    decorationBox {}
-                }
-
-                interface PaddingValues
-
-                @Composable
-                fun Scaffold(
-                    content: @Composable (PaddingValues) -> Unit,
-                ) {
-                    content(object : PaddingValues {
-                    })
-                }
-
-                interface ParentScope {
-                    val shouldShow: Boolean
-                    fun shouldShow(): Boolean
-                }
-
-                interface BoxWithConstraintsScope : ParentScope {
-                    val maxWidth: Int
-                }
-
-                @Composable
-                fun BoxWithConstraints(
-                    content: @Composable BoxWithConstraintsScope.() -> Unit,
-                ) {
-                    val scope = object : BoxWithConstraintsScope {
-                        override val maxWidth: Int = 0
-                        override val shouldShow: Boolean = false
-                        override fun shouldShow(): Boolean = false
-                    }
-                    scope.content()
-                }
-                """.trimIndent(),
-            ),
+                scope.content()
+            }
+            """.trimIndent(),
         )
 }

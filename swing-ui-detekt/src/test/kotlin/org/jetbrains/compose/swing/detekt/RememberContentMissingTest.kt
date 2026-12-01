@@ -3,16 +3,23 @@ package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.api.Config
 import dev.detekt.test.FakeLanguageVersionSettings
-import dev.detekt.test.lint
 import dev.detekt.test.utils.KotlinAnalysisApiEngine
+import dev.detekt.test.utils.createEnvironment
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class RememberContentMissingTest {
     private val rule = detektRuleFactory("RememberContentMissing")(Config.empty)
+    private val environment = createEnvironment()
 
     @Test
     fun `PSI reports movable content in composition and excludes identifiable callbacks and namesakes`() {
+        val vendor =
+            """
+            package vendor
+            import androidx.compose.runtime.Composable
+            @Composable fun ExternalSlot(content: @Composable () -> Unit) { content() }
+            """.trimIndent()
         val source =
             """
             import androidx.compose.runtime.*
@@ -33,7 +40,8 @@ class RememberContentMissingTest {
             }
             """.trimIndent()
 
-        assertEquals(listOf(9, 12, 13, 14), rule.lint(source).map { it.entity.location.source.line }.sorted())
+        val findings = rule.lint(source, dependencyContents = arrayOf(vendor))
+        assertEquals(listOf(9, 12, 13, 14), findings.map { it.entity.location.source.line }.sorted())
     }
 
     @Test
@@ -50,12 +58,6 @@ class RememberContentMissingTest {
 
     @Test
     fun `resolved calls distinguish external callbacks and composable slots`() {
-        val runtime =
-            """
-            package androidx.compose.runtime
-            @Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE) annotation class Composable
-            fun movableContentOf(content: @Composable () -> Unit) = content
-            """.trimIndent()
         val vendor =
             """
             package vendor
@@ -78,7 +80,12 @@ class RememberContentMissingTest {
             """.trimIndent()
 
         KotlinAnalysisApiEngine().use { engine ->
-            val file = engine.compile(source, dependencyCodes = listOf(runtime, vendor))
+            val file =
+                engine.compileResolved(
+                    source,
+                    dependencyCodes = listOf(vendor),
+                    jvmClasspathRoots = environment.jvmClasspathRoots,
+                )
             val findings = rule.visitFile(file, FakeLanguageVersionSettings())
             assertEquals(listOf(8), findings.map { it.entity.location.source.line })
         }

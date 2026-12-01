@@ -448,7 +448,7 @@ class StaleRememberUpdatedStateInRememberCheckTest {
             """,
             )
 
-        val findings = rule.lintWithAnalysisApi(code)
+        val findings = rule.lintWithAnalysisApi(code, allowCompilationErrors = true)
 
         assertEquals(1, findings.size)
         assertEquals(
@@ -631,7 +631,7 @@ class StaleRememberUpdatedStateInRememberCheckTest {
             """,
             )
 
-        val findings = rule.lintWithAnalysisApi(code)
+        val findings = rule.lintWithAnalysisApi(code, allowCompilationErrors = true)
 
         assertTrue(findings.isEmpty())
     }
@@ -1094,7 +1094,7 @@ class StaleRememberUpdatedStateInRememberCheckTest {
             """,
             )
 
-        val findings = rule.lintWithAnalysisApi(code, allowCompilationErrors = true)
+        val findings = rule.lintWithAnalysisApi(code)
 
         assertTrue(findings.isEmpty())
     }

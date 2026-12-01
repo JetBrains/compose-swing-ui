@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -17,8 +16,9 @@ class SwingNodeFactoryReadsDeclaredValueTest {
         label: String,
         code: String,
         positions: List<String>,
+        allowCompilationErrors: Boolean,
     ) {
-        assertEquals(positions, positionsIn(code), label)
+        assertEquals(positions, positionsIn(code, allowCompilationErrors), label)
     }
 
     @Test
@@ -57,57 +57,27 @@ class SwingNodeFactoryReadsDeclaredValueTest {
     companion object {
         private val environment = createEnvironment()
 
-        private fun positionsIn(code: String): List<String> =
-            lint(code).map { positionOf(code, it.entity.location.text.start, it.entity.location.text.end) }
+        private fun positionsIn(
+            code: String,
+            allowCompilationErrors: Boolean = false,
+        ): List<String> =
+            lint(code, allowCompilationErrors).map {
+                positionOf(code, it.entity.location.text.start, it.entity.location.text.end)
+            }
 
-        internal fun lint(code: String) =
-            assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("SwingNodeFactoryReadsDeclaredValue"))
-                .lintWithContext(environment, code, *stubSources().toTypedArray())
-
-        private fun stubSources(): List<String> = composeStubs() + swingNodeStubs()
-
-        private fun composeStubs(): List<String> =
-            listOf(
-                COMPOSABLE_STUBS,
-                """
-package androidx.compose.runtime
-
-fun <T> key(vararg keys: Any?, block: @Composable () -> T): T = block()
-
-fun <T> remember(vararg keys: Any?, calculation: () -> T): T = calculation()
-
-fun <T> rememberUpdatedState(newValue: T): State<T> = mutableStateOf(newValue)
-
-interface State<T> {
-    val value: T
-}
-
-interface MutableState<T> : State<T>
-
-private class StubState<T>(override val value: T) : MutableState<T>
-
-fun <T> mutableStateOf(value: T): MutableState<T> = StubState(value)
-
-operator fun <T> State<T>.getValue(thisObj: Any?, property: kotlin.reflect.KProperty<*>): T = value
-""",
+        internal fun lint(
+            code: String,
+            allowCompilationErrors: Boolean = false,
+        ) = assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("SwingNodeFactoryReadsDeclaredValue"))
+            .lintWithContext(
+                environment,
+                code,
                 """
 package other
 
 annotation class Composable
 """,
-            )
-
-        private fun swingNodeStubs(): List<String> =
-            listOf(
-                NODE_UPDATER_STUBS,
-                UPDATING_NODE_STUBS,
-                """
-package org.jetbrains.compose.swing.node
-
-public class MirrorState<V>(initial: V)
-
-public fun <V> rememberMirrorState(initial: V): MirrorState<V> = MirrorState(initial)
-""",
+                allowCompilationErrors = allowCompilationErrors,
             )
 
         internal fun inShow(body: String): String =
@@ -151,13 +121,13 @@ $body
             label: String,
             body: String,
             vararg positions: String,
-        ): Arguments = Arguments.of(label, inShow(body), positions.toList())
+        ): Arguments = Arguments.of(label, inShow(body), positions.toList(), false)
 
         private fun file(
             label: String,
             code: String,
             vararg positions: String,
-        ): Arguments = Arguments.of(label, code.trimIndent(), positions.toList())
+        ): Arguments = Arguments.of(label, code.trimIndent(), positions.toList(), false)
 
         private fun updaterCase(
             label: String,
@@ -413,10 +383,12 @@ $body
                     "SwingNode(factory = { JLabel(text) }, update = { if (flag) return@SwingNode; update(text) { } })",
                     "text #2",
                 ),
-                updaterCase(
+                Arguments.of(
                     "a value set in a statement whose block returns from update",
-                    "SwingNode(factory = { JLabel(text) }, update = { set(text) { return@SwingNode } })",
-                    "text #2",
+                    updaterSource("SwingNode(factory = { JLabel(text) }, update = { set(text) { return@SwingNode } })")
+                        .trimIndent(),
+                    listOf("text #2"),
+                    true,
                 ),
             )
 

@@ -2,34 +2,59 @@
 package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.test.FakeLanguageVersionSettings
-import dev.detekt.test.lint
 import dev.detekt.test.utils.KotlinAnalysisApiEngine
+import dev.detekt.test.utils.createEnvironment
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+// The library's `column` takes a `Comparator<Any?>`, which no bounded ordering factory such as `naturalOrder` can be;
+// a `column` of another package takes any comparator so those factory calls resolve as written.
+private val ANY_COMPARATOR_COLUMN =
+    """
+    package decoy
+    import org.jetbrains.compose.swing.components.selection.TableScope
+    fun <R> TableScope<R>.column(header: String, comparator: Comparator<*>? = null, value: (R) -> Any?) {}
+    """.trimIndent()
+
+private const val OTHER_RUN = "package other\nfun <T> run(block: () -> T): T = block()"
+
+private const val OTHER_REMEMBER = "package other\nfun <T> remember(block: () -> T): T = block()"
+
+private const val OTHER_UNRELATED = "package other\nfun unrelated() {}"
+
+private const val SAME_PACKAGE_REMEMBER = "package sample\nfun <T> remember(block: () -> T): T = block()"
+
 class UnheldColumnComparatorTest {
-    private fun lint(source: String) = composeSwingRule("UnheldColumnComparator").lint(source)
+    private fun lint(
+        source: String,
+        vararg dependencyCodes: String,
+    ) = composeSwingRule("UnheldColumnComparator").lint(source, FakeLanguageVersionSettings(), false, *dependencyCodes)
 
-    private fun lintTable(body: String) =
-        lint(
-            """
-            package sample
+    private fun lintTable(
+        body: String,
+        vararg dependencyCodes: String,
+    ) = lint(
+        """
+        package sample
 
-            import org.jetbrains.compose.swing.components.selection.Table
+        import androidx.compose.runtime.Composable
+        import org.jetbrains.compose.swing.components.selection.Table
+        import org.jetbrains.compose.swing.components.selection.column
 
-            fun table() {
-                Table(rows = emptyList<String>(), columns = {
-                    $body
-                })
-            }
-            """.trimIndent(),
-        )
+        @Composable fun table() {
+            Table(rows = emptyList<String>(), columns = {
+                $body
+            })
+        }
+        """.trimIndent(),
+        *dependencyCodes,
+    )
 
     @Test
     fun `reports a comparator built with a call where the column is declared`() {
         val findings =
-            lintTable("column(\"Name\", comparator = compareBy<String> { it }) { it }")
+            lintTable("column(\"Name\", comparator = compareBy<Any?> { it.toString() }) { it }")
 
         assertEquals(1, findings.size)
         assertTrue(
@@ -48,9 +73,11 @@ class UnheldColumnComparatorTest {
             import java.util.Comparator as JavaOrder
             import java.util.Comparator.reverseOrder as descending
             import kotlin.comparisons.naturalOrder as ascending
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.components.selection.Table
+            import decoy.column
 
-            fun table() {
+            @Composable fun table() {
                 Table(rows = emptyList<String>(), columns = {
                     column("A", comparator = java.util.Comparator.naturalOrder<String>()) { it }
                     column("B", comparator = JavaOrder.reverseOrder<String>()) { it }
@@ -66,7 +93,7 @@ class UnheldColumnComparatorTest {
 
         assertEquals(
             listOf("compareBy<String> { it.length }", "java.util.Collections.reverseOrder(compareBy<String> { it })"),
-            lint(source).textsIn(source),
+            lint(source, ANY_COMPARATOR_COLUMN).textsIn(source),
         )
     }
 
@@ -77,11 +104,13 @@ class UnheldColumnComparatorTest {
             package sample
 
             import java.util.Comparator as JavaOrder
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.components.selection.Table
+            import org.jetbrains.compose.swing.components.selection.column
 
-            object Orders { fun reverseOrder() = compareBy<String> { it.length } }
-            fun table(JavaOrder: Orders) {
-                fun naturalOrder() = compareBy<String> { it }
+            object Orders { fun reverseOrder() = compareBy<Any?> { it.toString() } }
+            @Composable fun table(JavaOrder: Orders) {
+                fun naturalOrder() = compareBy<Any?> { it.toString() }
                 Table(rows = emptyList<String>(), columns = {
                     column("A", comparator = naturalOrder()) { it }
                     column("B", comparator = JavaOrder.reverseOrder()) { it }
@@ -94,28 +123,30 @@ class UnheldColumnComparatorTest {
 
     @Test
     fun `resolves ordering factories when a same-package helper comes from another file`() {
-        val table =
-            """
-            package org.jetbrains.compose.swing.components.selection
-            fun Table(columns: Columns.() -> Unit) {}
-            class Columns { fun column(comparator: Comparator<String>) {} }
-            """.trimIndent()
-        val helper = "package sample\nfun naturalOrder(): Comparator<String> = compareBy { it.length }"
+        val helper = "package sample\nfun naturalOrder(): Comparator<Any?> = compareBy { it.toString() }"
         val source =
             """
             package sample
             import java.util.Comparator.reverseOrder as descending
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.components.selection.Table
+            import decoy.column
 
-            fun screen() = Table {
-                column(comparator = naturalOrder())
-                column(comparator = kotlin.comparisons.naturalOrder<String>())
-                column(comparator = descending<String>())
-            }
+            @Composable fun screen() = Table(rows = emptyList<String>(), columns = {
+                column("A", comparator = naturalOrder()) { it }
+                column("B", comparator = kotlin.comparisons.naturalOrder<String>()) { it }
+                column("C", comparator = descending<String>()) { it }
+                column("D", comparator = java.util.Collections.reverseOrder<Any?>()) { it }
+            })
             """.trimIndent()
 
         KotlinAnalysisApiEngine().use { engine ->
-            val file = engine.compile(source, dependencyCodes = listOf(table, helper))
+            val file =
+                engine.compileResolved(
+                    source,
+                    dependencyCodes = listOf(helper, ANY_COMPARATOR_COLUMN),
+                    jvmClasspathRoots = createEnvironment().jvmClasspathRoots,
+                )
             val findings = composeSwingRule("UnheldColumnComparator").visitFile(file, FakeLanguageVersionSettings())
             assertEquals(listOf("naturalOrder()"), findings.textsIn(source))
         }
@@ -125,7 +156,9 @@ class UnheldColumnComparatorTest {
     fun `reports a comparator built with a lambda where the column is declared`() {
         assertEquals(
             1,
-            lintTable("column(\"Name\", comparator = { a: String, b: String -> a.compareTo(b) }) { it }").size,
+            lintTable(
+                "column(\"Name\", comparator = { a: Any?, b: Any? -> a.toString().compareTo(b.toString()) }) { it }",
+            ).size,
         )
     }
 
@@ -133,7 +166,7 @@ class UnheldColumnComparatorTest {
     fun `reports a comparator built through an explicit table receiver`() {
         assertEquals(
             1,
-            lintTable("this.column(\"Name\", comparator = compareBy<String> { it }) { it }").size,
+            lintTable("this.column(\"Name\", comparator = compareBy<Any?> { it.toString() }) { it }").size,
         )
     }
 
@@ -144,7 +177,7 @@ class UnheldColumnComparatorTest {
             lintTable(
                 """
                 run {
-                    column("Name", comparator = compareBy<String> { it }) { it }
+                    column("Name", comparator = compareBy<Any?> { it.toString() }) { it }
                 }
                 """.trimIndent(),
             ).size,
@@ -158,7 +191,7 @@ class UnheldColumnComparatorTest {
             lintTable(
                 """
                 kotlin.run {
-                    column("Name", comparator = compareBy<String> { it }) { it }
+                    column("Name", comparator = compareBy<Any?> { it.toString() }) { it }
                 }
                 """.trimIndent(),
             ).size,
@@ -174,16 +207,19 @@ class UnheldColumnComparatorTest {
                 package sample
 
                 import other.run
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.selection.Table
+                import org.jetbrains.compose.swing.components.selection.column
 
-                fun table() {
+                @Composable fun table() {
                     Table(rows = emptyList<String>(), columns = {
                         run {
-                            column("Name", comparator = compareBy<String> { it }) { it }
+                            column("Name", comparator = compareBy<Any?> { it.toString() }) { it }
                         }
                     })
                 }
                 """.trimIndent(),
+                OTHER_RUN,
             ).size,
         )
     }
@@ -197,16 +233,19 @@ class UnheldColumnComparatorTest {
                 package sample
 
                 import other.*
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.selection.Table
+                import org.jetbrains.compose.swing.components.selection.column
 
-                fun table() {
+                @Composable fun table() {
                     Table(rows = emptyList<String>(), columns = {
                         run {
-                            column("Name", comparator = compareBy<String> { it }) { it }
+                            column("Name", comparator = compareBy<Any?> { it.toString() }) { it }
                         }
                     })
                 }
                 """.trimIndent(),
+                OTHER_UNRELATED,
             ).size,
         )
     }
@@ -221,16 +260,19 @@ class UnheldColumnComparatorTest {
 
                 import kotlin.run
                 import other.*
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.selection.Table
+                import org.jetbrains.compose.swing.components.selection.column
 
-                fun table() {
+                @Composable fun table() {
                     Table(rows = emptyList<String>(), columns = {
                         run {
-                            column("Name", comparator = compareBy<String> { it }) { it }
+                            column("Name", comparator = compareBy<Any?> { it.toString() }) { it }
                         }
                     })
                 }
                 """.trimIndent(),
+                OTHER_UNRELATED,
             ).size,
         )
     }
@@ -244,12 +286,14 @@ class UnheldColumnComparatorTest {
                 package sample
 
                 import kotlin.run as withScope
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.selection.Table
+                import org.jetbrains.compose.swing.components.selection.column
 
-                fun table() {
+                @Composable fun table() {
                     Table(rows = emptyList<String>(), columns = {
                         withScope {
-                            column("Name", comparator = compareBy<String> { it }) { it }
+                            column("Name", comparator = compareBy<Any?> { it.toString() }) { it }
                         }
                     })
                 }
@@ -267,8 +311,8 @@ class UnheldColumnComparatorTest {
                 column(
                     "Name",
                     comparator =
-                        object : Comparator<String> {
-                            override fun compare(first: String, second: String): Int = 0
+                        object : Comparator<Any?> {
+                            override fun compare(first: Any?, second: Any?): Int = 0
                         },
                 ) { it }
                 """.trimIndent(),
@@ -282,7 +326,7 @@ class UnheldColumnComparatorTest {
             1,
             lintTable(
                 """
-                val byName = compareBy<String> { it }
+                val byName = compareBy<Any?> { it.toString() }
                 column("Name", comparator = byName) { it }
                 """.trimIndent(),
             ).size,
@@ -297,10 +341,12 @@ class UnheldColumnComparatorTest {
                 """
                 package sample
 
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.selection.Table
+                import org.jetbrains.compose.swing.components.selection.column
 
-                fun people(names: List<String>) {
-                    val byName = compareBy<String> { it }
+                @Composable fun people(names: List<String>) {
+                    val byName = compareBy<Any?> { it.toString() }
                     Table(names, columns = {
                         column("Name", comparator = byName) { it }
                     })
@@ -314,7 +360,10 @@ class UnheldColumnComparatorTest {
     fun `reports a comparator built by a qualified call where the column is declared`() {
         assertEquals(
             1,
-            lintTable("column(\"Name\", comparator = Comparators.byName()) { it }").size,
+            lintTable(
+                "column(\"Name\", comparator = Comparators.byName()) { it }",
+                "package sample\nobject Comparators { fun byName() = compareBy<Any?> { it.toString() } }",
+            ).size,
         )
     }
 
@@ -323,7 +372,7 @@ class UnheldColumnComparatorTest {
         assertEquals(
             0,
             lintTable(
-                "column(\"Name\", comparator = String.CASE_INSENSITIVE_ORDER as Comparator<String>) { it }",
+                "column(\"Name\", comparator = String.CASE_INSENSITIVE_ORDER as Comparator<Any?>) { it }",
             ).size,
         )
     }
@@ -334,7 +383,7 @@ class UnheldColumnComparatorTest {
             1,
             lintTable(
                 """
-                val base = compareBy<String> { it }
+                val base = compareBy<Any?> { it.toString() }
                 val byName = base
                 column("Name", comparator = byName) { it }
                 """.trimIndent(),
@@ -351,11 +400,13 @@ class UnheldColumnComparatorTest {
                 package sample
 
                 import androidx.compose.runtime.remember
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.selection.Table
+                import org.jetbrains.compose.swing.components.selection.column
 
-                fun table() {
+                @Composable fun table() {
                     Table(rows = emptyList<String>(), columns = {
-                        val byName = remember { compareBy<String> { it } }
+                        val byName = remember { compareBy<Any?> { it.toString() } }
                         column("Name", comparator = byName) { it }
                     })
                 }
@@ -373,11 +424,13 @@ class UnheldColumnComparatorTest {
                 package sample
 
                 import androidx.compose.runtime.remember as retain
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.selection.Table
+                import org.jetbrains.compose.swing.components.selection.column
 
-                fun table() {
+                @Composable fun table() {
                     Table(rows = emptyList<String>(), columns = {
-                        column("Name", comparator = retain { compareBy<String> { it } }) { it }
+                        column("Name", comparator = retain { compareBy<Any?> { it.toString() } }) { it }
                     })
                 }
                 """.trimIndent(),
@@ -393,7 +446,7 @@ class UnheldColumnComparatorTest {
                 """
                 column(
                     "Name",
-                    comparator = androidx.compose.runtime.remember { compareBy<String> { it } },
+                    comparator = androidx.compose.runtime.remember { compareBy<Any?> { it.toString() } },
                 ) { it }
                 """.trimIndent(),
             ).size,
@@ -409,11 +462,13 @@ class UnheldColumnComparatorTest {
                 package sample
 
                 import androidx.compose.runtime.*
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.selection.Table
+                import org.jetbrains.compose.swing.components.selection.column
 
-                fun table() {
+                @Composable fun table() {
                     Table(rows = emptyList<String>(), columns = {
-                        column("Name", comparator = remember { compareBy<String> { it } }) { it }
+                        column("Name", comparator = remember { compareBy<Any?> { it.toString() } }) { it }
                     })
                 }
                 """.trimIndent(),
@@ -430,14 +485,17 @@ class UnheldColumnComparatorTest {
                 package sample
 
                 import androidx.compose.runtime.*
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.selection.Table
+                import decoy.column
 
-                fun table() {
+                @Composable fun table() {
                     Table(rows = emptyList<String>(), columns = {
                         column("Name", comparator = naturalOrder<String>()) { it }
                     })
                 }
                 """.trimIndent(),
+                ANY_COMPARATOR_COLUMN,
             ).size,
         )
     }
@@ -447,7 +505,8 @@ class UnheldColumnComparatorTest {
         assertEquals(
             1,
             lintTable(
-                "column(\"Name\", comparator = remember { compareBy<String> { it } }) { it }",
+                "column(\"Name\", comparator = remember { compareBy<Any?> { it.toString() } }) { it }",
+                SAME_PACKAGE_REMEMBER,
             ).size,
         )
     }
@@ -461,14 +520,17 @@ class UnheldColumnComparatorTest {
                 package sample
 
                 import other.remember
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.selection.Table
+                import org.jetbrains.compose.swing.components.selection.column
 
-                fun table() {
+                @Composable fun table() {
                     Table(rows = emptyList<String>(), columns = {
-                        column("Name", comparator = remember { compareBy<String> { it } }) { it }
+                        column("Name", comparator = remember { compareBy<Any?> { it.toString() } }) { it }
                     })
                 }
                 """.trimIndent(),
+                OTHER_REMEMBER,
             ).size,
         )
     }
@@ -478,7 +540,8 @@ class UnheldColumnComparatorTest {
         assertEquals(
             1,
             lintTable(
-                "column(\"Name\", comparator = other.remember { compareBy<String> { it } }) { it }",
+                "column(\"Name\", comparator = other.remember { compareBy<Any?> { it.toString() } }) { it }",
+                OTHER_REMEMBER,
             ).size,
         )
     }
@@ -492,12 +555,14 @@ class UnheldColumnComparatorTest {
                 package sample
 
                 import androidx.compose.runtime.remember
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.selection.Table
+                import org.jetbrains.compose.swing.components.selection.column
 
-                fun table() {
+                @Composable fun table() {
                     fun <T> remember(block: () -> T): T = block()
                     Table(rows = emptyList<String>(), columns = {
-                        column("Name", comparator = remember { compareBy<String> { it } }) { it }
+                        column("Name", comparator = remember { compareBy<Any?> { it.toString() } }) { it }
                     })
                 }
                 """.trimIndent(),
@@ -514,12 +579,14 @@ class UnheldColumnComparatorTest {
                 package sample
 
                 import androidx.compose.runtime.remember
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.selection.Table
+                import org.jetbrains.compose.swing.components.selection.column
 
-                fun table() {
-                    val remember: (() -> Comparator<String>) -> Comparator<String> = { it() }
+                @Composable fun table() {
+                    val remember: (() -> Comparator<Any?>) -> Comparator<Any?> = { it() }
                     Table(rows = emptyList<String>(), columns = {
-                        column("Name", comparator = remember { compareBy<String> { it } }) { it }
+                        column("Name", comparator = remember { compareBy<Any?> { it.toString() } }) { it }
                     })
                 }
                 """.trimIndent(),
@@ -536,14 +603,16 @@ class UnheldColumnComparatorTest {
                 package sample
 
                 import androidx.compose.runtime.remember
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.selection.Table
+                import org.jetbrains.compose.swing.components.selection.column
 
                 class Screen {
                     fun <T> remember(block: () -> T): T = block()
 
-                    fun table() {
+                    @Composable fun table() {
                         Table(rows = emptyList<String>(), columns = {
-                            column("Name", comparator = remember { compareBy<String> { it } }) { it }
+                            column("Name", comparator = remember { compareBy<Any?> { it.toString() } }) { it }
                         })
                     }
                 }

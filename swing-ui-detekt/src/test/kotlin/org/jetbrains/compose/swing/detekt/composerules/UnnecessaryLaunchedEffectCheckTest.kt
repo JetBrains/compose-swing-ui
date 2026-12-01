@@ -92,8 +92,8 @@ class UnnecessaryLaunchedEffectCheckTest {
                     suspend fun collect(action: (T) -> Unit)
                 }
 
-                fun <T> snapshotFlow(block: () -> T): Flow<T> = throw NotImplementedError()
-                fun <T, R> Flow<T>.map(transform: (T) -> R): Flow<R> = throw NotImplementedError()
+                fun <T> snapshotFlow(block: () -> T): Flow<T> = TODO()
+                fun <T, R> Flow<T>.map(transform: (T) -> R): Flow<R> = TODO()
 
                 @Composable
                 fun Example() {
@@ -118,8 +118,8 @@ class UnnecessaryLaunchedEffectCheckTest {
                     """
                 interface Flow<T>
 
-                fun <T> snapshotFlow(block: () -> T): Flow<T> = throw NotImplementedError()
-                fun <T, R> Flow<T>.map(transform: (T) -> R): Flow<R> = throw NotImplementedError()
+                fun <T> snapshotFlow(block: () -> T): Flow<T> = TODO()
+                fun <T, R> Flow<T>.map(transform: (T) -> R): Flow<R> = TODO()
                 fun update(value: Any?) = Unit
 
                 @Composable
@@ -219,6 +219,7 @@ class UnnecessaryLaunchedEffectCheckTest {
                 }
                 """,
                 ),
+                allowCompilationErrors = true,
             )
 
         assertEquals(1, findings.size)
@@ -528,6 +529,7 @@ class UnnecessaryLaunchedEffectCheckTest {
                 }
                 """,
                 ),
+                allowCompilationErrors = true,
             )
 
         assertTrue(findings.isEmpty())
@@ -563,6 +565,7 @@ class UnnecessaryLaunchedEffectCheckTest {
                 }
                 """,
                 ),
+                allowCompilationErrors = true,
             )
 
         assertTrue(findings.isEmpty())
@@ -615,6 +618,7 @@ class UnnecessaryLaunchedEffectCheckTest {
                 }
                 """,
                 ),
+                allowCompilationErrors = true,
             )
 
         assertTrue(findings.isEmpty())
@@ -986,6 +990,7 @@ class UnnecessaryLaunchedEffectCheckTest {
                 }
                 """,
                 ),
+                allowCompilationErrors = true,
             )
 
         assertTrue(findings.isEmpty())
@@ -1055,6 +1060,7 @@ class UnnecessaryLaunchedEffectCheckTest {
                 }
                 """,
                 ),
+                allowCompilationErrors = true,
             )
 
         assertTrue(findings.isEmpty())
@@ -1081,6 +1087,7 @@ class UnnecessaryLaunchedEffectCheckTest {
                 }
                 """,
                 ),
+                allowCompilationErrors = true,
             )
 
         assertTrue(findings.isEmpty())
@@ -1240,7 +1247,7 @@ class UnnecessaryLaunchedEffectCheckTest {
 
                 class Items
 
-                operator fun Items.iterator(): CoroutineScope = throw NotImplementedError()
+                operator fun Items.iterator(): CoroutineScope = TODO()
                 operator fun CoroutineScope.hasNext(): Boolean = false
                 operator fun CoroutineScope.next(): String = "value"
                 fun consume(value: String) = Unit
@@ -1334,6 +1341,7 @@ class UnnecessaryLaunchedEffectCheckTest {
                 }
                 """,
                 ),
+                allowCompilationErrors = true,
             )
 
         assertTrue(findings.isEmpty())
@@ -1686,6 +1694,7 @@ class UnnecessaryLaunchedEffectCheckTest {
                 }
                 """,
                 ),
+                allowCompilationErrors = true,
             )
 
         assertEquals(1, findings.size)
@@ -2327,6 +2336,7 @@ class UnnecessaryLaunchedEffectCheckTest {
                 }
                 """,
                 ),
+                allowCompilationErrors = true,
             )
 
         assertEquals(1, findings.size)

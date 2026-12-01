@@ -178,7 +178,8 @@ class SwingNodeFactoryReadsKeptValueTest {
                 ),
                 clean(
                     "a value applied by update passed positionally",
-                    "SwingNode({ JLabel(panel.name) }, { set(panel) { } })",
+                    "SwingNode({ JLabel(panel.name) }, org.jetbrains.compose.swing.modifier.SwingModifier, " +
+                        "{ set(panel) { } })",
                 ),
                 clean(
                     "a value applied by a parenthesized update lambda",

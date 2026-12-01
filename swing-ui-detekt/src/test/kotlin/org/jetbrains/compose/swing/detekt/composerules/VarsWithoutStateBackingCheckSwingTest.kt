@@ -155,7 +155,7 @@ class VarsWithoutStateBackingCheckSwingTest {
         val code =
             codeWithFakeCompose(
                 """
-            annotation class Marker
+            @Target(AnnotationTarget.EXPRESSION) @Retention(AnnotationRetention.SOURCE) annotation class Marker
 
             @Composable
             fun Example() {

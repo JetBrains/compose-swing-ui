@@ -53,7 +53,7 @@ class RetainingDoNotRetainTypeTest {
             @DoNotRetain("Unretainable for testing")
             open class WithCause
             typealias Alias = WithCause
-            fun <T : WithCause> bounded(value: T) {
+            inline fun <reified T : WithCause> bounded(value: T) {
                 retain { value }
             }
             fun test() {
@@ -81,6 +81,7 @@ class RetainingDoNotRetainTypeTest {
                 retain { stars }
             }
             """.trimIndent()
-        assertEquals(0, RuntimeRuleLint.lint("RetainingDoNotRetainType", source).size)
+        val findings = RuntimeRuleLint.lint("RetainingDoNotRetainType", source, allowCompilationErrors = true)
+        assertEquals(0, findings.size)
     }
 }

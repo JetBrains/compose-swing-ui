@@ -8,9 +8,9 @@ import dev.detekt.api.Finding
 import dev.detekt.api.RequiresAnalysisApi
 import dev.detekt.api.Rule
 import dev.detekt.api.SourceLocation
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.intellij.lang.annotations.Language
+import org.jetbrains.compose.swing.detekt.lintWithContext
 import org.jetbrains.compose.swing.rules.runtime.ComposeFqNames
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.psi.KtNamedDeclaration
@@ -82,19 +82,13 @@ private fun fakeComposeRuntime(): String =
     fun <T> remember(calculation: () -> T): T = calculation()
 
     @Composable
-    fun <T> rememberSaveable(vararg keys: Any?, calculation: () -> T): T = calculation()
-
-    @Composable
-    fun <T> rememberSaveable(key: String?, calculation: () -> T): T = calculation()
+    fun <T> rememberSaveable(vararg inputs: Any?, key: String? = null, init: () -> T): T = init()
 
     @Composable
     fun <T> rememberSaveable(inputs: Array<Any?>, init: () -> T): T = init()
 
     @Composable
-    fun <T> rememberSaveable(key: String?, init: () -> T): T = init()
-
-    @Composable
-    fun <T> rememberSaveable(calculation: () -> T): T = calculation()
+    fun <T> rememberSaveable(key: String?, calculation: () -> T): T = calculation()
 
     @Composable
     fun <T> retain(vararg keys: Any?, calculation: () -> T): T = calculation()

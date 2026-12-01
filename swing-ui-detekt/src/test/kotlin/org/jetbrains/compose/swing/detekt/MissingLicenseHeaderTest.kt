@@ -5,7 +5,6 @@ import dev.detekt.api.Config
 import dev.detekt.api.Finding
 import dev.detekt.api.RuleName
 import dev.detekt.test.TestConfig
-import dev.detekt.test.lint
 import java.util.regex.PatternSyntaxException
 import kotlin.test.Test
 import kotlin.test.assertContains

@@ -4,7 +4,6 @@ package org.jetbrains.compose.swing.detekt
 import dev.detekt.api.Config
 import dev.detekt.api.Finding
 import dev.detekt.api.RequiresAnalysisApi
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 
 internal object ComposeSwingRuleLint {
@@ -15,9 +14,15 @@ internal object ComposeSwingRuleLint {
         source: String,
         config: Config = Config.empty,
         vararg dependencyContents: String,
+        allowCompilationErrors: Boolean = false,
     ): List<Finding> {
         val rule = detektRuleFactory(id)(config)
         require(rule is RequiresAnalysisApi)
-        return rule.lintWithContext(environment, source, dependencyContents = arrayOf(*dependencyContents))
+        return rule.lintWithContext(
+            environment,
+            source,
+            dependencyContents = arrayOf(*dependencyContents),
+            allowCompilationErrors = allowCompilationErrors,
+        )
     }
 }

@@ -106,6 +106,7 @@ class NoUselessWrapperFunctionsPrivateTargetTest {
 
             fun relay(value: Nothing?) = write(value)
             """.trimIndent(),
+            allowCompilationErrors = true,
         )
         assertNoFindings(
             """
@@ -114,6 +115,7 @@ class NoUselessWrapperFunctionsPrivateTargetTest {
 
             fun relay(value: Nothing?) = write(value)
             """.trimIndent(),
+            allowCompilationErrors = true,
         )
     }
 

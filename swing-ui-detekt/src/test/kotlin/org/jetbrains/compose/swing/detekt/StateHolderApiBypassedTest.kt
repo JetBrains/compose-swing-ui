@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -45,101 +44,10 @@ class StateHolderApiBypassedTest {
 
     private fun lint(code: String) =
         assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("StateHolderApiBypassed"))
-            .lintWithContext(
-                environment,
-                code,
-                COMPOSABLE_STUBS,
-                NODE_UPDATER_STUBS,
-                UPDATING_NODE_STUBS,
-                RUNTIME_STUBS,
-                MODIFIER_STUBS,
-                LISTENER_STUBS,
-                COMPONENT_STUBS,
-            )
+            .lintWithContext(environment, code)
 
     companion object {
         private val environment = createEnvironment()
-
-        private const val RUNTIME_STUBS = """
-package androidx.compose.runtime
-
-import kotlin.reflect.KProperty
-
-interface State<out T> {
-    val value: T
-}
-
-interface MutableState<T> : State<T> {
-    override var value: T
-}
-
-fun <T> mutableStateOf(value: T): MutableState<T> = throw UnsupportedOperationException()
-
-operator fun <T> State<T>.getValue(thisObj: Any?, property: KProperty<*>): T = value
-
-operator fun <T> MutableState<T>.setValue(thisObj: Any?, property: KProperty<*>, value: T) {}
-
-@Composable
-inline fun <T> remember(calculation: () -> T): T = calculation()
-
-@Composable
-fun SideEffect(effect: () -> Unit) {}
-"""
-
-        private const val MODIFIER_STUBS = """
-package org.jetbrains.compose.swing.modifier
-
-interface SwingModifier {
-    companion object : SwingModifier
-}
-"""
-
-        private const val LISTENER_STUBS = """
-package org.jetbrains.compose.swing.components.modifier.listener
-
-import javax.swing.event.CaretEvent
-import javax.swing.event.DocumentEvent
-import javax.swing.event.ListSelectionEvent
-import javax.swing.event.TreeSelectionEvent
-import org.jetbrains.compose.swing.modifier.SwingModifier
-
-fun SwingModifier.listSelectionListener(onSelectionChange: (ListSelectionEvent) -> Unit): SwingModifier = this
-
-fun <T : javax.swing.JList<*>> SwingModifier.listSelectionListener(
-    onSelectionChange: T.(ListSelectionEvent) -> Unit,
-): SwingModifier = this
-
-fun SwingModifier.treeSelectionListener(onSelectionChange: (TreeSelectionEvent) -> Unit): SwingModifier = this
-
-fun SwingModifier.caretListener(onCaretUpdate: (CaretEvent) -> Unit): SwingModifier = this
-
-fun SwingModifier.documentListener(
-    onInsert: ((DocumentEvent) -> Unit)? = null,
-    onRemove: ((DocumentEvent) -> Unit)? = null,
-    onChange: ((DocumentEvent) -> Unit)? = null,
-): SwingModifier = this
-"""
-
-        private const val COMPONENT_STUBS = """
-package org.jetbrains.compose.swing.components
-
-import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.modifier.SwingModifier
-
-@Composable
-fun ListBox(items: List<String>, modifier: SwingModifier = SwingModifier) {}
-
-@Composable
-fun Tree(items: List<String>, modifier: SwingModifier = SwingModifier) {}
-
-@Composable
-fun TextArea(value: String, modifier: SwingModifier = SwingModifier) {}
-
-class DocumentState
-
-@Composable
-fun EditorPane(state: DocumentState, modifier: SwingModifier = SwingModifier) {}
-"""
 
         private const val HEADER = """
 package sample
@@ -161,15 +69,15 @@ import javax.swing.JViewport
 import javax.swing.text.Document
 import javax.swing.tree.TreePath
 import javax.swing.undo.UndoManager
-import org.jetbrains.compose.swing.components.DocumentState
-import org.jetbrains.compose.swing.components.EditorPane
-import org.jetbrains.compose.swing.components.ListBox
-import org.jetbrains.compose.swing.components.TextArea
-import org.jetbrains.compose.swing.components.Tree
 import org.jetbrains.compose.swing.components.modifier.listener.caretListener
 import org.jetbrains.compose.swing.components.modifier.listener.documentListener
 import org.jetbrains.compose.swing.components.modifier.listener.listSelectionListener
 import org.jetbrains.compose.swing.components.modifier.listener.treeSelectionListener
+import org.jetbrains.compose.swing.components.selection.ListBox
+import org.jetbrains.compose.swing.components.selection.Tree
+import org.jetbrains.compose.swing.components.text.EditorPane
+import org.jetbrains.compose.swing.components.text.TextArea
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.SwingNode
 
@@ -329,51 +237,53 @@ class Plain {
                 Arguments.of(
                     "a caret position copied from a named event",
                     "var dot by remember { mutableStateOf(0) }\n" +
-                        "TextArea(\"\", SwingModifier.caretListener { event -> dot = event.dot })",
+                        "TextArea(\"\", { }, SwingModifier.caretListener { event -> dot = event.dot })",
                     listOf("dot = event.dot"),
                 ),
                 Arguments.of(
                     "a caret mark written to the value of a state",
                     "val mark = remember { mutableStateOf(0) }\n" +
-                        "TextArea(\"\", SwingModifier.caretListener { mark.value = it.mark })",
+                        "TextArea(\"\", { }, SwingModifier.caretListener { mark.value = it.mark })",
                     listOf("mark.value = it.mark"),
                 ),
                 Arguments.of(
                     "a tree selection copied from the tree",
                     "var path by remember { mutableStateOf<TreePath?>(null) }\n" +
-                        "Tree(items, SwingModifier.treeSelectionListener { path = tree.selectionPath })",
+                        "Tree(items, { emptyList() }, " +
+                        "SwingModifier.treeSelectionListener { path = tree.selectionPath })",
                     listOf("path = tree.selectionPath"),
                 ),
                 Arguments.of(
                     "a document text copied from the event",
                     "var copy by remember { mutableStateOf(\"\") }\n" +
-                        "TextArea(copy, SwingModifier.documentListener " +
+                        "TextArea(copy, { }, SwingModifier.documentListener " +
                         "{ copy = it.document.getText(0, it.document.length) })",
                     listOf("copy = it.document.getText(0, it.document.length)"),
                 ),
                 Arguments.of(
                     "a document text copied in a later callback of the same modifier",
                     "var copy by remember { mutableStateOf(\"\") }\n" +
-                        "TextArea(copy, SwingModifier.documentListener(onInsert = { }, " +
+                        "TextArea(copy, { }, SwingModifier.documentListener(onInsert = { }, " +
                         "onRemove = { copy = it.document.getText(0, it.document.length) }))",
                     listOf("copy = it.document.getText(0, it.document.length)"),
                 ),
                 Arguments.of(
                     "a tree selection copied through the getter call",
                     "var path by remember { mutableStateOf<TreePath?>(null) }\n" +
-                        "Tree(items, SwingModifier.treeSelectionListener { path = tree.getSelectionPath() })",
+                        "Tree(items, { emptyList() }, " +
+                        "SwingModifier.treeSelectionListener { path = tree.getSelectionPath() })",
                     listOf("path = tree.getSelectionPath()"),
                 ),
                 Arguments.of(
                     "a caret position copied in a listener on an editor pane",
                     "var dot by remember { mutableStateOf(0) }\n" +
-                        "EditorPane(DocumentState(), SwingModifier.caretListener { dot = it.dot })",
+                        "EditorPane(rememberDocumentState(), SwingModifier.caretListener { dot = it.dot })",
                     listOf("dot = it.dot"),
                 ),
                 Arguments.of(
                     "a caret position copied from the event",
                     "var dot by remember { mutableStateOf(0) }\n" +
-                        "TextArea(\"\", SwingModifier.caretListener { dot = it.dot })",
+                        "TextArea(\"\", { }, SwingModifier.caretListener { dot = it.dot })",
                     listOf("dot = it.dot"),
                 ),
             )

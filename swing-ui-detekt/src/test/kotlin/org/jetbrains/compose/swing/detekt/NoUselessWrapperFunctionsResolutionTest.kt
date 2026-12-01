@@ -206,7 +206,7 @@ class NoUselessWrapperFunctionsResolutionTest {
             @RequiresOptIn
             annotation class Experimental
 
-            class Credential(@Experimental val token: String)
+            class Credential(@property:Experimental val token: String)
 
             fun hashToken(t: String) = t.length
 
@@ -222,7 +222,7 @@ class NoUselessWrapperFunctionsResolutionTest {
             @RequiresOptIn
             annotation class Experimental
 
-            class Credential(@Experimental val token: String)
+            class Credential(@property:Experimental val token: String)
 
             fun hashToken(t: String) = t.length
 
@@ -311,7 +311,7 @@ class NoUselessWrapperFunctionsResolutionTest {
             lintInternalRule(
                 "NoUselessWrapperFunctions",
                 """
-                fun String.shout(times: Int) = shout(times)
+                fun String.shout(times: Int): Unit = (this as CharSequence).shout(times)
 
                 fun CharSequence.shout(times: Int) = Unit
                 """.trimIndent(),

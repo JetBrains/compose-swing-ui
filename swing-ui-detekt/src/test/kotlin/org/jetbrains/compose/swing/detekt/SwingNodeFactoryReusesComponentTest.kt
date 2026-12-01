@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -78,17 +77,6 @@ class SwingNodeFactoryReusesComponentTest {
             .lintWithContext(
                 environment,
                 code,
-                """
-package org.jetbrains.compose.swing.node
-
-import java.awt.Component
-
-public fun <T : Component> SwingNode(factory: () -> T, update: () -> Unit = {}) {}
-
-public fun <T : Component> SwingNode(factory: () -> T, update: () -> Unit = {}, content: () -> Unit) {}
-
-public fun <T : Component> MenuNode(factory: () -> T, update: () -> Unit = {}) {}
-""",
                 """
 package other
 

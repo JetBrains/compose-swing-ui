@@ -2,7 +2,6 @@
 package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.api.Config
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.jetbrains.compose.swing.rules.foundation.PreferCanvasDrawing
 import org.junit.jupiter.params.ParameterizedTest
@@ -54,7 +53,7 @@ class PreferCanvasDrawingTest {
             import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.node.SwingNode
 
-            @Composable fun Show() { SwingNode { Dot() } }
+            @Composable fun Show() { SwingNode(factory = { Dot() }) {} }
             """.trimIndent()
 
         assertEquals(listOf("Dot()"), lint(source, declaring).textsIn(source))
@@ -63,24 +62,28 @@ class PreferCanvasDrawingTest {
     @Test
     fun `does not report a Decoratable component that draws itself`() {
         val code =
-            "$HEADER\nimport org.jetbrains.compose.swing.foundation.graphics.Decoratable\n" +
+            "$HEADER\n${DECORATABLE_IMPORTS}\n" +
                 "class Panel : JPanel(), Decoratable {\n" +
+                " override var decoration: Decoration = Decoration.None\n" +
                 " override fun paintComponent(g: Graphics) { g.fillRect(0, 0, 1, 1) }\n}\n" +
-                "@Composable fun Show() { SwingNode { Panel() } }"
+                "@Composable fun Show() { SwingNode(factory = { Panel() }) {} }"
 
-        assertEquals(emptyList(), lint(code, DECORATABLE).map { it.message })
+        assertEquals(emptyList(), lint(code).map { it.message })
     }
 
     @Test
     fun `reports a plain JComponent override next to Decoratable in the module`() {
-        val code = "$HEADER\n$DOT\n@Composable fun Show() { SwingNode { Dot() } }"
+        val code =
+            "$HEADER\n${DECORATABLE_IMPORTS}\n$DOT\n" +
+                "class Panel : JPanel(), Decoratable { override var decoration: Decoration = Decoration.None }\n" +
+                "@Composable fun Show() { SwingNode(factory = { Dot() }) {} }"
 
-        assertEquals(1, lint(code, DECORATABLE).size)
+        assertEquals(1, lint(code).size)
     }
 
     @Test
     fun `says what to do instead`() {
-        val finding = lint("$HEADER\n${DOT}\n@Composable fun Show() { SwingNode { Dot() } }").single()
+        val finding = lint("$HEADER\n${DOT}\n@Composable fun Show() { SwingNode(factory = { Dot() }) {} }").single()
 
         assertEquals(
             "This `factory` builds `Dot` for custom drawing in `paintComponent`. Swing gives the override the " +
@@ -101,19 +104,6 @@ class PreferCanvasDrawingTest {
         .lintWithContext(
             environment,
             code,
-            COMPOSABLE_STUBS,
-            """
-package org.jetbrains.compose.swing.node
-
-import androidx.compose.runtime.Composable
-import java.awt.Component
-
-@Composable
-fun <T : Component> SwingNode(factory: () -> T) {}
-
-@Composable
-fun <T : Component> MenuNode(factory: () -> T) {}
-""",
             """
 package other
 
@@ -161,10 +151,9 @@ class Dot : JComponent() {
         private const val SUPER_PAINTING_OBJECT =
             "object : Widget() { override fun paintComponent(g: Graphics) { super.paintComponent(g) } }"
 
-        private const val DECORATABLE = """
-package org.jetbrains.compose.swing.foundation.graphics
-
-public interface Decoratable
+        private const val DECORATABLE_IMPORTS = """
+import org.jetbrains.compose.swing.foundation.graphics.Decoratable
+import org.jetbrains.compose.swing.foundation.graphics.Decoration
 """
 
         private fun component(
@@ -180,7 +169,7 @@ $members
 }
 """
 
-        private fun show(factory: String) = "@Composable fun Show() { SwingNode { $factory } }"
+        private fun show(factory: String) = "@Composable fun Show() { SwingNode(factory = { $factory }) {} }"
 
         @JvmStatic
         fun reported(): List<Arguments> =
@@ -292,7 +281,7 @@ $members
                 Arguments.of(
                     "a MenuNode factory",
                     component("JMenuItem", "g.fillRect(0, 0, 1, 1)") +
-                        "@Composable fun Menu() { MenuNode { Widget() } }",
+                        "@Composable fun Menu() { MenuNode(factory = { Widget() }) }",
                     listOf("Widget()"),
                 ),
             )
@@ -383,7 +372,7 @@ $members
                 ),
                 Arguments.of(
                     "a factory that returns an existing instance",
-                    "$DOT@Composable fun Show(dot: Dot) { SwingNode { dot } }",
+                    "$DOT@Composable fun Show(dot: Dot) { SwingNode(factory = { dot }) {} }",
                 ),
                 Arguments.of(
                     "a drawing component that is never given to a node",
@@ -409,8 +398,8 @@ $members
                         show(SUPER_PAINTING_OBJECT),
                 ),
                 Arguments.of(
-                    "a factory with an empty body",
-                    "@Composable fun Show() { SwingNode<JLabel> { } }",
+                    "a factory that throws",
+                    "@Composable fun Show() { SwingNode<JLabel>(factory = { error(\"unused\") }) {} }",
                 ),
                 Arguments.of(
                     "a factory that builds through a function",

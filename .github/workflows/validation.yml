@@ -4,6 +4,7 @@ on:
   workflow_call:
 
 env:
+  SWING_UI_CORE: :swing-ui-core :swing-ui-components :swing-ui-test
   ANDROIDX_FORKS: :swing-ui-foundation :swing-ui-animation :swing-ui-animation-core
   # The verify jobs exclude staticAnalysis and the Static Analysis job runs it. `check` reaches the
   # static checks (ktlint, detekt) only through staticAnalysis, so excluding it drops all of them.
@@ -22,13 +23,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # A new module is gated here without being listed.
-          - group: swing-ui
-            tasks: >-
-              build $(printf -- '-x %s:build ' $ANDROIDX_FORKS) $(printf -- '-x %s ' $STATIC_ANALYSIS)
+          - group: swing-ui-core
+            tasks: $(printf -- '%s:build ' $SWING_UI_CORE) $(printf -- '-x %s ' $STATIC_ANALYSIS)
 
           - group: androidx-forks
             tasks: $(printf -- '%s:check ' $ANDROIDX_FORKS) $(printf -- '-x %s ' $STATIC_ANALYSIS)
+
+          # A new module is gated here without being listed.
+          - group: other
+            tasks: >-
+              build $(printf -- '-x %s:build ' $SWING_UI_CORE $ANDROIDX_FORKS) $(printf -- '-x %s ' $STATIC_ANALYSIS)
 
     steps:
       - uses: actions/checkout@v6

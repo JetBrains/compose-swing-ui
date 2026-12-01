@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.jetbrains.compose.swing.rules.runtime.ComposeFqNames
 import org.jetbrains.kotlin.name.FqName
@@ -61,19 +60,7 @@ class SizeGetterBoundsReadTest {
 
     private fun lint(code: String) =
         assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("PreferFoundationLayout"))
-            .lintWithContext(
-                environment,
-                code,
-                """
-package org.jetbrains.compose.swing.foundation.layout
-
-import java.awt.Dimension
-
-interface Constrainable {
-    fun heightFor(width: Int): Int
-}
-""",
-            )
+            .lintWithContext(environment, code)
 
     companion object {
         private val environment = createEnvironment()
@@ -91,6 +78,7 @@ import javax.swing.JComponent
 import javax.swing.JPanel
 import javax.swing.JTextArea
 import org.jetbrains.compose.swing.foundation.layout.Constrainable
+import org.jetbrains.compose.swing.foundation.layout.Constraints
 
 $declaration
 """
@@ -223,7 +211,13 @@ class GrantRecorder : JComponent() {
                     "a class that implements Constrainable",
                     """
 class Banner : JComponent(), Constrainable {
-    override fun heightFor(width: Int): Int = width
+    override fun measure(constraints: Constraints) {}
+    override val constrainedWidth = 0
+    override val constrainedHeight = 0
+    override fun minIntrinsicWidth(height: Int) = 0
+    override fun maxIntrinsicWidth(height: Int) = 0
+    override fun minIntrinsicHeight(width: Int) = 0
+    override fun maxIntrinsicHeight(width: Int) = 0
     override fun getPreferredSize() = Dimension(width, 1)
 }
                     """,
@@ -281,7 +275,7 @@ class Outer : JComponent() {
                 clean(
                     "a constructor property that shadows width",
                     """
-class Banner(val width: Int, val height: Int) : JComponent() {
+class Banner(@get:JvmName("ownWidth") val width: Int, @get:JvmName("ownHeight") val height: Int) : JComponent() {
     override fun getPreferredSize() = Dimension(width, height)
 }
                     """,

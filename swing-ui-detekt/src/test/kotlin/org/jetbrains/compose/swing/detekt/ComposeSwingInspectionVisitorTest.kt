@@ -28,7 +28,7 @@ class ComposeSwingInspectionVisitorTest {
     fun `reports each state creation from its call on every visit`() {
         KotlinAnalysisApiEngine().use { engine ->
             val file =
-                engine.compile(
+                engine.compileResolved(
                     """
                     import androidx.compose.runtime.Composable
                     import androidx.compose.runtime.mutableStateOf
@@ -70,7 +70,7 @@ class ComposeSwingInspectionVisitorTest {
     fun `reports composable naming with the same message on every visit`() {
         KotlinAnalysisApiEngine().use { engine ->
             val file =
-                engine.compile(
+                engine.compileResolved(
                     """
                     import androidx.compose.runtime.Composable
 
@@ -147,9 +147,12 @@ class ComposeSwingInspectionVisitorTest {
             @PreviewVariants private fun One(label: String) {}
             @SwingExample private fun Two(label: String = "") {}
             """.trimIndent()
-        val swingPreview = "package org.jetbrains.compose.swing.tooling\nannotation class Preview"
         KotlinAnalysisApiEngine().use { engine ->
-            val file = engine.compile(source, dependencyCodes = listOf(swingPreview))
+            val file =
+                engine.compileResolved(
+                    source,
+                    jvmClasspathRoots = createEnvironment().jvmClasspathRoots,
+                )
             val functions = file.collectDescendantsOfType<KtNamedFunction>()
 
             checkVisits("PreviewNeedsComposableAnnotation", functions, listOf("One", "Two"))
@@ -190,7 +193,7 @@ class ComposeSwingInspectionVisitorTest {
     fun `resolves a restartable effect among wildcard imports and a local overload`() {
         KotlinAnalysisApiEngine().use { engine ->
             val file =
-                engine.compile(
+                engine.compileResolved(
                     """
                     import androidx.compose.runtime.*
                     import kotlin.collections.*
@@ -299,14 +302,10 @@ class ComposeSwingInspectionVisitorTest {
     fun `reports conditional Swing content on independent declaration visits`() {
         KotlinAnalysisApiEngine().use { engine ->
             val file =
-                engine.compile(
+                engine.compileResolved(
                     """
-                    package org.jetbrains.compose.swing.foundation.layout
-
                     import androidx.compose.runtime.Composable
-
-                    @Composable
-                    fun Column(content: @Composable () -> Unit) = content()
+                    import org.jetbrains.compose.swing.foundation.layout.Column
 
                     @Composable
                     fun Screen(first: Boolean, second: Boolean) {
@@ -336,7 +335,7 @@ class ComposeSwingInspectionVisitorTest {
     fun `reports a stale state read during a visit to its remember call`() {
         KotlinAnalysisApiEngine().use { engine ->
             val file =
-                engine.compile(
+                engine.compileResolved(
                     """
                     import androidx.compose.runtime.Composable
                     import androidx.compose.runtime.remember
@@ -350,7 +349,6 @@ class ComposeSwingInspectionVisitorTest {
                     }
                     """.trimIndent(),
                     jvmClasspathRoots = createEnvironment().jvmClasspathRoots,
-                    allowCompilationErrors = true,
                 )
             checkVisits(
                 "StaleRememberUpdatedStateInRemember",
@@ -364,7 +362,7 @@ class ComposeSwingInspectionVisitorTest {
     fun `reports an unbacked var from its property visit`() {
         KotlinAnalysisApiEngine().use { engine ->
             val file =
-                engine.compile(
+                engine.compileResolved(
                     """
                     import androidx.compose.runtime.Composable
 

@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -26,8 +25,9 @@ class MirrorStateBypassedTest {
     fun `does not report a value that the mirror or the component alone settles`(
         label: String,
         code: String,
+        allowCompilationErrors: Boolean,
     ) {
-        assertEquals(emptyList(), lint(code).textsIn(code), label)
+        assertEquals(emptyList(), lint(code, allowCompilationErrors).textsIn(code), label)
     }
 
     @Test
@@ -65,114 +65,14 @@ class MirrorStateBypassedTest {
         assertEquals(emptyList(), lint(code).textsIn(code))
     }
 
-    private fun lint(code: String) =
-        assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("MirrorStateBypassed"))
-            .lintWithContext(
-                environment,
-                code,
-                COMPOSABLE_STUBS,
-                RUNTIME_STUBS,
-                NODE_UPDATER_STUBS,
-                MIRROR_NODE_STUBS,
-                MODIFIER_STUBS,
-                LISTENER_STUBS,
-                UPDATER_REPORT_STUBS,
-            )
+    private fun lint(
+        code: String,
+        allowCompilationErrors: Boolean = false,
+    ) = assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("MirrorStateBypassed"))
+        .lintWithContext(environment, code, allowCompilationErrors = allowCompilationErrors)
 
     companion object {
         private val environment = createEnvironment()
-
-        /** The state, remember and effect functions of the Compose runtime that the cases use. */
-        private const val RUNTIME_STUBS = """
-package androidx.compose.runtime
-
-import kotlin.reflect.KProperty
-
-interface State<T> { val value: T }
-
-interface MutableState<T> : State<T> { override var value: T }
-
-fun <T> mutableStateOf(value: T): MutableState<T> = object : MutableState<T> { override var value: T = value }
-
-@Composable
-fun <T> remember(calculation: () -> T): T = calculation()
-
-operator fun <T> State<T>.getValue(thisObj: Any?, property: KProperty<*>): T = value
-
-operator fun <T> MutableState<T>.setValue(thisObj: Any?, property: KProperty<*>, value: T) { this.value = value }
-
-@Composable
-fun SideEffect(effect: () -> Unit) {}
-"""
-
-        /** `SwingNode` with a modifier, the mirror and its declaration, beside [NODE_UPDATER_STUBS]. */
-        private const val MIRROR_NODE_STUBS = """
-package org.jetbrains.compose.swing.node
-
-import androidx.compose.runtime.Composable
-import java.awt.Component
-import org.jetbrains.compose.swing.modifier.SwingModifier
-
-@Composable
-fun <T : Component> SwingNode(
-    factory: () -> T,
-    modifier: SwingModifier = SwingModifier,
-    update: SwingNodeUpdater<T>.() -> Unit = {},
-) {}
-
-class MirrorState<V>(initial: V) {
-    val value: V = initial
-
-    fun observed(published: V): Boolean = true
-
-    fun write(block: () -> Unit): Unit = block()
-}
-
-@Composable
-fun <V> rememberMirrorState(initial: V): MirrorState<V> = MirrorState(initial)
-
-fun MirrorState<*>.report(onChanged: () -> Unit): Unit = onChanged()
-
-fun <C : Component, V> SwingNodeUpdater<C>.declare(
-    value: V,
-    mirror: MirrorState<V>,
-    read: C.() -> V,
-    write: C.(V) -> Unit,
-) {}
-"""
-
-        /** A `report` on the node updater, which is not the mirror's `report`. */
-        private const val UPDATER_REPORT_STUBS = """
-package org.jetbrains.compose.swing.node
-
-fun <T : java.awt.Component> SwingNodeUpdater<T>.report(onUpdate: () -> Unit): Unit = onUpdate()
-"""
-
-        /** The `SwingModifier` chain that the listener modifiers extend. */
-        private const val MODIFIER_STUBS = """
-package org.jetbrains.compose.swing.modifier
-
-interface SwingModifier {
-    companion object : SwingModifier
-}
-"""
-
-        /** The listener modifiers the cases use. */
-        private const val LISTENER_STUBS = """
-package org.jetbrains.compose.swing.modifier.listener
-
-import java.awt.Component
-import java.awt.event.MouseEvent
-import org.jetbrains.compose.swing.modifier.SwingModifier
-
-fun <T : Component> SwingModifier.actionListener(onAction: T.() -> Unit): SwingModifier = this
-
-fun <T : Component> SwingModifier.changeListener(onChange: T.() -> Unit): SwingModifier = this
-
-fun <T : Component> SwingModifier.documentListener(onChange: T.() -> Unit): SwingModifier = this
-
-fun <T : Component> SwingModifier.mouseListener(onClick: T.(MouseEvent) -> Unit): SwingModifier = this
-"""
 
         private fun inSample(body: String): String =
             """
@@ -191,9 +91,8 @@ fun <T : Component> SwingModifier.mouseListener(onClick: T.(MouseEvent) -> Unit)
             import javax.swing.JSlider
             import javax.swing.JTextField
             import org.jetbrains.compose.swing.modifier.SwingModifier
-            import org.jetbrains.compose.swing.modifier.listener.actionListener
-            import org.jetbrains.compose.swing.modifier.listener.changeListener
-            import org.jetbrains.compose.swing.modifier.listener.documentListener
+            import org.jetbrains.compose.swing.components.modifier.listener.actionListener
+            import org.jetbrains.compose.swing.components.modifier.listener.changeListener
             import org.jetbrains.compose.swing.modifier.listener.mouseListener
             import org.jetbrains.compose.swing.node.SwingNode
             import org.jetbrains.compose.swing.node.declare
@@ -338,7 +237,10 @@ fun <T : Component> SwingModifier.mouseListener(onClick: T.(MouseEvent) -> Unit)
                             var held by remember { mutableStateOf(initial) }
                             SwingNode(
                                 factory = { JSlider() },
-                                modifier = SwingModifier.mouseListener<JSlider> { held = (it.source as JSlider).value },
+                                modifier =
+                                    SwingModifier.mouseListener(
+                                        onMouseClicked = { held = (it.source as JSlider).value },
+                                    ),
                                 update = { set(held) { value = it } },
                             )
                         }
@@ -355,7 +257,7 @@ fun <T : Component> SwingModifier.mouseListener(onClick: T.(MouseEvent) -> Unit)
                             var held by remember { mutableStateOf(initial) }
                             SwingNode(
                                 factory = { JTextField() },
-                                modifier = SwingModifier.documentListener<JTextField> { held = text },
+                                modifier = SwingModifier.actionListener<JTextField> { held = text },
                                 update = { set(held) { text = it } },
                             )
                         }
@@ -376,7 +278,7 @@ fun <T : Component> SwingModifier.mouseListener(onClick: T.(MouseEvent) -> Unit)
                             var held by remember { mutableStateOf(initial) }
                             SwingNode(
                                 factory = { JTextField() },
-                                modifier = SwingModifier.documentListener<JTextField> { held = getText() },
+                                modifier = SwingModifier.actionListener<JTextField> { held = getText() },
                                 update = { set(held) { setText(it) } },
                             )
                         }
@@ -471,6 +373,7 @@ fun <T : Component> SwingModifier.mouseListener(onClick: T.(MouseEvent) -> Unit)
                         }
                         """.trimIndent(),
                     ),
+                    false,
                 ),
                 Arguments.of(
                     "a write inside a mirror write",
@@ -488,6 +391,7 @@ fun <T : Component> SwingModifier.mouseListener(onClick: T.(MouseEvent) -> Unit)
                         }
                         """.trimIndent(),
                     ),
+                    false,
                 ),
                 Arguments.of(
                     "a library wrapper over state the caller holds",
@@ -500,6 +404,7 @@ fun <T : Component> SwingModifier.mouseListener(onClick: T.(MouseEvent) -> Unit)
                         }
                         """.trimIndent(),
                     ),
+                    false,
                 ),
             )
 
@@ -517,16 +422,18 @@ fun <T : Component> SwingModifier.mouseListener(onClick: T.(MouseEvent) -> Unit)
                         fun Rating(rating: Int, onPick: (Int) -> Unit) {
                             SwingNode(
                                 factory = { Stars() },
-                                modifier = SwingModifier.mouseListener<Stars> { onPick(it.x) },
+                                modifier = SwingModifier.mouseListener(onMouseClicked = { onPick(it.x) }),
                                 update = { set(rating) { this.rating = it } },
                             )
                         }
                         """.trimIndent(),
                     ),
+                    false,
                 ),
                 Arguments.of(
                     "a state copy of a property that update does not write",
                     checkBox("set(\"label\") { text = it }"),
+                    false,
                 ),
                 Arguments.of(
                     "a listener that reads the property and neither copies nor calls back",
@@ -542,6 +449,7 @@ fun <T : Component> SwingModifier.mouseListener(onClick: T.(MouseEvent) -> Unit)
                         }
                         """.trimIndent(),
                     ),
+                    false,
                 ),
             )
 
@@ -550,6 +458,7 @@ fun <T : Component> SwingModifier.mouseListener(onClick: T.(MouseEvent) -> Unit)
                 Arguments.of(
                     "an update that writes a property the listener never reads",
                     slider("set(\"tip\") { toolTipText = it }"),
+                    false,
                 ),
                 Arguments.of(
                     "a node without a listener",
@@ -561,6 +470,7 @@ fun <T : Component> SwingModifier.mouseListener(onClick: T.(MouseEvent) -> Unit)
                         }
                         """.trimIndent(),
                     ),
+                    false,
                 ),
                 Arguments.of(
                     "a side effect that writes the component from other state",
@@ -577,6 +487,7 @@ fun <T : Component> SwingModifier.mouseListener(onClick: T.(MouseEvent) -> Unit)
                         }
                         """.trimIndent(),
                     ),
+                    false,
                 ),
             )
 
@@ -591,12 +502,13 @@ fun <T : Component> SwingModifier.mouseListener(onClick: T.(MouseEvent) -> Unit)
                             var text by remember { mutableStateOf("") }
                             SwingNode(
                                 factory = { field },
-                                modifier = SwingModifier.documentListener<JTextField> { text = this.text },
+                                modifier = SwingModifier.actionListener<JTextField> { text = this.text },
                             )
                             SideEffect { label.text = text }
                         }
                         """.trimIndent(),
                     ),
+                    false,
                 ),
                 Arguments.of(
                     "a side effect that writes a component that the node builds itself",
@@ -607,12 +519,13 @@ fun <T : Component> SwingModifier.mouseListener(onClick: T.(MouseEvent) -> Unit)
                             var text by remember { mutableStateOf("") }
                             SwingNode(
                                 factory = { JTextField() },
-                                modifier = SwingModifier.documentListener<JTextField> { text = this.text },
+                                modifier = SwingModifier.actionListener<JTextField> { text = this.text },
                             )
                             SideEffect { label.text = text }
                         }
                         """.trimIndent(),
                     ),
+                    false,
                 ),
             )
 
@@ -635,6 +548,7 @@ fun <T : Component> SwingModifier.mouseListener(onClick: T.(MouseEvent) -> Unit)
                         }
                         """.trimIndent(),
                     ),
+                    false,
                 ),
                 Arguments.of(
                     "a getter call on a receiver that is not a component",
@@ -653,6 +567,7 @@ fun <T : Component> SwingModifier.mouseListener(onClick: T.(MouseEvent) -> Unit)
                         }
                         """.trimIndent(),
                     ),
+                    false,
                 ),
             )
 
@@ -673,6 +588,7 @@ fun <T : Component> SwingModifier.mouseListener(onClick: T.(MouseEvent) -> Unit)
                         }
                         """.trimIndent(),
                     ),
+                    false,
                 ),
                 Arguments.of(
                     "a node whose component type does not resolve",
@@ -689,6 +605,7 @@ fun <T : Component> SwingModifier.mouseListener(onClick: T.(MouseEvent) -> Unit)
                         }
                         """.trimIndent(),
                     ),
+                    true,
                 ),
             )
     }

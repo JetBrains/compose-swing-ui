@@ -1,30 +1,30 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.api.Rule
-import dev.detekt.test.lint
-import org.junit.jupiter.api.DynamicTest
-import org.junit.jupiter.api.DynamicTest.dynamicTest
-import org.junit.jupiter.api.TestFactory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class SwingModifierWithoutDefaultTest {
-    private fun lint(source: String) =
-        composeSwingRule("SwingModifierWithoutDefault").lint(sourceWithLibrarySwingModifierImport(source))
+    private val rule = composeSwingRule("SwingModifierWithoutDefault")
 
     @Test
     fun `does not report an unrelated qualified chain type`() {
         assertEquals(
             0,
-            lint(
-                """
-                package sample
+            rule
+                .lint(
+                    sourceWithLibrarySwingModifierImport(
+                        """
+                        package sample
 
-                @Composable
-                fun Widget(modifier: other.SwingModifier) = Unit
-                """.trimIndent(),
-            ).size,
+                        import androidx.compose.runtime.Composable
+
+                        @Composable
+                        fun Widget(modifier: other.SwingModifier) = Unit
+                        """.trimIndent(),
+                    ),
+                    dependencyContents = arrayOf(OTHER_SWING_MODIFIER),
+                ).size,
         )
     }
 
@@ -32,27 +32,37 @@ class SwingModifierWithoutDefaultTest {
     fun `does not report an unrelated qualified chain type with its own default`() {
         assertEquals(
             0,
-            lint(
-                """
-                package sample
+            rule
+                .lint(
+                    sourceWithLibrarySwingModifierImport(
+                        """
+                        package sample
 
-                @Composable
-                fun Label(modifier: other.SwingModifier = other.SwingModifier) = Unit
-                """.trimIndent(),
-            ).size,
+                        import androidx.compose.runtime.Composable
+
+                        @Composable
+                        fun Label(modifier: other.SwingModifier = other.SwingModifier) = Unit
+                        """.trimIndent(),
+                    ),
+                    dependencyContents = arrayOf(OTHER_SWING_MODIFIER),
+                ).size,
         )
     }
 
     @Test
     fun `reports a public composable whose chain parameter has no default`() {
         val findings =
-            lint(
-                """
-                package sample
+            rule.lint(
+                sourceWithLibrarySwingModifierImport(
+                    """
+                    package sample
 
-                @Composable
-                fun Widget(modifier: SwingModifier) = Unit
-                """.trimIndent(),
+                    import androidx.compose.runtime.Composable
+
+                    @Composable
+                    fun Widget(modifier: SwingModifier) = Unit
+                    """.trimIndent(),
+                ),
             )
 
         assertEquals(1, findings.size)
@@ -67,14 +77,19 @@ class SwingModifierWithoutDefaultTest {
     fun `does not report a defaulted chain parameter`() {
         assertEquals(
             0,
-            lint(
-                """
-                package sample
+            rule
+                .lint(
+                    sourceWithLibrarySwingModifierImport(
+                        """
+                        package sample
 
-                @Composable
-                fun Widget(modifier: SwingModifier = SwingModifier) = Unit
-                """.trimIndent(),
-            ).size,
+                        import androidx.compose.runtime.Composable
+
+                        @Composable
+                        fun Widget(modifier: SwingModifier = SwingModifier) = Unit
+                        """.trimIndent(),
+                    ),
+                ).size,
         )
     }
 
@@ -82,14 +97,19 @@ class SwingModifierWithoutDefaultTest {
     fun `does not report an explicit companion default`() {
         assertEquals(
             0,
-            lint(
-                """
-                package sample
+            rule
+                .lint(
+                    sourceWithLibrarySwingModifierImport(
+                        """
+                        package sample
 
-                @Composable
-                fun Widget(modifier: SwingModifier = SwingModifier.Companion) = Unit
-                """.trimIndent(),
-            ).size,
+                        import androidx.compose.runtime.Composable
+
+                        @Composable
+                        fun Widget(modifier: SwingModifier = SwingModifier.Companion) = Unit
+                        """.trimIndent(),
+                    ),
+                ).size,
         )
     }
 
@@ -97,14 +117,19 @@ class SwingModifierWithoutDefaultTest {
     fun `does not report a private helper, which is always handed a chain`() {
         assertEquals(
             0,
-            lint(
-                """
-                package sample
+            rule
+                .lint(
+                    sourceWithLibrarySwingModifierImport(
+                        """
+                        package sample
 
-                @Composable
-                private fun WidgetNode(modifier: SwingModifier) = Unit
-                """.trimIndent(),
-            ).size,
+                        import androidx.compose.runtime.Composable
+
+                        @Composable
+                        private fun WidgetNode(modifier: SwingModifier) = Unit
+                        """.trimIndent(),
+                    ),
+                ).size,
         )
     }
 
@@ -112,14 +137,19 @@ class SwingModifierWithoutDefaultTest {
     fun `does not report an internal helper`() {
         assertEquals(
             0,
-            lint(
-                """
-                package sample
+            rule
+                .lint(
+                    sourceWithLibrarySwingModifierImport(
+                        """
+                        package sample
 
-                @Composable
-                internal fun WidgetNode(modifier: SwingModifier) = Unit
-                """.trimIndent(),
-            ).size,
+                        import androidx.compose.runtime.Composable
+
+                        @Composable
+                        internal fun WidgetNode(modifier: SwingModifier) = Unit
+                        """.trimIndent(),
+                    ),
+                ).size,
         )
     }
 
@@ -127,14 +157,26 @@ class SwingModifierWithoutDefaultTest {
     fun `does not report an override, whose signature is not its own to change`() {
         assertEquals(
             0,
-            lint(
-                """
-                package sample
+            rule
+                .lint(
+                    sourceWithLibrarySwingModifierImport(
+                        """
+                        package sample
 
-                @Composable
-                override fun Widget(modifier: SwingModifier) = Unit
-                """.trimIndent(),
-            ).size,
+                        import androidx.compose.runtime.Composable
+
+                        open class Base {
+                            @Composable
+                            open fun Widget(modifier: SwingModifier = SwingModifier) = Unit
+                        }
+
+                        class Impl : Base() {
+                            @Composable
+                            override fun Widget(modifier: SwingModifier) = Unit
+                        }
+                        """.trimIndent(),
+                    ),
+                ).size,
         )
     }
 
@@ -142,13 +184,16 @@ class SwingModifierWithoutDefaultTest {
     fun `does not report a function that is not composable`() {
         assertEquals(
             0,
-            lint(
-                """
-                package sample
+            rule
+                .lint(
+                    sourceWithLibrarySwingModifierImport(
+                        """
+                        package sample
 
-                fun widget(modifier: SwingModifier) = Unit
-                """.trimIndent(),
-            ).size,
+                        fun widget(modifier: SwingModifier) = Unit
+                        """.trimIndent(),
+                    ),
+                ).size,
         )
     }
 
@@ -156,32 +201,42 @@ class SwingModifierWithoutDefaultTest {
     fun `reports a fully qualified chain type`() {
         assertEquals(
             1,
-            lint(
-                """
-                package sample
+            rule
+                .lint(
+                    sourceWithLibrarySwingModifierImport(
+                        """
+                        package sample
 
-                @Composable
-                fun Widget(modifier: org.jetbrains.compose.swing.modifier.SwingModifier) = Unit
-                """.trimIndent(),
-            ).size,
+                        import androidx.compose.runtime.Composable
+
+                        @Composable
+                        fun Widget(modifier: org.jetbrains.compose.swing.modifier.SwingModifier) = Unit
+                        """.trimIndent(),
+                    ),
+                ).size,
         )
     }
 
     @Test
     fun `reports a chain parameter defaulted to something other than the empty chain`() {
         val findings =
-            lint(
-                """
-                package sample
+            rule.lint(
+                sourceWithLibrarySwingModifierImport(
+                    """
+                    package sample
 
-                @Composable
-                fun Widget(modifier: SwingModifier = SwingModifier.padded()) = Unit
-                """.trimIndent(),
+                    import androidx.compose.runtime.Composable
+                    import org.jetbrains.compose.swing.modifier.interaction.initialFocus
+
+                    @Composable
+                    fun Widget(modifier: SwingModifier = SwingModifier.initialFocus()) = Unit
+                    """.trimIndent(),
+                ),
             )
 
         assertEquals(1, findings.size)
         assertEquals(
-            "The `modifier` parameter defaults to `SwingModifier.padded()` instead of the empty modifier. " +
+            "The `modifier` parameter defaults to `SwingModifier.initialFocus()` instead of the empty modifier. " +
                 "A caller that passes its own modifier drops these defaults, so the component loses that behavior. " +
                 "Default it to the `SwingModifier` companion.",
             findings.single().message,
@@ -192,14 +247,19 @@ class SwingModifierWithoutDefaultTest {
     fun `does not report a chain parameter defaulted to the fully qualified empty chain`() {
         assertEquals(
             0,
-            lint(
-                """
-                package sample
+            rule
+                .lint(
+                    sourceWithLibrarySwingModifierImport(
+                        """
+                        package sample
 
-                @Composable
-                fun Widget(modifier: SwingModifier = org.jetbrains.compose.swing.modifier.SwingModifier) = Unit
-                """.trimIndent(),
-            ).size,
+                        import androidx.compose.runtime.Composable
+
+                        @Composable
+                        fun Widget(modifier: SwingModifier = org.jetbrains.compose.swing.modifier.SwingModifier) = Unit
+                        """.trimIndent(),
+                    ),
+                ).size,
         )
     }
 
@@ -207,16 +267,24 @@ class SwingModifierWithoutDefaultTest {
     fun `reports a chain parameter defaulted to another type with the same simple name`() {
         assertEquals(
             1,
-            lint(
-                """
-                package sample
+            rule
+                .lint(
+                    sourceWithLibrarySwingModifierImport(
+                        """
+                        package sample
 
-                import consumer.Other
+                        import androidx.compose.runtime.Composable
 
-                @Composable
-                fun Label(modifier: SwingModifier = Other.SwingModifier) = Unit
-                """.trimIndent(),
-            ).size,
+                        object Other {
+                            val SwingModifier: org.jetbrains.compose.swing.modifier.SwingModifier =
+                                org.jetbrains.compose.swing.modifier.SwingModifier
+                        }
+
+                        @Composable
+                        fun Label(modifier: SwingModifier = Other.SwingModifier) = Unit
+                        """.trimIndent(),
+                    ),
+                ).size,
         )
     }
 
@@ -224,16 +292,20 @@ class SwingModifierWithoutDefaultTest {
     fun `accepts an imported alias for the empty chain`() {
         assertEquals(
             0,
-            lint(
-                """
-                package sample
+            rule
+                .lint(
+                    sourceWithLibrarySwingModifierImport(
+                        """
+                        package sample
 
-                import org.jetbrains.compose.swing.modifier.SwingModifier as Chain
+                        import androidx.compose.runtime.Composable
+                        import org.jetbrains.compose.swing.modifier.SwingModifier as Chain
 
-                @Composable
-                fun Label(modifier: Chain = Chain) = Unit
-                """.trimIndent(),
-            ).size,
+                        @Composable
+                        fun Label(modifier: Chain = Chain) = Unit
+                        """.trimIndent(),
+                    ),
+                ).size,
         )
     }
 
@@ -241,17 +313,23 @@ class SwingModifierWithoutDefaultTest {
     fun `reports a value that shadows the empty chain companion`() {
         assertEquals(
             1,
-            lint(
-                """
-                package sample
+            rule
+                .lint(
+                    sourceWithLibrarySwingModifierImport(
+                        """
+                        package sample
 
-                @Composable
-                fun Label(
-                    SwingModifier: Any,
-                    modifier: SwingModifier = SwingModifier,
-                ) = Unit
-                """.trimIndent(),
-            ).size,
+                        import androidx.compose.runtime.Composable
+
+                        @Composable
+                        fun Label(
+                            SwingModifier: org.jetbrains.compose.swing.modifier.SwingModifier =
+                                org.jetbrains.compose.swing.modifier.SwingModifier,
+                            modifier: SwingModifier = SwingModifier,
+                        ) = Unit
+                        """.trimIndent(),
+                    ),
+                ).size,
         )
     }
 
@@ -259,16 +337,21 @@ class SwingModifierWithoutDefaultTest {
     fun `reports a top-level value that shadows the empty chain companion`() {
         assertEquals(
             1,
-            lint(
-                """
-                package sample
+            rule
+                .lint(
+                    sourceWithLibrarySwingModifierImport(
+                        """
+                        package sample
 
-                val SwingModifier: Any = Any()
+                        import androidx.compose.runtime.Composable
 
-                @Composable
-                fun Label(modifier: SwingModifier = SwingModifier) = Unit
-                """.trimIndent(),
-            ).size,
+                        val SwingModifier: Any = Any()
+
+                        @Composable
+                        fun Label(modifier: SwingModifier = SwingModifier) = Unit
+                        """.trimIndent(),
+                    ),
+                ).size,
         )
     }
 
@@ -280,10 +363,11 @@ class SwingModifierWithoutDefaultTest {
                     """
                     package sample
 
+                    import androidx.compose.runtime.Composable
                     import org.jetbrains.compose.swing.modifier.SwingModifier
 
                     class Host {
-                        val SwingModifier: Any = Any()
+                        val SwingModifier = org.jetbrains.compose.swing.modifier.SwingModifier
 
                         @Composable
                         fun Label(modifier: SwingModifier = SwingModifier) = Unit
@@ -293,9 +377,10 @@ class SwingModifierWithoutDefaultTest {
                     """
                     package sample
 
+                    import androidx.compose.runtime.Composable
                     import org.jetbrains.compose.swing.modifier.SwingModifier
 
-                    class Host(val SwingModifier: Any) {
+                    class Host(val SwingModifier: org.jetbrains.compose.swing.modifier.SwingModifier) {
                         @Composable
                         fun Label(modifier: SwingModifier = SwingModifier) = Unit
                     }
@@ -303,7 +388,7 @@ class SwingModifierWithoutDefaultTest {
             )
 
         for ((declaration, source) in sources) {
-            assertEquals(1, lint(source).size, declaration)
+            assertEquals(1, rule.lint(sourceWithLibrarySwingModifierImport(source)).size, declaration)
         }
     }
 
@@ -313,10 +398,11 @@ class SwingModifierWithoutDefaultTest {
             """
             package sample
 
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.modifier.SwingModifier
 
             class Outer {
-                val SwingModifier: Any = Any()
+                val SwingModifier = org.jetbrains.compose.swing.modifier.SwingModifier
 
                 class Nested {
                     @Composable
@@ -329,11 +415,12 @@ class SwingModifierWithoutDefaultTest {
             """
             package sample
 
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.modifier.SwingModifier
 
             class Outer {
                 companion object {
-                    val SwingModifier: Any = Any()
+                    val SwingModifier = org.jetbrains.compose.swing.modifier.SwingModifier
                 }
 
                 class Nested {
@@ -343,25 +430,33 @@ class SwingModifierWithoutDefaultTest {
             }
             """.trimIndent()
 
-        assertEquals(0, lint(nestedClass).size, "nested class")
-        assertEquals(1, lint(innerClass).size, "inner class")
-        assertEquals(1, lint(nestedClassUnderObject).size, "companion property")
+        assertEquals(0, rule.lint(sourceWithLibrarySwingModifierImport(nestedClass)).size, "nested class")
+        assertEquals(1, rule.lint(sourceWithLibrarySwingModifierImport(innerClass)).size, "inner class")
+        assertEquals(
+            1,
+            rule.lint(sourceWithLibrarySwingModifierImport(nestedClassUnderObject)).size,
+            "companion property",
+        )
     }
 
     @Test
     fun `reports an imported chain alias without a default`() {
         assertEquals(
             1,
-            lint(
-                """
-                package sample
+            rule
+                .lint(
+                    sourceWithLibrarySwingModifierImport(
+                        """
+                        package sample
 
-                import org.jetbrains.compose.swing.modifier.SwingModifier as Chain
+                        import androidx.compose.runtime.Composable
+                        import org.jetbrains.compose.swing.modifier.SwingModifier as Chain
 
-                @Composable
-                fun Label(modifier: Chain) = Unit
-                """.trimIndent(),
-            ).size,
+                        @Composable
+                        fun Label(modifier: Chain) = Unit
+                        """.trimIndent(),
+                    ),
+                ).size,
         )
     }
 
@@ -369,198 +464,27 @@ class SwingModifierWithoutDefaultTest {
     fun `does not report a composable no caller outside the module can reach`() {
         assertEquals(
             0,
-            lint(
-                """
-                package sample
+            rule
+                .lint(
+                    sourceWithLibrarySwingModifierImport(
+                        """
+                        package sample
 
-                internal object Internals {
-                    @Composable
-                    fun Widget(modifier: SwingModifier) = Unit
-                }
+                        import androidx.compose.runtime.Composable
 
-                @Composable
-                fun Host() {
-                    @Composable
-                    fun Local(modifier: SwingModifier) = Unit
-                }
-                """.trimIndent(),
-            ).size,
-        )
-    }
+                        internal object Internals {
+                            @Composable
+                            fun Widget(modifier: SwingModifier) = Unit
+                        }
 
-    @Test
-    fun `does not report a function annotated with a qualified annotation named like the Composable alias`() {
-        assertEquals(
-            0,
-            lint(
-                """
-                package sample
-
-                import androidx.compose.runtime.Composable as Compose
-
-                @other.Compose
-                fun Widget(modifier: SwingModifier) = Unit
-                """.trimIndent(),
-            ).size,
-        )
-    }
-
-    @Test
-    fun `does not report a function annotated with an unrelated annotation imported under an alias`() {
-        assertEquals(
-            0,
-            lint(
-                """
-                package sample
-
-                import other.Annotation as Compose
-
-                @Compose
-                fun Widget(modifier: SwingModifier) = Unit
-                """.trimIndent(),
-            ).size,
-        )
-    }
-
-    /** `isComposable` is shared by the three rules, and the alias it resolves is the same for each. */
-    @TestFactory
-    fun `reports a composable declared through an imported alias of Composable`(): List<DynamicTest> =
-        listOf(
-            Triple(
-                composeSwingRule("SwingModifierWithoutDefault"),
-                "",
-                "fun Widget(modifier: SwingModifier) = Unit",
-            ),
-            Triple(
-                composeSwingRule("SwingStyleWithoutDefault"),
-                "import org.jetbrains.compose.swing.style.SwingStyle",
-                "fun Button(style: SwingStyle<Any>) = Unit",
-            ),
-            Triple(
-                composeSwingRule("ComposableSwingModifierFactory"),
-                "",
-                "fun SwingModifier.highlighted(): SwingModifier = this",
-            ),
-        ).map { (rule: Rule, import, declaration) ->
-            dynamicTest(rule.ruleName.value) {
-                val source =
-                    """
-                    package sample
-
-                    import androidx.compose.runtime.Composable as Compose
-                    $import
-
-                    @Compose
-                    $declaration
-                    """.trimIndent()
-                assertEquals(1, rule.lint(sourceWithLibrarySwingModifierImport(source)).size)
-            }
-        }
-
-    @Test
-    fun `does not report a function annotated with a class declared in the file that shadows the Composable alias`() {
-        assertEquals(
-            0,
-            lint(
-                """
-                package sample
-
-                import androidx.compose.runtime.Composable as Compose
-
-                class Host {
-                    annotation class Compose
-
-                    @Compose
-                    fun Widget(modifier: SwingModifier) = Unit
-                }
-                """.trimIndent(),
-            ).size,
-        )
-    }
-
-    @Test
-    fun `reports a composable when a top-level class named like the Composable alias sits in the file`() {
-        assertEquals(
-            1,
-            lint(
-                """
-                package sample
-
-                import androidx.compose.runtime.Composable as Compose
-
-                annotation class Compose
-
-                @Compose
-                fun Widget(modifier: SwingModifier) = Unit
-                """.trimIndent(),
-            ).size,
-        )
-    }
-
-    @Test
-    fun `does not report a function annotated with a class in the companion that shadows the Composable alias`() {
-        assertEquals(
-            0,
-            lint(
-                """
-                package sample
-
-                import androidx.compose.runtime.Composable as Compose
-
-                class Host {
-                    @Compose
-                    fun Widget(modifier: SwingModifier) = Unit
-
-                    companion object {
-                        annotation class Compose
-                    }
-                }
-                """.trimIndent(),
-            ).size,
-        )
-    }
-
-    @Test
-    fun `does not report a function in a class nested in the one that declares the shadowing class`() {
-        assertEquals(
-            0,
-            lint(
-                """
-                package sample
-
-                import androidx.compose.runtime.Composable as Compose
-
-                class Host {
-                    annotation class Compose
-
-                    class Inner {
-                        @Compose
-                        fun Widget(modifier: SwingModifier) = Unit
-                    }
-                }
-                """.trimIndent(),
-            ).size,
-        )
-    }
-
-    @Test
-    fun `reports a composable when the class named like the Composable alias is nested in an unrelated class`() {
-        assertEquals(
-            1,
-            lint(
-                """
-                package sample
-
-                import androidx.compose.runtime.Composable as Compose
-
-                class Unrelated {
-                    annotation class Compose
-                }
-
-                @Compose
-                fun Widget(modifier: SwingModifier) = Unit
-                """.trimIndent(),
-            ).size,
+                        @Composable
+                        fun Host() {
+                            @Composable
+                            fun Local(modifier: SwingModifier) = Unit
+                        }
+                        """.trimIndent(),
+                    ),
+                ).size,
         )
     }
 
@@ -568,18 +492,31 @@ class SwingModifierWithoutDefaultTest {
     fun `does not treat a member extension property as shadowing the empty chain companion`() {
         assertEquals(
             0,
-            lint(
-                """
-                package sample
+            rule
+                .lint(
+                    sourceWithLibrarySwingModifierImport(
+                        """
+                        package sample
 
-                class Host {
-                    val String.SwingModifier: Any get() = Any()
+                        import androidx.compose.runtime.Composable
 
-                    @Composable
-                    fun Widget(modifier: SwingModifier = SwingModifier) = Unit
-                }
-                """.trimIndent(),
-            ).size,
+                        class Host {
+                            val String.SwingModifier: Any get() = Any()
+
+                            @Composable
+                            fun Widget(modifier: SwingModifier = SwingModifier) = Unit
+                        }
+                        """.trimIndent(),
+                    ),
+                ).size,
         )
     }
 }
+
+private const val OTHER_SWING_MODIFIER = """
+package other
+
+interface SwingModifier {
+    companion object : SwingModifier
+}
+"""

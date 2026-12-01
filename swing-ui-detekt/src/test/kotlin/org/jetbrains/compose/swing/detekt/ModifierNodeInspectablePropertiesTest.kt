@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.DynamicTest.dynamicTest
@@ -17,30 +16,6 @@ class ModifierNodeInspectablePropertiesTest {
             .lintWithContext(
                 environment,
                 sourceWithLibrarySwingModifierImport(source),
-                """
-                package org.jetbrains.compose.swing.modifier
-
-                import java.awt.Component
-
-                interface SwingModifier {
-                    interface Element : SwingModifier
-
-                    interface InspectableElement {
-                        val name: String get() = javaClass.simpleName
-                        val declaredValues: Map<String, Any?> get() = emptyMap()
-                    }
-
-                    abstract class Node
-
-                    open class ComponentNode<T : Component> : Node()
-
-                    abstract class NodeElement<T : Component, N : ComponentNode<T>> : Element, InspectableElement {
-                        abstract val targetType: Class<T>
-                        override val name: String get() = javaClass.simpleName
-                        override val declaredValues: Map<String, Any?> get() = emptyMap()
-                    }
-                }
-                """.trimIndent(),
                 """
                 package consumer
 
@@ -65,10 +40,17 @@ class ModifierNodeInspectablePropertiesTest {
                 """
                 package sample
 
+                import javax.swing.JComponent
+
+                internal data class BorderSpec(val width: Int)
+
                 private data class BorderElement(
                 private val spec: BorderSpec,
                 ) : SwingModifier.NodeElement<JComponent, BorderElement.Node>() {
-                override val targetType: Class<JComponent> get() = JComponent::class.java
+                    override val targetType: Class<JComponent> get() = JComponent::class.java
+                    override fun create(): Node = Node()
+                    override fun update(node: Node) {}
+                    class Node : SwingModifier.ComponentNode<JComponent>()
                 }
                 """.trimIndent(),
             )
@@ -84,9 +66,20 @@ class ModifierNodeInspectablePropertiesTest {
                 """
                 package sample
 
+                import javax.swing.JComponent
+
+                internal data class BorderSpec(val width: Int)
+
                 internal open class BaseElement(
                 private val spec: BorderSpec,
-                ) : SwingModifier.NodeElement<JComponent, Node>()
+                ) : SwingModifier.NodeElement<JComponent, BaseElement.Node>() {
+                    override val targetType: Class<JComponent> get() = JComponent::class.java
+                    override fun create(): Node = Node()
+                    override fun update(node: Node) {}
+                    override fun equals(other: Any?): Boolean = other === this
+                    override fun hashCode(): Int = System.identityHashCode(this)
+                    class Node : SwingModifier.ComponentNode<JComponent>()
+                }
 
                 internal class ChildElement(spec: BorderSpec) : BaseElement(spec)
                 """.trimIndent(),
@@ -105,12 +98,14 @@ class ModifierNodeInspectablePropertiesTest {
                 """
                 package sample
 
+                import javax.swing.JComponent
+
                 internal interface LayoutElement :
                 SwingModifier.Element,
                 SwingModifier.InspectableElement
 
                 internal abstract class LayoutNode :
-                SwingModifier.Node(),
+                SwingModifier.ComponentNode<JComponent>(),
                 LayoutElement
 
                 internal class PaddingNode(var width: Int) : LayoutNode()
@@ -145,26 +140,47 @@ class ModifierNodeInspectablePropertiesTest {
                 package sample
 
                 import org.jetbrains.compose.swing.modifier.SwingModifier.NodeElement
+                import javax.swing.JComponent
 
-                private class BorderElement(
+                private data class BorderElement(
                 private val width: Int,
-                ) : NodeElement<JComponent, Node>()
+                ) : NodeElement<JComponent, BorderElement.Node>() {
+                    override val targetType: Class<JComponent> get() = JComponent::class.java
+                    override fun create(): Node = Node()
+                    override fun update(node: Node) {}
+                    class Node : SwingModifier.ComponentNode<JComponent>()
+                }
                 """.trimIndent(),
             "reports an element whose supertype is imported under an alias" to
                 """
                 package sample
 
                 import org.jetbrains.compose.swing.modifier.SwingModifier.NodeElement as Entry
+                import javax.swing.JComponent
 
-                private class BorderElement(
+                private data class BorderElement(
                 private val width: Int,
-                ) : Entry<JComponent, Node>()
+                ) : Entry<JComponent, BorderElement.Node>() {
+                    override val targetType: Class<JComponent> get() = JComponent::class.java
+                    override fun create(): Node = Node()
+                    override fun update(node: Node) {}
+                    class Node : SwingModifier.ComponentNode<JComponent>()
+                }
                 """.trimIndent(),
             "reports a class two levels below a base that declares neither member" to
                 """
                 package sample
 
-                internal abstract class BaseElement : SwingModifier.NodeElement<JComponent, Node>()
+                import javax.swing.JComponent
+
+                internal abstract class BaseElement : SwingModifier.NodeElement<JComponent, BaseElement.Node>() {
+                    override val targetType: Class<JComponent> get() = JComponent::class.java
+                    override fun create(): Node = Node()
+                    override fun update(node: Node) {}
+                    override fun equals(other: Any?): Boolean = other === this
+                    override fun hashCode(): Int = System.identityHashCode(this)
+                    class Node : SwingModifier.ComponentNode<JComponent>()
+                }
 
                 internal abstract class MiddleElement : BaseElement()
 
@@ -193,50 +209,79 @@ class ModifierNodeInspectablePropertiesTest {
                 """
                 package sample
 
-                private class ToolTipElement(private val text: String) :
-                SwingModifier.NodeElement<JComponent, Node>() {
-                fun name(): String = text
+                import javax.swing.JComponent
+
+                private data class ToolTipElement(private val text: String) :
+                SwingModifier.NodeElement<JComponent, ToolTipElement.Node>() {
+                    fun name(): String = text
+                    override val targetType: Class<JComponent> get() = JComponent::class.java
+                    override fun create(): Node = Node()
+                    override fun update(node: Node) {}
+                    class Node : SwingModifier.ComponentNode<JComponent>()
                 }
                 """.trimIndent(),
             "reports an element whose state arrives through a secondary constructor" to
                 """
                 package sample
 
-                private class BorderElement : SwingModifier.NodeElement<JComponent, Node> {
-                private var width = 0
+                import javax.swing.JComponent
 
-                constructor(width: Int) : super() {
-                    this.width = width
-                }
+                private class BorderElement : SwingModifier.NodeElement<JComponent, BorderElement.Node> {
+                    private var width = 0
+
+                    constructor(width: Int) : super() {
+                        this.width = width
+                    }
+
+                    override val targetType: Class<JComponent> get() = JComponent::class.java
+                    override fun create(): Node = Node()
+                    override fun update(node: Node) {}
+                    override fun equals(other: Any?): Boolean = other === this
+                    override fun hashCode(): Int = System.identityHashCode(this)
+                    class Node : SwingModifier.ComponentNode<JComponent>()
                 }
                 """.trimIndent(),
             "reports an element declaring name as an extension property" to
                 """
                 package sample
 
+                import javax.swing.JComponent
+
                 internal interface Labels {
-                val String.name: String get() = this
+                    val String.name: String get() = this
                 }
 
-                private class BorderElement(
+                private data class BorderElement(
                 private val width: Int,
-                ) : SwingModifier.NodeElement<JComponent, Node>(),
+                ) : SwingModifier.NodeElement<JComponent, BorderElement.Node>(),
                 Labels {
-                override val String.name: String get() = "border"
+                    override val String.name: String get() = "border"
+                    override val targetType: Class<JComponent> get() = JComponent::class.java
+                    override fun create(): Node = Node()
+                    override fun update(node: Node) {}
+                    class Node : SwingModifier.ComponentNode<JComponent>()
                 }
                 """.trimIndent(),
             "reports a class whose base declares name as an extension property" to
                 """
                 package sample
 
+                import javax.swing.JComponent
+
                 internal interface Labels {
-                val String.name: String get() = this
+                    val String.name: String get() = this
                 }
 
                 internal abstract class BaseElement :
-                SwingModifier.NodeElement<JComponent, Node>(),
+                SwingModifier.NodeElement<JComponent, BaseElement.Node>(),
                 Labels {
-                override val String.name: String get() = "base"
+                    override val String.name: String get() = "base"
+                    override val targetType: Class<JComponent> get() = JComponent::class.java
+                    override fun create(): Node = Node()
+                    override fun update(node: Node) {}
+                    override fun equals(other: Any?): Boolean = other === this
+                    override fun hashCode(): Int = System.identityHashCode(this)
+                    class Node : SwingModifier.ComponentNode<JComponent>()
                 }
 
                 internal class ChildElement(private val width: Int) : BaseElement()
@@ -245,11 +290,16 @@ class ModifierNodeInspectablePropertiesTest {
                 """
                 package sample
 
-                private class ToolTipElement(private val text: String) :
+                import javax.swing.JComponent
+
+                private data class ToolTipElement(private val text: String) :
                 SwingModifier.NodeElement<JComponent, ToolTipElement.Node>() {
-                class Node : SwingModifier.ComponentNode<JComponent>() {
-                    val name: String = "toolTip"
-                }
+                    override val targetType: Class<JComponent> get() = JComponent::class.java
+                    override fun create(): Node = Node()
+                    override fun update(node: Node) {}
+                    class Node : SwingModifier.ComponentNode<JComponent>() {
+                        val name: String = "toolTip"
+                    }
                 }
                 """.trimIndent(),
         )
@@ -260,23 +310,38 @@ class ModifierNodeInspectablePropertiesTest {
                 """
                 package sample
 
-                private object InitialFocusElement : SwingModifier.NodeElement<Component, Node>() {
-                override fun create(): Node = Node()
+                import java.awt.Component
+
+                private object InitialFocusElement : SwingModifier.NodeElement<Component, InitialFocusElement.Node>() {
+                    override val targetType: Class<Component> get() = Component::class.java
+                    override fun create(): Node = Node()
+                    override fun update(node: Node) {}
+                    override fun equals(other: Any?): Boolean = other === this
+                    override fun hashCode(): Int = System.identityHashCode(this)
+                    class Node : SwingModifier.ComponentNode<Component>()
                 }
                 """.trimIndent(),
             "does not report an element carrying only a callback" to
                 """
                 package sample
 
-                private class ClickElement(
+                import java.awt.Component
+
+                private data class ClickElement(
                 private val onClick: () -> Unit,
-                ) : SwingModifier.NodeElement<Component, Node>()
+                ) : SwingModifier.NodeElement<Component, ClickElement.Node>() {
+                    override val targetType: Class<Component> get() = Component::class.java
+                    override fun create(): Node = Node()
+                    override fun update(node: Node) {}
+                    class Node : SwingModifier.ComponentNode<Component>()
+                }
                 """.trimIndent(),
             "does not report an unrelated type with the same simple name" to
                 """
                 package sample
 
                 import consumer.Other
+                import java.awt.Component
 
                 private class BorderElement(
                 private val width: Int,
@@ -287,6 +352,7 @@ class ModifierNodeInspectablePropertiesTest {
                 package sample
 
                 import consumer.Other
+                import java.awt.Component
 
                 private class BorderElement(
                 private val width: Int,
@@ -304,28 +370,48 @@ class ModifierNodeInspectablePropertiesTest {
                 """
                 package sample
 
-                private object InitialFocusElement : SwingModifier.NodeElement<Component, Node>() {
-                override val name: String get() = "initialFocus"
+                import java.awt.Component
+
+                private object InitialFocusElement : SwingModifier.NodeElement<Component, InitialFocusElement.Node>() {
+                    override val name: String get() = "initialFocus"
+                    override val targetType: Class<Component> get() = Component::class.java
+                    override fun create(): Node = Node()
+                    override fun update(node: Node) {}
+                    override fun equals(other: Any?): Boolean = other === this
+                    override fun hashCode(): Int = System.identityHashCode(this)
+                    class Node : SwingModifier.ComponentNode<Component>()
                 }
                 """.trimIndent(),
             "does not report an element that overrides only the values it declares" to
                 """
                 package sample
 
+                import javax.swing.JComponent
+
+                internal data class BorderSpec(val width: Int)
+
                 private data class BorderElement(
                 private val spec: BorderSpec,
                 ) : SwingModifier.NodeElement<JComponent, BorderElement.Node>() {
-                override val declaredValues: Map<String, Any?> get() = mapOf("border" to spec)
+                    override val declaredValues: Map<String, Any?> get() = mapOf("border" to spec)
+                    override val targetType: Class<JComponent> get() = JComponent::class.java
+                    override fun create(): Node = Node()
+                    override fun update(node: Node) {}
+                    class Node : SwingModifier.ComponentNode<JComponent>()
                 }
                 """.trimIndent(),
             "does not report a shared seam taking its name as a constructor property" to
                 """
                 package sample
 
-                internal open class PropertyElement<T, V>(
+                import java.awt.Component
+
+                internal abstract class PropertyElement<T : Component, V>(
                 override val name: String,
                 private val value: V,
                 ) : SwingModifier.NodeElement<T, PropertyNode<T, V>>()
+
+                internal class PropertyNode<T : Component, V> : SwingModifier.ComponentNode<T>()
                 """.trimIndent(),
             "does not report an interface or an abstract class that leaves both to its implementors" to
                 """
@@ -341,9 +427,18 @@ class ModifierNodeInspectablePropertiesTest {
                 """
                 package sample
 
+                import javax.swing.JComponent
+
                 internal abstract class BaseElement(
                 override val declaredValues: Map<String, Any?>,
-                ) : SwingModifier.NodeElement<JComponent, Node>()
+                ) : SwingModifier.NodeElement<JComponent, BaseElement.Node>() {
+                    override val targetType: Class<JComponent> get() = JComponent::class.java
+                    override fun create(): Node = Node()
+                    override fun update(node: Node) {}
+                    override fun equals(other: Any?): Boolean = other === this
+                    override fun hashCode(): Int = System.identityHashCode(this)
+                    class Node : SwingModifier.ComponentNode<JComponent>()
+                }
 
                 internal class ChildElement(private val width: Int) : BaseElement(emptyMap())
                 """.trimIndent(),
@@ -351,8 +446,16 @@ class ModifierNodeInspectablePropertiesTest {
                 """
                 package sample
 
-                internal abstract class BaseElement : SwingModifier.NodeElement<JComponent, Node>() {
-                override val name: String get() = "base"
+                import javax.swing.JComponent
+
+                internal abstract class BaseElement : SwingModifier.NodeElement<JComponent, BaseElement.Node>() {
+                    override val name: String get() = "base"
+                    override val targetType: Class<JComponent> get() = JComponent::class.java
+                    override fun create(): Node = Node()
+                    override fun update(node: Node) {}
+                    override fun equals(other: Any?): Boolean = other === this
+                    override fun hashCode(): Int = System.identityHashCode(this)
+                    class Node : SwingModifier.ComponentNode<JComponent>()
                 }
 
                 internal abstract class MiddleElement : BaseElement()

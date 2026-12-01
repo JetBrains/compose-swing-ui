@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.test.lint
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
@@ -35,8 +34,9 @@ class SwingModifierFactoryReturnTypeTest {
     fun `does not report a declaration that returns the chain or is not a factory`(
         label: String,
         code: String,
+        allowCompilationErrors: Boolean,
     ) {
-        assertEquals(0, lint("package sample\n\n$code").size, label)
+        assertEquals(0, lint("package sample\n\n$code", allowCompilationErrors).size, label)
     }
 
     @Test
@@ -67,7 +67,7 @@ class SwingModifierFactoryReturnTypeTest {
                 fun SwingModifier.padded(): SwingModifier = this
                 fun then(chain: SwingModifier): SwingModifier = chain
 
-                fun preserved(): SwingModifier = then(padded())
+                fun preserved(): SwingModifier = then(SwingModifier.padded())
                 """.trimIndent(),
             )
 
@@ -78,7 +78,10 @@ class SwingModifierFactoryReturnTypeTest {
         }
     }
 
-    private fun lint(source: String) = lintFactoryRule("SwingModifierFactoryReturnType", source)
+    private fun lint(
+        source: String,
+        allowCompilationErrors: Boolean = false,
+    ) = lintFactoryRule("SwingModifierFactoryReturnType", source, allowCompilationErrors)
 
     companion object {
         private fun case(
@@ -86,6 +89,12 @@ class SwingModifierFactoryReturnTypeTest {
             code: String,
             returned: String,
         ): Arguments = Arguments.of(label, code, returned)
+
+        private fun clean(
+            label: String,
+            code: String,
+            allowCompilationErrors: Boolean = false,
+        ): Arguments = Arguments.of(label, code, allowCompilationErrors)
 
         @JvmStatic
         fun reported(): List<Arguments> =
@@ -140,41 +149,42 @@ class SwingModifierFactoryReturnTypeTest {
         @JvmStatic
         fun passed(): List<Arguments> =
             listOf(
-                Arguments.of(
+                clean(
                     "a chain extension that returns the chain",
                     "fun SwingModifier.highlighted(): SwingModifier = this",
                 ),
-                Arguments.of("a chain extension with an inferred chain", "fun SwingModifier.highlighted() = this"),
-                Arguments.of(
+                clean("a chain extension with an inferred chain", "fun SwingModifier.highlighted() = this"),
+                clean(
                     "a nullable chain extension that returns the chain",
                     "fun SwingModifier?.dimmed(fallback: SwingModifier): SwingModifier = this ?: fallback",
                 ),
-                Arguments.of(
+                clean(
                     "a chain extension that returns a nullable chain",
                     "fun SwingModifier.dimmed(): SwingModifier? = null",
                 ),
-                Arguments.of(
+                clean(
                     "a chain extension property that returns the chain",
                     "val SwingModifier.highlighted: SwingModifier get() = this",
                 ),
-                Arguments.of(
+                clean(
                     "a chain extension that returns a Boolean",
                     "fun SwingModifier.predicate(): Boolean = this === SwingModifier",
                 ),
-                Arguments.of(
+                clean(
                     "a chain extension that returns a String",
                     "fun SwingModifier.describe(): String = toString()",
                 ),
-                Arguments.of(
+                clean(
                     "a chain extension whose return type does not resolve",
                     "fun SwingModifier.highlighted(): Missing = error(\"unused\")",
+                    allowCompilationErrors = true,
                 ),
-                Arguments.of(
+                clean(
                     "a chain extension that returns a parent data modifier",
                     "fun SwingModifier.placed(): Placement = Placement()",
                 ),
-                Arguments.of("a function without a chain receiver", "fun highlighted(): Highlight = Highlight()"),
-                Arguments.of(
+                clean("a function without a chain receiver", "fun highlighted(): Highlight = Highlight()"),
+                clean(
                     "a var property",
                     """
                     var SwingModifier.highlighted: Highlight
@@ -182,8 +192,8 @@ class SwingModifierFactoryReturnTypeTest {
                         set(_) = Unit
                     """.trimIndent(),
                 ),
-                Arguments.of("a stored property with no getter", "val highlighted: Highlight = Highlight()"),
-                Arguments.of(
+                clean("a stored property with no getter", "val highlighted: Highlight = Highlight()"),
+                clean(
                     "a member property",
                     "class Widget { val SwingModifier.highlighted: Highlight get() = Highlight() }",
                 ),

@@ -3,7 +3,6 @@ package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.api.Config
 import dev.detekt.test.TestConfig
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -179,7 +178,7 @@ class BlockingCallInCompositionTest {
         source: String,
         config: Config = Config.empty,
     ) = assertIs<AnalysisComposeSwingRuleAdapter>(detektRuleFactory("BlockingCallInComposition")(config))
-        .lintWithContext(environment, source, NODE_UPDATER_STUBS, UPDATING_NODE_STUBS)
+        .lintWithContext(environment, source)
 
     companion object {
         private val environment = createEnvironment()

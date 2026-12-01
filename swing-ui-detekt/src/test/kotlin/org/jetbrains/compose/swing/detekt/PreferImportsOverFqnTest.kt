@@ -3,23 +3,13 @@ package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.api.Config
 import dev.detekt.api.RuleName
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class PreferImportsOverFqnTest {
-    private fun lint(code: String) =
-        rule().lintWithContext(
-            environment,
-            code,
-            """
-            package org.jetbrains.compose.swing.node
-
-            public fun SwingNode(update: () -> Unit = {}) {}
-            """.trimIndent(),
-        )
+    private fun lint(code: String) = rule().lintWithContext(environment, code)
 
     private fun rule(): AnalysisComposeSwingRuleAdapter {
         val factory = ComposeSwingInternalRuleSetProvider().instance().rules.getValue(RuleName("PreferImportsOverFqn"))
@@ -28,17 +18,26 @@ class PreferImportsOverFqnTest {
 
     private companion object {
         private val environment = createEnvironment()
+
+        private val widgetSource =
+            """
+            package org.jetbrains.compose.swing.sample
+
+            class Widget
+            """.trimIndent()
     }
 
     @Test
     fun `reports direct FQN in type reference`() {
         val findings =
-            lint(
+            rule().lintWithContext(
+                environment,
                 """
                 package sample
 
                 class Demo(val value: org.jetbrains.compose.swing.sample.Widget)
                 """.trimIndent(),
+                widgetSource,
             )
 
         assertEquals(1, findings.size)
@@ -68,7 +67,8 @@ class PreferImportsOverFqnTest {
     @Test
     fun `does not report when type is imported`() {
         val findings =
-            lint(
+            rule().lintWithContext(
+                environment,
                 """
                 package sample
 
@@ -76,6 +76,7 @@ class PreferImportsOverFqnTest {
 
                 class Demo(val value: Widget)
                 """.trimIndent(),
+                widgetSource,
             )
 
         assertEquals(0, findings.size)
@@ -84,7 +85,8 @@ class PreferImportsOverFqnTest {
     @Test
     fun `does not report an unresolved qualified call`() {
         val findings =
-            lint(
+            rule().lintWithContext(
+                environment,
                 """
                 package sample
 
@@ -92,6 +94,7 @@ class PreferImportsOverFqnTest {
                     sample.serialization.ModelSerializer.serialize(model, output)
                 }
                 """.trimIndent(),
+                allowCompilationErrors = true,
             )
 
         assertEquals(
@@ -123,6 +126,14 @@ class PreferImportsOverFqnTest {
                 """
                 package sample
 
+                class Namespace {
+                    val Serializer = Writer()
+                }
+
+                class Writer {
+                    fun serialize() {}
+                }
+
                 fun serialize(namespace: Namespace) {
                     namespace.Serializer.serialize()
                 }
@@ -149,13 +160,15 @@ class PreferImportsOverFqnTest {
     @Test
     fun `supports suppression by rule id`() {
         val findings =
-            lint(
+            rule().lintWithContext(
+                environment,
                 """
                 package sample
 
                 @Suppress("PreferImportsOverFqn")
                 class Demo(val value: org.jetbrains.compose.swing.sample.Widget)
                 """.trimIndent(),
+                widgetSource,
             )
 
         assertEquals(0, findings.size)
@@ -164,12 +177,14 @@ class PreferImportsOverFqnTest {
     @Test
     fun `reports a fully qualified nullable type`() {
         val findings =
-            lint(
+            rule().lintWithContext(
+                environment,
                 """
                 package sample
 
                 class Demo(val value: org.jetbrains.compose.swing.sample.Widget?)
                 """.trimIndent(),
+                widgetSource,
             )
 
         assertEquals(1, findings.size)
@@ -182,8 +197,12 @@ class PreferImportsOverFqnTest {
                 """
                 package sample
 
+                import androidx.compose.runtime.Composable
+                import javax.swing.JButton
+
+                @Composable
                 fun show() {
-                    org.jetbrains.compose.swing.node.SwingNode()
+                    org.jetbrains.compose.swing.node.SwingNode(factory = { JButton() })
                 }
                 """.trimIndent(),
             )
@@ -222,10 +241,15 @@ class PreferImportsOverFqnTest {
                 """
                 package sample
 
-                fun run(block: () -> Unit) = block()
+                import androidx.compose.runtime.Composable
+                import javax.swing.JButton
 
+                @Composable
+                fun run(block: @Composable () -> Unit) = block()
+
+                @Composable
                 fun show() {
-                    run { org.jetbrains.compose.swing.node.SwingNode() }
+                    run { org.jetbrains.compose.swing.node.SwingNode(factory = { JButton() }) }
                 }
                 """.trimIndent(),
             )

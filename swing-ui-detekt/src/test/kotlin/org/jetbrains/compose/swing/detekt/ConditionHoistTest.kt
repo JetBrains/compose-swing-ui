@@ -37,7 +37,7 @@ class ConditionHoistTest {
             """.trimIndent()
 
         val config = TestConfig("contentEmitters" to listOf("Custom"))
-        val findings = ComposeSwingRuleLint.lint("ConditionHoist", source, config, label, panel, column)
+        val findings = ComposeSwingRuleLint.lint("ConditionHoist", source, config)
 
         assertStartSourceLocations(
             findings,
@@ -83,7 +83,7 @@ class ConditionHoistTest {
             }
             """.trimIndent()
 
-        val findings = ComposeSwingRuleLint.lint("ConditionHoist", source, Config.empty, label, panel, column, nodes)
+        val findings = ComposeSwingRuleLint.lint("ConditionHoist", source, Config.empty)
 
         assertTrue(findings.isEmpty())
     }
@@ -120,7 +120,7 @@ class ConditionHoistTest {
             """.trimIndent()
 
         val config = TestConfig("contentEmitters" to listOf(configuredName))
-        val findings = ComposeSwingRuleLint.lint("ConditionHoist", source, config, label, column, customLayout)
+        val findings = ComposeSwingRuleLint.lint("ConditionHoist", source, config, customLayout)
 
         assertStartSourceLocations(findings, SourceLocation(11, 15), SourceLocation(13, 9))
     }
@@ -145,67 +145,10 @@ class ConditionHoistTest {
             }
             """.trimIndent()
 
-        val findings = ComposeSwingRuleLint.lint("ConditionHoist", source, Config.empty, label, column)
+        val findings = ComposeSwingRuleLint.lint("ConditionHoist", source, Config.empty)
 
         assertStartSourceLocations(findings, SourceLocation(12, 14))
     }
-
-    private val label =
-        """
-        package org.jetbrains.compose.swing.components
-
-        import androidx.compose.runtime.Composable
-
-        @Composable fun Label(text: String) {}
-        """.trimIndent()
-
-    private val column =
-        """
-        package org.jetbrains.compose.swing.foundation.layout
-
-        import androidx.compose.runtime.Composable
-
-        interface ColumnScope
-        interface BoxScope
-        interface RowScope
-
-        @Composable inline fun Column(crossinline content: @Composable ColumnScope.() -> Unit) {}
-        @Composable inline fun Box(crossinline content: @Composable BoxScope.() -> Unit) {}
-        @Composable inline fun Row(crossinline content: @Composable RowScope.() -> Unit) {}
-        """.trimIndent()
-
-    private val panel =
-        """
-        package org.jetbrains.compose.swing.components.layout
-
-        import androidx.compose.runtime.Composable
-
-        interface PanelScope
-        fun interface PanelStyle { fun apply() }
-
-        @Composable fun Panel(
-            style: PanelStyle = PanelStyle {},
-            content: @Composable PanelScope.() -> Unit,
-        ) {}
-        """.trimIndent()
-
-    private val nodes =
-        """
-        package org.jetbrains.compose.swing.node
-
-        import androidx.compose.runtime.Composable
-        import java.awt.Component
-
-        @Composable inline fun <reified T : Component> SwingNode(
-            noinline factory: () -> T,
-            crossinline content: @Composable () -> Unit,
-        ) {}
-
-        @Composable inline fun <reified T : Component> MenuNode(
-            noinline factory: () -> T,
-            content: @Composable () -> Unit = {},
-        ) {}
-        """.trimIndent()
 
     private val customLayout =
         """

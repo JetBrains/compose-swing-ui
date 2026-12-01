@@ -16,7 +16,7 @@ class DirectSchedulingInSwingNodeTest {
             HEADER +
                 """
                 interface Scheduler { fun invokeLater(action: Runnable) }
-                class N : SwingModifier.Node() {
+                class N : SwingModifier.ComponentNode<JLabel>() {
                     fun post(scheduler: Scheduler, action: Runnable) {
                         scheduler.invokeLater(action)
                         Elsewhere.invokeLater { action.run() }
@@ -58,7 +58,7 @@ class DirectSchedulingInSwingNodeTest {
             HEADER +
                 """
                 interface Scheduler { fun enqueue(action: () -> Unit) }
-                class N : SwingModifier.Node() {
+                class N : SwingModifier.ComponentNode<JLabel>() {
                     fun post(scheduler: Scheduler) {
                         scheduler.enqueue { }
                     }
@@ -91,7 +91,9 @@ class DirectSchedulingInSwingNodeTest {
 
     @Test
     fun `names the call, the cause and the API to use`() {
-        val source = "$HEADER\nclass N : SwingComponentNode<JLabel>() { fun run() { EventQueue.invokeLater { } } }"
+        val source =
+            "$HEADER\nclass N : SwingModifier.ComponentNode<JLabel>() { " +
+                "fun run() { EventQueue.invokeLater { } } }"
 
         assertEquals(
             "`EventQueue.invokeLater` posts work that can run after the node detaches. To defer work during " +
@@ -119,7 +121,7 @@ class DirectSchedulingInSwingNodeTest {
 
     @Test
     fun `explains when a constructed timer can outlive the node`() {
-        val source = "$HEADER\nclass N : SwingModifier.Node() { fun run() { Timer(0) { } } }"
+        val source = "$HEADER\nclass N : SwingModifier.ComponentNode<JLabel>() { fun run() { Timer(0) { } } }"
 
         assertEquals(
             "This node creates a zero-delay Swing timer. Once started, it can keep firing after the node detaches. " +
@@ -134,10 +136,11 @@ class DirectSchedulingInSwingNodeTest {
             """
             package sample
 
+            import javax.swing.JComponent
             import javax.swing.SwingUtilities.invokeLater as post
             import org.jetbrains.compose.swing.modifier.SwingModifier
 
-            class N : SwingModifier.Node() {
+            class N : SwingModifier.ComponentNode<JComponent>() {
                 fun run() {
                     post { }
                 }
@@ -153,11 +156,12 @@ class DirectSchedulingInSwingNodeTest {
             """
             package sample
 
+            import javax.swing.JComponent
             import javax.swing.SwingUtilities
             import org.jetbrains.compose.swing.modifier.SwingModifier
             import org.jetbrains.compose.swing.node.requestAfterValidation as defer
 
-            class N : SwingModifier.Node() {
+            class N : SwingModifier.ComponentNode<JComponent>() {
                 fun run() {
                     defer { SwingUtilities.invokeLater { } }
                 }
@@ -173,11 +177,12 @@ class DirectSchedulingInSwingNodeTest {
             """
             package sample
 
+            import javax.swing.JComponent
             import javax.swing.SwingUtilities
             import org.jetbrains.compose.swing.modifier.SwingModifier
             import org.jetbrains.compose.swing.node.requestAfterValidation as defer
 
-            class N : SwingModifier.Node() {
+            class N : SwingModifier.ComponentNode<JComponent>() {
                 fun run() {
                     SwingUtilities.invokeLater { }
                     defer { }
@@ -194,16 +199,17 @@ class DirectSchedulingInSwingNodeTest {
             """
             package sample
 
+            import javax.swing.JComponent
             import org.jetbrains.compose.swing.modifier.SwingModifier
 
-            class N : SwingModifier.Node() {
+            class N : SwingModifier.ComponentNode<JComponent>() {
                 fun run() {
                     invokeLater { }
                 }
             }
             """.trimIndent()
 
-        assertEquals(emptyList(), lint(source).textsIn(source))
+        assertEquals(emptyList(), lint(source, allowCompilationErrors = true).textsIn(source))
     }
 
     companion object {
@@ -219,7 +225,6 @@ class DirectSchedulingInSwingNodeTest {
             import javax.swing.Timer
             import javax.swing.Timer as DeferredTimer
             import org.jetbrains.compose.swing.modifier.SwingModifier
-            import org.jetbrains.compose.swing.node.SwingComponentNode
             import org.jetbrains.compose.swing.node.SwingNode
             import org.jetbrains.compose.swing.node.requestAfterValidation
 
@@ -231,40 +236,12 @@ class DirectSchedulingInSwingNodeTest {
         private fun lint(
             source: String,
             config: Config = Config.empty,
+            allowCompilationErrors: Boolean = false,
         ) = ComposeSwingRuleLint.lint(
             "DirectSchedulingInSwingNode",
             source,
             config,
-            dependencyContents =
-                arrayOf(
-                    """
-                    package org.jetbrains.compose.swing.modifier
-
-                    interface SwingModifier {
-                        abstract class Node
-                    }
-                    """.trimIndent(),
-                    """
-                    package org.jetbrains.compose.swing.node
-
-                    import androidx.compose.runtime.Composable
-                    import java.awt.Component
-                    import org.jetbrains.compose.swing.modifier.SwingModifier
-
-                    open class SwingComponentNode<out C : Component>
-
-                    class SwingNodeUpdater<T : Component> {
-                        fun <V> update(value: V, block: T.(V) -> Unit) {}
-                    }
-
-                    fun <T : SwingModifier.Node> T.requestAfterValidation(action: (T) -> Unit) {}
-
-                    fun <N : SwingComponentNode<*>> N.requestAfterValidation(action: (N) -> Unit) {}
-
-                    @Composable
-                    fun <T : Component> SwingNode(factory: () -> T, update: SwingNodeUpdater<T>.() -> Unit = {}) {}
-                    """.trimIndent(),
-                ),
+            allowCompilationErrors = allowCompilationErrors,
         )
 
         private fun case(
@@ -283,28 +260,28 @@ class DirectSchedulingInSwingNodeTest {
             listOf(
                 case(
                     "SwingUtilities.invokeLater in a modifier node function",
-                    "class N : SwingModifier.Node() { fun run() { SwingUtilities.invokeLater { } } }",
+                    "class N : SwingModifier.ComponentNode<JLabel>() { fun run() { SwingUtilities.invokeLater { } } }",
                     "invokeLater { }",
                 ),
                 case(
                     "EventQueue.invokeLater in a component node function",
-                    "class N : SwingComponentNode<JLabel>() { fun run() { EventQueue.invokeLater { } } }",
+                    "class N : SwingModifier.ComponentNode<JLabel>() { fun run() { EventQueue.invokeLater { } } }",
                     "invokeLater { }",
                 ),
                 case(
                     "Timer renamed by an import alias",
-                    "class N : SwingModifier.Node() { fun run() { DeferredTimer(0) { } } }",
+                    "class N : SwingModifier.ComponentNode<JLabel>() { fun run() { DeferredTimer(0) { } } }",
                     "DeferredTimer(0) { }",
                 ),
                 case(
                     "invokeLater in a node property getter",
-                    "class N : SwingModifier.Node() { " +
+                    "class N : SwingModifier.ComponentNode<JLabel>() { " +
                         "val action: Int get() { SwingUtilities.invokeLater { }; return 1 } }",
                     "invokeLater { }",
                 ),
                 case(
                     "invokeLater in a lambda inside a node function",
-                    "class N : SwingModifier.Node() { " +
+                    "class N : SwingModifier.ComponentNode<JLabel>() { " +
                         "fun run() { listOf(1).forEach { SwingUtilities.invokeLater { } } } }",
                     "invokeLater { }",
                 ),
@@ -317,13 +294,13 @@ class DirectSchedulingInSwingNodeTest {
                 ),
                 case(
                     "invokeLater evaluated before requestAfterValidation is called",
-                    "class N : SwingModifier.Node() { " +
+                    "class N : SwingModifier.ComponentNode<JLabel>() { " +
                         "fun run() { requestAfterValidation(run { SwingUtilities.invokeLater { }; { n: N -> } }) } }",
                     "invokeLater { }",
                 ),
                 case(
                     "Timer with a zero delay in a node function",
-                    "class N : SwingModifier.Node() { fun run() { Timer(0) { } } }",
+                    "class N : SwingModifier.ComponentNode<JLabel>() { fun run() { Timer(0) { } } }",
                     "Timer(0) { }",
                 ),
             )
@@ -350,7 +327,8 @@ class DirectSchedulingInSwingNodeTest {
                 ),
                 clean(
                     "invokeLater in a class nested in a node",
-                    "class N : SwingModifier.Node() { class Inner { fun run() { SwingUtilities.invokeLater { } } } }",
+                    "class N : SwingModifier.ComponentNode<JLabel>() { " +
+                        "class Inner { fun run() { SwingUtilities.invokeLater { } } } }",
                 ),
                 clean(
                     "invokeLater in the node update lambda, which belongs to WorkScheduledDuringComposition",
@@ -359,23 +337,25 @@ class DirectSchedulingInSwingNodeTest {
                 ),
                 clean(
                     "invokeLater in a node init block",
-                    "class N : SwingModifier.Node() { init { SwingUtilities.invokeLater { } } }",
+                    "class N : SwingModifier.ComponentNode<JLabel>() { init { SwingUtilities.invokeLater { } } }",
                 ),
                 clean(
                     "another invokeLater in a node function",
-                    "class N : SwingModifier.Node() { fun run() { Elsewhere.invokeLater { } } }",
+                    "class N : SwingModifier.ComponentNode<JLabel>() { fun run() { Elsewhere.invokeLater { } } }",
                 ),
                 clean(
                     "invokeAndWait in a node function",
-                    "class N : SwingModifier.Node() { fun run() { SwingUtilities.invokeAndWait { } } }",
+                    "class N : SwingModifier.ComponentNode<JLabel>() { " +
+                        "fun run() { SwingUtilities.invokeAndWait { } } }",
                 ),
                 clean(
                     "a Timer with a delay in a node function",
-                    "class N : SwingModifier.Node() { fun run() { Timer(100) { } } }",
+                    "class N : SwingModifier.ComponentNode<JLabel>() { " +
+                        "fun run() { Timer(100) { } } }",
                 ),
                 clean(
                     "invokeLater in the lambda handed to requestAfterValidation",
-                    "class N : SwingModifier.Node() { " +
+                    "class N : SwingModifier.ComponentNode<JLabel>() { " +
                         "fun run() { requestAfterValidation { SwingUtilities.invokeLater { } } } }",
                 ),
             )

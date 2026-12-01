@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -33,6 +32,12 @@ class RevealApiBypassedTest {
     }
 
     @Test
+    fun `does not report a scroll on a receiver that does not resolve`() {
+        val code = source("SideEffect { missing.ensureIndexIsVisible(1) }")
+        assertEquals(emptyList(), lint(code, allowCompilationErrors = true).textsIn(code))
+    }
+
+    @Test
     fun `does not report a scroll in a function that is not composable`() {
         val code = "$HEADER\nfun scroll(list: JList<String>) { list.ensureIndexIsVisible(1) }"
         assertEquals(emptyList(), lint(code).textsIn(code))
@@ -50,24 +55,11 @@ class RevealApiBypassedTest {
         )
     }
 
-    private fun lint(code: String) =
-        assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("RevealApiBypassed"))
-            .lintWithContext(
-                environment,
-                code,
-                COMPOSABLE_STUBS,
-                NODE_UPDATER_STUBS,
-                UPDATING_NODE_STUBS,
-                """
-            package androidx.compose.runtime
-
-            @Composable
-            inline fun <T> remember(calculation: () -> T): T = calculation()
-
-            @Composable
-            fun SideEffect(effect: () -> Unit) {}
-        """,
-            )
+    private fun lint(
+        code: String,
+        allowCompilationErrors: Boolean = false,
+    ) = assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("RevealApiBypassed"))
+        .lintWithContext(environment, code, allowCompilationErrors = allowCompilationErrors)
 
     companion object {
         private val environment = createEnvironment()
@@ -280,10 +272,6 @@ import javax.swing.JTextArea
                 Arguments.of("a reveal on a state holder", "state.revealIndex(1)"),
                 Arguments.of("a read of viewPosition", "val position = viewport.viewPosition"),
                 Arguments.of("an assignment to another property", "pane.viewport.view = list"),
-                Arguments.of(
-                    "a call on a receiver that does not resolve",
-                    "SideEffect { missing.ensureIndexIsVisible(1) }",
-                ),
             )
     }
 }

@@ -15,12 +15,13 @@ class CompositionLocalNamingResolutionTest {
         label: String,
         declarations: String,
         expected: List<String>,
+        allowCompilationErrors: Boolean,
     ) {
         val source = sourceOf(declarations)
 
         val reported =
             RuntimeRuleLint
-                .lint("CompositionLocalNaming", source)
+                .lint("CompositionLocalNaming", source, allowCompilationErrors = allowCompilationErrors)
                 .map { source.substring(it.entity.location.text.start, it.entity.location.text.end) }
 
         assertEquals(expected.sorted(), reported.sorted(), label)
@@ -36,6 +37,28 @@ class CompositionLocalNamingResolutionTest {
         assertEquals(1, messages.toSet().size)
     }
 
+    @Test
+    fun `ignores a property built by a factory of another library`() {
+        val source =
+            """
+            package androidx.compose.runtime.foo
+
+            import vendor.compositionLocalOf
+
+            val theme = compositionLocalOf { 42 }
+            """.trimIndent()
+        val vendor =
+            """
+            package vendor
+
+            fun compositionLocalOf(value: () -> Int): Int = value()
+            """.trimIndent()
+
+        val reported = RuntimeRuleLint.lint("CompositionLocalNaming", source, vendor)
+
+        assertEquals(emptyList(), reported)
+    }
+
     companion object {
         @JvmStatic
         fun declarations(): Stream<Arguments> =
@@ -43,36 +66,42 @@ class CompositionLocalNamingResolutionTest {
 
         private fun resolvedTypes(): Stream<Arguments> =
             Stream.of(
-                Arguments.of("a helper result", "val theme = makeThemeLocal()", listOf("theme")),
+                Arguments.of("a helper result", "val theme = makeThemeLocal()", listOf("theme"), false),
                 Arguments.of(
                     "a helper result typed by an alias",
                     "val theme: ThemeLocal = makeThemeLocal()",
                     listOf("theme"),
+                    false,
                 ),
                 Arguments.of(
                     "a delegated helper result",
                     "val theme by lazy { makeThemeLocal() }",
                     listOf("theme"),
+                    false,
                 ),
                 Arguments.of(
                     "an object member",
                     "object Holder { val theme = makeThemeLocal() }",
                     listOf("theme"),
+                    false,
                 ),
                 Arguments.of(
                     "a lowercase prefix",
                     "val localTheme = makeThemeLocal()",
                     listOf("localTheme"),
+                    false,
                 ),
                 Arguments.of(
                     "a lowercase prefix on a factory",
                     "val localTheme = compositionLocalOf { 5 }",
                     listOf("localTheme"),
+                    false,
                 ),
                 Arguments.of(
                     "a factory call and a helper result together",
                     "val FooCompositionLocal = compositionLocalOf { 5 }\nval theme = makeThemeLocal()",
                     listOf("FooCompositionLocal", "theme"),
+                    false,
                 ),
             )
 
@@ -97,6 +126,7 @@ class CompositionLocalNamingResolutionTest {
                     }
                     """.trimIndent(),
                     listOf("FooCompositionLocal", "BarCompositionLocal", "BazCompositionLocal"),
+                    false,
                 ),
                 Arguments.of(
                     "androidx's prefixed properties",
@@ -114,37 +144,42 @@ class CompositionLocalNamingResolutionTest {
                     }
                     """.trimIndent(),
                     emptyList<String>(),
+                    false,
                 ),
             )
 
         private fun ignoredDeclarations(): Stream<Arguments> =
             Stream.of(
-                Arguments.of("a prefixed helper result", "val LocalTheme = makeThemeLocal()", emptyList<String>()),
+                Arguments.of(
+                    "a prefixed helper result",
+                    "val LocalTheme = makeThemeLocal()",
+                    emptyList<String>(),
+                    false,
+                ),
                 Arguments.of(
                     "a local property",
                     "fun use() { val theme = makeThemeLocal() }",
                     emptyList<String>(),
+                    false,
                 ),
                 Arguments.of(
                     "a function parameter",
                     "fun use(theme: CompositionLocal<Theme>) {}",
                     emptyList<String>(),
+                    false,
                 ),
                 Arguments.of(
                     "a constructor property",
                     "class Holder(val theme: CompositionLocal<Theme>)",
                     emptyList<String>(),
+                    false,
                 ),
-                Arguments.of("a property of another type", "val theme = Theme()", emptyList<String>()),
+                Arguments.of("a property of another type", "val theme = Theme()", emptyList<String>(), false),
                 Arguments.of(
                     "a local factory result",
                     "fun use() { val theme = compositionLocalOf { 5 } }",
                     emptyList<String>(),
-                ),
-                Arguments.of(
-                    "a factory of another library",
-                    "fun compositionLocalOf(value: () -> Int): Int = value()\nval theme = compositionLocalOf { 42 }",
-                    emptyList<String>(),
+                    false,
                 ),
             )
 

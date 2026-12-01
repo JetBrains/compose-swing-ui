@@ -2,7 +2,6 @@
 package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.api.Finding
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.KotlinEnvironmentContainer
 import dev.detekt.test.utils.createEnvironment
 import org.junit.jupiter.params.ParameterizedTest
@@ -207,7 +206,7 @@ class RestrictedApiTest {
                 open class RestrictedParent
 
                 open class Parent : RestrictedParent() {
-                    fun myMethod() {}
+                    open fun myMethod() {}
                 }
 
                 class Cls : Parent() {

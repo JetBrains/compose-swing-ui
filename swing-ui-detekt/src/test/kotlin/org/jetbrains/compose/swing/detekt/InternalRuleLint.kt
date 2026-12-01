@@ -7,8 +7,6 @@ import dev.detekt.api.RequiresAnalysisApi
 import dev.detekt.api.Rule
 import dev.detekt.api.RuleName
 import dev.detekt.test.TestConfig
-import dev.detekt.test.lint
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.jetbrains.compose.swing.detekt.fixture.RestrictedLibrary
 import java.nio.file.Path
@@ -19,6 +17,7 @@ internal fun lintInternalRule(
     ruleId: String,
     source: String,
     vararg dependencyContents: String,
+    allowCompilationErrors: Boolean = false,
 ): List<Finding> {
     val rule =
         ComposeSwingInternalRuleSetProvider()
@@ -26,9 +25,14 @@ internal fun lintInternalRule(
             .rules
             .getValue(RuleName(ruleId))(Config.empty)
     return if (rule is RequiresAnalysisApi) {
-        rule.lintWithContext(internalRuleEnvironment, source, dependencyContents = arrayOf(*dependencyContents))
+        rule.lintWithContext(
+            internalRuleEnvironment,
+            source,
+            dependencyContents = arrayOf(*dependencyContents),
+            allowCompilationErrors = allowCompilationErrors,
+        )
     } else {
-        rule.lint(source)
+        rule.lint(source, allowCompilationErrors = allowCompilationErrors)
     }
 }
 

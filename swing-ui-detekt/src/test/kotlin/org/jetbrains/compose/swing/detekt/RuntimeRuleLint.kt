@@ -4,7 +4,6 @@ package org.jetbrains.compose.swing.detekt
 import dev.detekt.api.Config
 import dev.detekt.api.Finding
 import dev.detekt.api.RuleName
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import kotlin.test.assertIs
 
@@ -18,11 +17,12 @@ internal object RuntimeRuleLint {
         ruleId: String,
         source: String,
         vararg dependencies: String,
+        allowCompilationErrors: Boolean = false,
     ): List<Finding> =
         assertIs<AnalysisComposeSwingRuleAdapter>(
             ComposeRuntimeRuleSetProvider()
                 .instance()
                 .rules
                 .getValue(RuleName(ruleId))(Config.empty),
-        ).lintWithContext(environment, source, *dependencies)
+        ).lintWithContext(environment, source, *dependencies, allowCompilationErrors = allowCompilationErrors)
 }

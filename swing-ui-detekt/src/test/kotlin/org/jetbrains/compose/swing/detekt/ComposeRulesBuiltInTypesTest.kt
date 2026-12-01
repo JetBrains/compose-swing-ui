@@ -3,9 +3,10 @@ package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.api.Config
 import dev.detekt.api.Rule
+import dev.detekt.test.FakeLanguageVersionSettings
 import dev.detekt.test.TestConfig
-import dev.detekt.test.lint
 import dev.detekt.test.utils.KotlinAnalysisApiEngine
+import dev.detekt.test.utils.createEnvironment
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
@@ -21,6 +22,7 @@ class ComposeRulesBuiltInTypesTest {
             detektRuleFactory("ModifierNaming")(Config.empty)
                 .lint(
                     """
+                    import androidx.compose.runtime.Composable
                     import org.jetbrains.compose.swing.modifier.SwingModifier
 
                     @Composable fun Example(wrong: $type) {}
@@ -54,6 +56,7 @@ class ComposeRulesBuiltInTypesTest {
     ) {
         val source =
             """
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.components.Label
             import org.jetbrains.compose.swing.components.layout.Panel
             ${modifierImport.takeIf { it.isNotEmpty() }?.let { "import $it" }.orEmpty()}
@@ -66,6 +69,8 @@ class ComposeRulesBuiltInTypesTest {
                 Panel(modifier = modifier) { Label("child", modifier) }
             }
             """.trimIndent()
+        val decoys = if (recognized) emptyList() else listOf(namesakeModifier(type, modifierImport))
+        val decoyArray = decoys.toTypedArray()
         val counts =
             mapOf(
                 "ComposableParamOrder" to 1,
@@ -84,11 +89,13 @@ class ComposeRulesBuiltInTypesTest {
                     ruleId == "ModifierMissing" -> 2
                     else -> 0
                 }
-            assertEquals(defaultCount, createRule(Config.empty).lint(source).size, ruleId)
+            val defaultFindings = createRule(Config.empty).lint(source, dependencyContents = decoyArray)
+            assertEquals(defaultCount, defaultFindings.size, ruleId)
             if (!recognized) {
                 val configured = modifierImport.ifEmpty { type }
                 val config = TestConfig("customModifiers" to listOf(configured))
-                assertEquals(count, createRule(config).lint(source).size, "$ruleId with $configured")
+                val configuredFindings = createRule(config).lint(source, dependencyContents = decoyArray)
+                assertEquals(count, configuredFindings.size, "$ruleId with $configured")
             }
         }
     }
@@ -108,6 +115,7 @@ class ComposeRulesBuiltInTypesTest {
     ) {
         val source =
             """
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.components.Label
             import org.jetbrains.compose.swing.components.layout.Panel
             import org.jetbrains.compose.swing.modifier.SwingModifier as Swing
@@ -121,9 +129,13 @@ class ComposeRulesBuiltInTypesTest {
                 }
             }
             """.trimIndent()
+        val decoys = if (recognized) emptyList() else listOf(namesakeModifier(companion, modifierImport))
+        val decoyArray = decoys.toTypedArray()
 
-        assertEquals(if (recognized) 1 else 0, rule("ModifierNotUsedAtRoot").lint(source).size)
-        assertEquals(if (recognized) 2 else 0, rule("ModifierReused").lint(source).size)
+        val notUsedAtRoot = rule("ModifierNotUsedAtRoot").lint(source, dependencyContents = decoyArray)
+        val reused = rule("ModifierReused").lint(source, dependencyContents = decoyArray)
+        assertEquals(if (recognized) 1 else 0, notUsedAtRoot.size)
+        assertEquals(if (recognized) 2 else 0, reused.size)
     }
 
     @Test
@@ -147,6 +159,7 @@ class ComposeRulesBuiltInTypesTest {
     fun `tracks an outer modifier alias through a shadowing modifier parameter`() {
         val source =
             """
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.components.Label
             import org.jetbrains.compose.swing.components.layout.Panel
             import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -171,6 +184,7 @@ class ComposeRulesBuiltInTypesTest {
     fun `ignores an imported companion name shadowed by a lambda parameter`() {
         val source =
             """
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.components.Label
             import org.jetbrains.compose.swing.components.layout.Panel
             import org.jetbrains.compose.swing.modifier.SwingModifier as Chain
@@ -199,6 +213,7 @@ class ComposeRulesBuiltInTypesTest {
             detektRuleFactory("ModifierMissing")(Config.empty)
                 .lint(
                     """
+                    import androidx.compose.runtime.Composable
                     import org.jetbrains.compose.swing.node.$emitter
                     import javax.swing.JPanel
 
@@ -221,6 +236,7 @@ class ComposeRulesBuiltInTypesTest {
     fun `recognizes real previews in plain Detekt`(id: String) {
         val source =
             """
+            import androidx.compose.runtime.Composable
             import other.Preview
             import org.jetbrains.compose.swing.tooling.Preview as SwingExample
 
@@ -239,9 +255,10 @@ class ComposeRulesBuiltInTypesTest {
             @AllVariants @Composable fun ViaMetaAnnotation() {}
             """.trimIndent()
 
+        val otherPreview = "package other\n\nannotation class Preview"
         assertEquals(
             listOf("Aliased", "Qualified", "ViaMetaAnnotation"),
-            rule(id).lint(source).textsIn(source),
+            rule(id).lint(source, dependencyContents = arrayOf(otherPreview)).textsIn(source),
         )
     }
 
@@ -265,14 +282,7 @@ class ComposeRulesBuiltInTypesTest {
             private fun OrdinaryFunction() {}
             """.trimIndent()
 
-        val swingPreview = "package org.jetbrains.compose.swing.tooling\nannotation class Preview"
-        val runtime = "package androidx.compose.runtime\nannotation class Composable"
-        val findings =
-            ComposeSwingRuleLint.lint(
-                "PreviewNeedsComposableAnnotation",
-                source,
-                dependencyContents = arrayOf(swingPreview, runtime),
-            )
+        val findings = ComposeSwingRuleLint.lint("PreviewNeedsComposableAnnotation", source)
         assertEquals(listOf("Missing", "ForeignComposable", "ThroughMetaAnnotation"), findings.textsIn(source))
     }
 
@@ -297,10 +307,11 @@ class ComposeRulesBuiltInTypesTest {
             @SwingPreview @Composable private fun Valid() {}
             @Preview @Composable private fun ForeignPreview(label: String) {}
             """.trimIndent()
+        val foreignPreview = "package other\n\nannotation class Preview"
 
         assertEquals(
             listOf("WithArgument", "WithDefault", "WithReceiver", "WithContext", "Member"),
-            rule("PreviewSignature").lint(source).textsIn(source),
+            rule("PreviewSignature").lint(source, dependencyContents = arrayOf(foreignPreview)).textsIn(source),
         )
     }
 
@@ -349,12 +360,6 @@ class ComposeRulesBuiltInTypesTest {
             @Meta @ComposableAlias private fun ValidPreview() {}
             @Preview @Composable fun Other() {}
             """.trimIndent()
-        val swingPreview =
-            """
-            package org.jetbrains.compose.swing.tooling
-
-            annotation class Preview
-            """.trimIndent()
         val previewVariants =
             """
             package example.previews
@@ -364,15 +369,17 @@ class ComposeRulesBuiltInTypesTest {
             annotation class Preview
             @SwingPreview annotation class Themes
             """.trimIndent()
-        val runtime = "package androidx.compose.runtime\nannotation class Composable"
-
-        val dependencies = listOf(swingPreview, previewVariants, runtime)
+        val dependencies = listOf(previewVariants)
         val findings =
             if (id == "PreviewNeedsComposableAnnotation") {
                 ComposeSwingRuleLint.lint(id, source, dependencyContents = dependencies.toTypedArray())
             } else {
                 KotlinAnalysisApiEngine().use { engine ->
-                    rule(id).lint(engine.compile(source, dependencyCodes = dependencies))
+                    val classpath = createEnvironment().jvmClasspathRoots
+                    rule(id).visitFile(
+                        engine.compileResolved(source, dependencyCodes = dependencies, jvmClasspathRoots = classpath),
+                        FakeLanguageVersionSettings(),
+                    )
                 }
             }
         val expected = if (id == "PreviewAnnotationNaming") "Meta" else "Themed"
@@ -528,13 +535,21 @@ class ComposeRulesBuiltInTypesTest {
 
     @Test
     fun `does not report a different imported composed or a local overload`() {
+        val helpers =
+            """
+            package sample.helpers
+
+            import org.jetbrains.compose.swing.modifier.SwingModifier
+
+            fun SwingModifier.composed(factory: SwingModifier.() -> SwingModifier): SwingModifier = factory()
+            """.trimIndent()
         val sources =
             listOf(
                 """
                 import sample.helpers.composed
 
                 fun SwingModifier.glow(): SwingModifier = composed { this }
-                """.trimIndent(),
+                """.trimIndent() to listOf(helpers),
                 """
                 import org.jetbrains.compose.swing.modifier.composed
 
@@ -542,11 +557,12 @@ class ComposeRulesBuiltInTypesTest {
                     fun SwingModifier.composed(factory: () -> SwingModifier) = factory()
                     return this.composed { this }
                 }
-                """.trimIndent(),
+                """.trimIndent() to emptyList(),
             )
-        sources.forEach { body ->
+        sources.forEach { (body, dependencies) ->
             val source = "package sample\n\nimport org.jetbrains.compose.swing.modifier.SwingModifier\n$body"
-            assertEquals(0, lintModifierComposed(source).size, body)
+            val findings = rule("ModifierComposed").lint(source, dependencyContents = dependencies.toTypedArray())
+            assertEquals(0, findings.size, body)
         }
     }
 
@@ -597,4 +613,18 @@ class ComposeRulesBuiltInTypesTest {
     ): Rule = detektRuleFactory(id)(config)
 
     private fun lintModifierComposed(source: String) = rule("ModifierComposed").lint(source)
+
+    /** Declares the namesake that [modifierImport] names, or [type] in the default package, as a Swing modifier. */
+    private fun namesakeModifier(
+        type: String,
+        modifierImport: String,
+    ): String {
+        val name = modifierImport.ifEmpty { type }
+        val simpleName = name.substringAfterLast('.')
+        val packageName = name.substringBeforeLast('.', "")
+        val header = if (packageName.isEmpty()) "" else "package $packageName\n\n"
+        return header +
+            "interface $simpleName : org.jetbrains.compose.swing.modifier.SwingModifier.Element {\n" +
+            "    companion object : $simpleName\n}"
+    }
 }

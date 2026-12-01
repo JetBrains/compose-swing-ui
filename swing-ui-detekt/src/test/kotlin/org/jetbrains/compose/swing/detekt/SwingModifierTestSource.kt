@@ -28,30 +28,17 @@ private fun String.importsSwingModifierName(): Boolean {
 }
 
 /**
- * Lints [source] with the factory rule [ruleId], resolving types against the stubs below.
+ * Lints [source] with the factory rule [ruleId], resolving swing-ui types against the library classpath.
  */
 internal fun lintFactoryRule(
     ruleId: String,
     source: String,
+    allowCompilationErrors: Boolean = false,
 ): List<Finding> =
     ComposeSwingRuleLint.lint(
         ruleId,
         sourceWithLibrarySwingModifierImport(source),
         Config.empty,
-        """
-        package org.jetbrains.compose.swing.modifier
-
-        interface SwingModifier {
-            interface Element : SwingModifier
-
-            companion object : SwingModifier
-        }
-        """.trimIndent(),
-        """
-        package org.jetbrains.compose.swing.layout
-
-        interface ParentDataModifier : org.jetbrains.compose.swing.modifier.SwingModifier.Element
-        """.trimIndent(),
         """
         package consumer
 
@@ -62,18 +49,31 @@ internal fun lintFactoryRule(
         """
         package sample
 
+        import java.awt.Container
         import org.jetbrains.compose.swing.layout.ParentDataModifier
+        import org.jetbrains.compose.swing.layout.ParentProtocol
+        import org.jetbrains.compose.swing.layout.parentProtocolOf
         import org.jetbrains.compose.swing.modifier.SwingModifier
 
         class Highlight : SwingModifier.Element
 
         class PadElement : SwingModifier.Element
 
-        class Placement : ParentDataModifier
+        class Placement : ParentDataModifier {
+            override val parentProtocol: ParentProtocol<*> = parentProtocolOf<Container>("placement")
+
+            override fun modifyParentData(parentData: Any?): Any? = parentData
+        }
         """.trimIndent(),
         """
         package sample.elements
 
         class Highlight : org.jetbrains.compose.swing.modifier.SwingModifier.Element
         """.trimIndent(),
+        """
+        package sample.modifier
+
+        interface SwingModifier
+        """.trimIndent(),
+        allowCompilationErrors = allowCompilationErrors,
     )

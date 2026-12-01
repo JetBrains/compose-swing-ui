@@ -347,6 +347,7 @@ class NoUselessWrapperFunctionsTest {
             fun helper(value: Int): Int = value + 1
             actual fun build(value: Int): Int = helper(value)
             """.trimIndent(),
+            allowCompilationErrors = true,
         )
     }
 

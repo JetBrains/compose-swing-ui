@@ -27,8 +27,9 @@ class SwingModifierFactoryExtensionFunctionTest {
     fun `does not report a declaration that is not a chain factory or is one`(
         label: String,
         code: String,
+        allowCompilationErrors: Boolean,
     ) {
-        assertEquals(0, lint("package sample\n\n$code").size, label)
+        assertEquals(0, lint("package sample\n\n$code", allowCompilationErrors).size, label)
     }
 
     @Test
@@ -120,7 +121,10 @@ class SwingModifierFactoryExtensionFunctionTest {
 
     private fun Finding.line(): Int = entity.location.source.line
 
-    private fun lint(source: String) = lintFactoryRule("SwingModifierFactoryExtensionFunction", source)
+    private fun lint(
+        source: String,
+        allowCompilationErrors: Boolean = false,
+    ) = lintFactoryRule("SwingModifierFactoryExtensionFunction", source, allowCompilationErrors)
 
     companion object {
         private fun case(
@@ -132,7 +136,8 @@ class SwingModifierFactoryExtensionFunctionTest {
         private fun clean(
             label: String,
             code: String,
-        ): Arguments = Arguments.of(label, code)
+            allowCompilationErrors: Boolean = false,
+        ): Arguments = Arguments.of(label, code, allowCompilationErrors)
 
         @JvmStatic
         fun reported(): List<Arguments> =
@@ -214,7 +219,9 @@ class SwingModifierFactoryExtensionFunctionTest {
                 clean("a function that returns a Boolean", "fun enabled(): Boolean = true"),
                 clean(
                     "a function whose return type does not resolve",
+                    // Missing is intentionally undeclared, so the return type does not resolve.
                     "fun highlighted(): Missing = error(\"unused\")",
+                    allowCompilationErrors = true,
                 ),
                 clean("a function that returns a parent data modifier", "fun placement(): Placement = Placement()"),
                 clean("a local function", "fun show() { fun highlighted(): SwingModifier = SwingModifier }"),

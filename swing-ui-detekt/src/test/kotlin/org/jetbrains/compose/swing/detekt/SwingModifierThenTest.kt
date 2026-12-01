@@ -2,27 +2,23 @@
 package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.test.FakeLanguageVersionSettings
-import dev.detekt.test.lint
 import dev.detekt.test.utils.KotlinAnalysisApiEngine
+import dev.detekt.test.utils.createEnvironment
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class SwingModifierThenTest {
-    private fun lint(source: String) =
-        composeSwingRule("SwingModifierThen").lint(sourceWithLibrarySwingModifierImport(source))
+    private fun lint(
+        source: String,
+        allowCompilationErrors: Boolean = false,
+    ) = composeSwingRule("SwingModifierThen")
+        .lint(sourceWithLibrarySwingModifierImport(source), allowCompilationErrors = allowCompilationErrors)
 
     @Test
     fun `resolved factories report only calls that reuse the receiver of then`() {
         val chain =
             """
             package org.jetbrains.compose.swing.modifier
-
-            interface SwingModifier {
-                infix fun then(other: SwingModifier): SwingModifier
-                companion object : SwingModifier {
-                    override fun then(other: SwingModifier) = other
-                }
-            }
 
             fun SwingModifier.padded(size: Int): SwingModifier = this
             fun padded(): SwingModifier = SwingModifier
@@ -47,7 +43,12 @@ class SwingModifierThenTest {
             """.trimIndent()
 
         KotlinAnalysisApiEngine().use { engine ->
-            val file = engine.compile(source, dependencyCodes = listOf(chain))
+            val file =
+                engine.compileResolved(
+                    source,
+                    dependencyCodes = listOf(chain),
+                    jvmClasspathRoots = createEnvironment().jvmClasspathRoots,
+                )
             val findings = composeSwingRule("SwingModifierThen").visitFile(file, FakeLanguageVersionSettings())
             assertEquals(listOf("pad(1)", "pad(2)", "pad(3)", "pad(4)"), findings.map { it.entity.ktElement.text })
         }
@@ -58,13 +59,6 @@ class SwingModifierThenTest {
         val chain =
             """
             package org.jetbrains.compose.swing.modifier
-
-            interface SwingModifier {
-                infix fun then(other: SwingModifier): SwingModifier
-                companion object : SwingModifier {
-                    override fun then(other: SwingModifier) = other
-                }
-            }
 
             fun SwingModifier.padded(size: Int): SwingModifier = this
             fun SwingModifier.listener(onClick: () -> Unit): SwingModifier = this
@@ -83,7 +77,12 @@ class SwingModifierThenTest {
             """.trimIndent()
 
         KotlinAnalysisApiEngine().use { engine ->
-            val file = engine.compile(source, dependencyCodes = listOf(chain))
+            val file =
+                engine.compileResolved(
+                    source,
+                    dependencyCodes = listOf(chain),
+                    jvmClasspathRoots = createEnvironment().jvmClasspathRoots,
+                )
             val findings = composeSwingRule("SwingModifierThen").visitFile(file, FakeLanguageVersionSettings())
             assertEquals(emptyList(), findings.map { it.entity.ktElement.text })
         }
@@ -375,6 +374,7 @@ class SwingModifierThenTest {
 
     @Test
     fun `does not use a nested factory that the call cannot see`() {
+        // Deliberately unresolved: the call's `padded` is out of scope, which is the case under test.
         assertEquals(
             0,
             lint(
@@ -387,6 +387,7 @@ class SwingModifierThenTest {
 
                 fun SwingModifier.doubled(): SwingModifier = this.then(padded())
                 """.trimIndent(),
+                allowCompilationErrors = true,
             ).size,
         )
     }

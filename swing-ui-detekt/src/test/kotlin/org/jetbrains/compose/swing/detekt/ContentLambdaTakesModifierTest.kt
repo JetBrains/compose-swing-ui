@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -88,24 +87,19 @@ class ContentLambdaTakesModifierTest {
 
                 fun host(content: @Composable (Unresolved) -> Unit) = Unit
                 """.trimIndent(),
+                allowCompilationErrors = true,
             ),
         )
     }
 
-    private fun lint(source: String) =
-        assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("ContentLambdaTakesModifier"))
-            .lintWithContext(
-                environment,
-                source,
-                COMPOSABLE_STUBS,
-                """
-package org.jetbrains.compose.swing.modifier
-
-interface SwingModifier {
-    companion object : SwingModifier
-}
-""",
-                """
+    private fun lint(
+        source: String,
+        allowCompilationErrors: Boolean = false,
+    ) = assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("ContentLambdaTakesModifier"))
+        .lintWithContext(
+            environment,
+            source,
+            """
 package other
 
 interface SwingModifier
@@ -113,11 +107,17 @@ interface SwingModifier
 @Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE)
 annotation class Composable
 """,
-            )
+            allowCompilationErrors = allowCompilationErrors,
+        )
 
     /** The source each finding points at, read off the offsets because the PSI is gone once the lint returns. */
-    private fun lintPositions(source: String): List<String> =
-        lint(source).map { positionOf(source, it.entity.location.text.start, it.entity.location.text.end) }
+    private fun lintPositions(
+        source: String,
+        allowCompilationErrors: Boolean = false,
+    ): List<String> =
+        lint(source, allowCompilationErrors).map {
+            positionOf(source, it.entity.location.text.start, it.entity.location.text.end)
+        }
 
     companion object {
         private val environment = createEnvironment()

@@ -14,10 +14,11 @@ class ComposableNamingResolvedReturnTypeTest {
         label: String,
         declarations: String,
         reportedNames: List<String>,
+        allowCompilationErrors: Boolean,
     ) {
         val source = sourceOf(declarations)
 
-        val findings = RuntimeRuleLint.lint("ComposableNaming", source)
+        val findings = RuntimeRuleLint.lint("ComposableNaming", source, allowCompilationErrors = allowCompilationErrors)
 
         assertEquals(
             reportedNames,
@@ -48,7 +49,12 @@ class ComposableNamingResolvedReturnTypeTest {
             label: String,
             declarations: String,
             vararg reportedNames: String,
-        ): Arguments = Arguments.of(label, declarations, reportedNames.toList())
+        ): Arguments = Arguments.of(label, declarations, reportedNames.toList(), false)
+
+        private fun unresolvedCase(
+            label: String,
+            declarations: String,
+        ): Arguments = Arguments.of(label, declarations, emptyList<String>(), true)
 
         @JvmStatic
         fun cases(): Stream<Arguments> = Stream.concat(declaredTypeCases(), inferredTypeCases())
@@ -82,7 +88,7 @@ class ComposableNamingResolvedReturnTypeTest {
                     "button",
                     "GetInt",
                 ),
-                case(
+                unresolvedCase(
                     "an override of an unresolved supertype",
                     "class MyImpl : MyComposer {\n    @Composable\n    override fun button() {}\n}",
                 ),
@@ -117,7 +123,7 @@ class ComposableNamingResolvedReturnTypeTest {
                     "an escaped uppercase expression body that returns Unit",
                     "@Composable\nfun Button() {}\n\n@Composable\nfun `Paint button`() = Button()",
                 ),
-                case("an expression body that does not resolve", "@Composable\nfun Widget() = missing()"),
+                unresolvedCase("an expression body that does not resolve", "@Composable\nfun Widget() = missing()"),
                 case("a Unit alias as the return type", "typealias Done = Unit\n\n@Composable\nfun Widget(): Done {}"),
                 case("a qualified Unit as the return type", "@Composable\nfun Widget(): kotlin.Unit {}"),
             )

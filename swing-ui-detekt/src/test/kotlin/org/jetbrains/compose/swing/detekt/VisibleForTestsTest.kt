@@ -2,7 +2,6 @@
 package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.test.FakeLanguageVersionSettings
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.compileForTest
 import dev.detekt.test.utils.createEnvironment
 import org.junit.jupiter.api.io.TempDir

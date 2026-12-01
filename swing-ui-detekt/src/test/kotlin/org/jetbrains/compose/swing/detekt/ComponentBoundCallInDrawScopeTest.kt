@@ -2,7 +2,6 @@
 package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.api.Config
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.jetbrains.compose.swing.rules.foundation.ComponentBoundCallInDrawScope
 import org.junit.jupiter.params.ParameterizedTest
@@ -46,54 +45,7 @@ class ComponentBoundCallInDrawScopeTest {
 
     private fun lint(code: String) =
         AnalysisComposeSwingRuleAdapter(Config.empty, ComponentBoundCallInDrawScope)
-            .lintWithContext(
-                environment,
-                code,
-                """
-package org.jetbrains.compose.swing.foundation.graphics.drawscope
-
-import java.awt.Graphics2D
-import javax.swing.Icon
-
-interface DrawScope {
-    val graphics: Graphics2D
-    fun drawIcon(icon: Icon, x: Int = 0, y: Int = 0)
-}
-
-interface ContentDrawScope : DrawScope {
-    fun drawContent()
-}
-""",
-                """
-package org.jetbrains.compose.swing.modifier
-
-import androidx.compose.runtime.Composable
-import java.awt.Component
-import org.jetbrains.compose.swing.foundation.graphics.drawscope.ContentDrawScope
-import org.jetbrains.compose.swing.foundation.graphics.drawscope.DrawScope
-
-interface SwingModifier {
-    open class ComponentNode<T : Component> {
-        val component: T get() = throw IllegalStateException()
-    }
-
-    companion object : SwingModifier
-}
-
-abstract class DrawModifierNode<T : Component> : SwingModifier.ComponentNode<T>() {
-    abstract fun ContentDrawScope.draw()
-}
-
-@Composable
-fun Canvas(onDraw: DrawScope.() -> Unit) {}
-
-fun SwingModifier.drawBehind(onDraw: DrawScope.() -> Unit): SwingModifier = this
-
-fun SwingModifier.drawWithContent(onDraw: ContentDrawScope.() -> Unit): SwingModifier = this
-
-fun deferred(block: () -> Unit) {}
-""",
-            )
+            .lintWithContext(environment, code)
 
     companion object {
         private val environment = createEnvironment()
@@ -102,6 +54,7 @@ fun deferred(block: () -> Unit) {}
             """
 package sample
 
+import androidx.compose.runtime.Composable
 import java.awt.Component
 import java.awt.Font
 import java.awt.Graphics
@@ -117,21 +70,20 @@ import javax.swing.SwingUtilities
 import javax.swing.border.Border
 import javax.swing.border.EtchedBorder
 import javax.swing.plaf.ComponentUI
+import org.jetbrains.compose.swing.foundation.Canvas
+import org.jetbrains.compose.swing.foundation.graphics.DrawModifierNode
+import org.jetbrains.compose.swing.foundation.graphics.drawBehind
+import org.jetbrains.compose.swing.foundation.graphics.drawWithContent
 import org.jetbrains.compose.swing.foundation.graphics.drawscope.ContentDrawScope
 import org.jetbrains.compose.swing.foundation.graphics.drawscope.DrawScope
-import org.jetbrains.compose.swing.modifier.Canvas
-import org.jetbrains.compose.swing.modifier.DrawModifierNode
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.modifier.deferred
-import org.jetbrains.compose.swing.modifier.drawBehind
-import org.jetbrains.compose.swing.modifier.drawWithContent
 
 $declarations
 """
 
         private fun scene(body: String): String =
             source(
-                "fun scene(\n" +
+                "@Composable fun scene(\n" +
                     "    icon: Icon, imageIcon: ImageIcon, image: Image, buffered: BufferedImage, " +
                     "volatile: VolatileImage,\n" +
                     "    label: JLabel, border: Border, etched: EtchedBorder, ui: ComponentUI, font: Font,\n" +
@@ -205,7 +157,7 @@ $declarations
                             "    override fun paintIcon(c: Component?, g: Graphics, x: Int, y: Int) {}\n" +
                             "    override fun getIconWidth(): Int = 1\n" +
                             "    override fun getIconHeight(): Int = 1\n}\n" +
-                            "fun scene(glyph: Glyph) { Canvas { glyph.$PAINT } }",
+                            "@Composable fun scene(glyph: Glyph) { Canvas { glyph.$PAINT } }",
                     ),
                     PAINT,
                 ),
@@ -416,7 +368,13 @@ $declarations
                     ),
                 ),
                 clean("a scope-less with", scene("with(g) { icon.paintIcon(label, this, 0, 0) }")),
-                clean("a lambda that runs later", scene("Canvas { deferred { icon.$PAINT } }")),
+                clean(
+                    "a lambda that runs later",
+                    source(
+                        "fun deferred(block: () -> Unit) {}\n" +
+                            "@Composable fun scene(icon: Icon) { Canvas { deferred { icon.$PAINT } } }",
+                    ),
+                ),
                 clean(
                     "a class declared in the lambda",
                     scene(
@@ -429,7 +387,7 @@ $declarations
                     "a member of the same name",
                     source(
                         "class Own { fun paintIcon(c: Component?, g: Graphics, x: Int, y: Int) {} }\n" +
-                            "fun scene(own: Own) { Canvas { own.$PAINT } }",
+                            "@Composable fun scene(own: Own) { Canvas { own.$PAINT } }",
                     ),
                 ),
             )
@@ -444,21 +402,21 @@ $declarations
                     "a call in a lambda of a noinline parameter",
                     source(
                         "inline fun keep(noinline block: () -> Unit) {}\n" +
-                            "fun scene(icon: Icon) { Canvas { keep { icon.$PAINT } } }",
+                            "@Composable fun scene(icon: Icon) { Canvas { keep { icon.$PAINT } } }",
                     ),
                 ),
                 clean(
                     "a call in a lambda of a crossinline parameter",
                     source(
                         "inline fun keep(crossinline block: () -> Unit) {}\n" +
-                            "fun scene(icon: Icon) { Canvas { keep { icon.$PAINT } } }",
+                            "@Composable fun scene(icon: Icon) { Canvas { keep { icon.$PAINT } } }",
                     ),
                 ),
                 clean(
                     "a call in a lambda of a function that is not inline",
                     source(
                         "fun keep(block: () -> Unit) {}\n" +
-                            "fun scene(icon: Icon) { Canvas { keep { icon.$PAINT } } }",
+                            "@Composable fun scene(icon: Icon) { Canvas { keep { icon.$PAINT } } }",
                     ),
                 ),
             )
@@ -469,7 +427,7 @@ $declarations
                     "a call in a lambda of an inline function",
                     source(
                         "inline fun now(block: () -> Unit) { block() }\n" +
-                            "fun scene(icon: Icon) { Canvas { now { icon.$PAINT } } }",
+                            "@Composable fun scene(icon: Icon) { Canvas { now { icon.$PAINT } } }",
                     ),
                     PAINT,
                 ),

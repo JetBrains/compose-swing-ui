@@ -69,7 +69,7 @@ class MissingNonRestartableComposableCheckTest {
             """,
             )
 
-        val findings = rule.lintWithAnalysisApi(code, swingPreviewDependency)
+        val findings = rule.lintWithAnalysisApi(code)
 
         assertTrue(findings.isEmpty())
     }
@@ -93,7 +93,7 @@ class MissingNonRestartableComposableCheckTest {
             """,
             )
 
-        val findings = rule.lintWithAnalysisApi(code, swingPreviewDependency)
+        val findings = rule.lintWithAnalysisApi(code)
 
         assertEquals(1, findings.size)
         assertTextLocations(findings, "PreviewContent")

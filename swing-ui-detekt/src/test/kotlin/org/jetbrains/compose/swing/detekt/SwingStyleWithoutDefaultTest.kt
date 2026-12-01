@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.test.lint
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.DynamicTest.dynamicTest
 import org.junit.jupiter.api.TestFactory
@@ -17,13 +16,16 @@ class SwingStyleWithoutDefaultTest {
             "empty style" to
                 source(
                     """
-                    import org.jetbrains.compose.swing.style.ButtonScope
-                    @Composable fun Button(style: SwingStyle<ButtonScope> = SwingStyle) = Unit
+                    @Composable fun Button(style: SwingStyle<ComponentStyleScope> = SwingStyle) = Unit
                     """,
                 ),
             "unrelated types" to
                 source(
                     """
+                    object other {
+                        interface SwingStyle<T>
+                    }
+                    interface SwingStyle<T>
                     @Composable fun Button(style: other.SwingStyle<Any>) = Unit
                     @Composable fun Label(style: SwingStyle<Any>) = Unit
                     """,
@@ -32,12 +34,22 @@ class SwingStyleWithoutDefaultTest {
             "private and internal helpers" to
                 source(
                     """
-                    @Composable private fun ButtonNode(style: SwingStyle<Any>) = Unit
-                    @Composable internal fun LabelNode(style: SwingStyle<Any>) = Unit
+                    @Composable private fun ButtonNode(style: SwingStyle<ComponentStyleScope>) = Unit
+                    @Composable internal fun LabelNode(style: SwingStyle<ComponentStyleScope>) = Unit
                     """,
                 ),
-            "override" to source("@Composable override fun Button(style: SwingStyle<Any>) = Unit"),
-            "noncomposable" to source("fun Button(style: SwingStyle<Any>) = Unit"),
+            "override" to
+                source(
+                    """
+                    interface Buttons {
+                        @Composable fun Button(style: SwingStyle<ComponentStyleScope> = SwingStyle) = Unit
+                    }
+                    class Impl : Buttons {
+                        @Composable override fun Button(style: SwingStyle<ComponentStyleScope>) = Unit
+                    }
+                    """,
+                ),
+            "noncomposable" to source("fun Button(style: SwingStyle<ComponentStyleScope>) = Unit"),
             "nested class beside an outer property of the same name" to
                 source(
                     """
@@ -45,7 +57,7 @@ class SwingStyleWithoutDefaultTest {
                         val SwingStyle: Any = Any()
 
                         class Nested {
-                            @Composable fun Button(style: SwingStyle<Any> = SwingStyle) = Unit
+                            @Composable fun Button(style: SwingStyle<ComponentStyleScope> = SwingStyle) = Unit
                         }
                     }
                     """,
@@ -61,7 +73,6 @@ class SwingStyleWithoutDefaultTest {
             "imported companion" to
                 source(
                     """
-                    import org.jetbrains.compose.swing.style.ComponentStyleScope
                     import org.jetbrains.compose.swing.style.SwingStyle.Companion
                     @Composable fun Button(style: SwingStyle<ComponentStyleScope> = Companion) = Unit
                     """,
@@ -69,27 +80,32 @@ class SwingStyleWithoutDefaultTest {
             "imported companion alias" to
                 source(
                     """
-                    import org.jetbrains.compose.swing.style.ComponentStyleScope
                     import org.jetbrains.compose.swing.style.SwingStyle.Companion as EmptyStyle
                     @Composable fun Button(style: SwingStyle<ComponentStyleScope> = EmptyStyle) = Unit
                     """,
                 ),
-            "nullable style" to source("@Composable fun Button(style: SwingStyle<Any>? = SwingStyle) = Unit"),
-            "companion style" to source("@Composable fun Button(style: SwingStyle<Any> = SwingStyle.Companion) = Unit"),
+            "nullable style" to
+                source("@Composable fun Button(style: SwingStyle<ComponentStyleScope>? = SwingStyle) = Unit"),
+            "companion style" to
+                source(
+                    "@Composable fun Button(style: SwingStyle<ComponentStyleScope> = SwingStyle.Companion) = Unit",
+                ),
             "qualified style" to
                 source(
                     """
                     @Composable fun Button(
-                        style: org.jetbrains.compose.swing.style.SwingStyle<Any> =
+                        style: org.jetbrains.compose.swing.style.SwingStyle<ComponentStyleScope> =
                             org.jetbrains.compose.swing.style.SwingStyle,
                     ) = Unit
                     """,
-                    imports = "",
+                    imports = "import org.jetbrains.compose.swing.style.ComponentStyleScope",
                 ),
             "import alias" to
                 source(
-                    "@Composable fun Button(style: Style<Any> = Style) = Unit",
-                    imports = "import org.jetbrains.compose.swing.style.SwingStyle as Style",
+                    "@Composable fun Button(style: Style<ComponentStyleScope> = Style) = Unit",
+                    imports =
+                        "import org.jetbrains.compose.swing.style.SwingStyle as Style\n" +
+                            "import org.jetbrains.compose.swing.style.ComponentStyleScope",
                 ),
         )
 
@@ -99,20 +115,30 @@ class SwingStyleWithoutDefaultTest {
             Triple(
                 "multiple parameters",
                 2,
-                "@Composable fun Pane(style: SwingStyle<Any>, headerStyle: SwingStyle<Any>) = Unit",
+                """
+                @Composable fun Pane(
+                    style: SwingStyle<ComponentStyleScope>,
+                    headerStyle: SwingStyle<ComponentStyleScope>,
+                ) = Unit
+                """,
             ),
             Triple(
                 "unrelated default",
                 1,
                 """
-                import consumer.Other
-                @Composable fun Button(style: SwingStyle<Any> = Other.SwingStyle) = Unit
+                object Other {
+                    val SwingStyle: SwingStyle<ComponentStyleScope> = org.jetbrains.compose.swing.style.SwingStyle
+                }
+                @Composable fun Button(style: SwingStyle<ComponentStyleScope> = Other.SwingStyle) = Unit
                 """,
             ),
             Triple(
                 "shadowed companion",
                 1,
-                "@Composable fun Button(SwingStyle: Any, style: SwingStyle<Any> = SwingStyle) = Unit",
+                """
+                interface Styled : SwingStyle<ComponentStyleScope>
+                @Composable fun Button(SwingStyle: Styled, style: SwingStyle<ComponentStyleScope> = SwingStyle) = Unit
+                """,
             ),
         ).map { (name, count, declaration) ->
             dynamicTest(name) {
@@ -127,10 +153,12 @@ class SwingStyleWithoutDefaultTest {
                 """
                 package sample
 
+                import androidx.compose.runtime.Composable
+                import org.jetbrains.compose.swing.style.ComponentStyleScope
                 import org.jetbrains.compose.swing.style.SwingStyle
 
                 @Composable
-                fun Button(style: SwingStyle<Any>) = Unit
+                fun Button(style: SwingStyle<ComponentStyleScope>) = Unit
                 """,
             )
 
@@ -149,10 +177,12 @@ class SwingStyleWithoutDefaultTest {
                 """
                 package sample
 
+                import androidx.compose.runtime.Composable
+                import org.jetbrains.compose.swing.style.ComponentStyleScope
                 import org.jetbrains.compose.swing.style.SwingStyle
 
                 @Composable
-                fun Button(style: SwingStyle<Any> = SwingStyle { }) = Unit
+                fun Button(style: SwingStyle<ComponentStyleScope> = SwingStyle { }) = Unit
                 """,
             )
 
@@ -167,10 +197,13 @@ class SwingStyleWithoutDefaultTest {
 
     private fun source(
         declaration: String,
-        imports: String = "import org.jetbrains.compose.swing.style.SwingStyle",
+        imports: String =
+            "import org.jetbrains.compose.swing.style.SwingStyle\n" +
+                "import org.jetbrains.compose.swing.style.ComponentStyleScope",
     ): String =
         """
         package sample
+        import androidx.compose.runtime.Composable
         $imports
         $declaration
         """.trimIndent()

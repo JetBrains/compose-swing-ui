@@ -2,7 +2,6 @@
 package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.test.TestConfig
-import dev.detekt.test.lint
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtProperty
@@ -30,10 +29,11 @@ class ComposeRulesConfigurationTest {
             detektRuleFactory("ModifierNaming")(TestConfig("customModifiers" to listOf("CustomModifier")))
                 .lint(
                     """
+                    import androidx.compose.runtime.Composable
                     import org.jetbrains.compose.swing.modifier.SwingModifier
-
                     @Composable fun Custom(wrong: CustomModifier) {}
                     @Composable fun BuiltIn(wrong: SwingModifier) {}
+                    class CustomModifier
                     """.trimIndent(),
                 )
 
@@ -46,12 +46,17 @@ class ComposeRulesConfigurationTest {
             detektRuleFactory("ModifierMissing")(TestConfig("contentEmitters" to listOf("CustomNode")))
                 .lint(
                     """
+                    import androidx.compose.runtime.Composable
+                    import javax.swing.JMenuItem
+                    import javax.swing.JPanel
                     import org.jetbrains.compose.swing.node.MenuNode
                     import org.jetbrains.compose.swing.node.SwingNode
 
                     @Composable fun Custom() { CustomNode() }
-                    @Composable fun BuiltIn() { SwingNode() }
-                    @Composable fun BuiltInMenu() { MenuNode() }
+                    @Composable fun BuiltIn() { SwingNode(factory = { JPanel() }) }
+                    @Composable fun BuiltInMenu() { MenuNode(factory = { JMenuItem() }) }
+
+                    fun CustomNode() {}
                     """.trimIndent(),
                 )
 
@@ -79,7 +84,12 @@ class ComposeRulesConfigurationTest {
             detektRuleFactory("ModifierMissing")(TestConfig("contentEmitters" to configured))
                 .lint(
                     """
+                    import androidx.compose.runtime.Composable
+
                     @Composable fun Example() { $emitter() }
+
+                    fun CustomNode() {}
+                    fun OtherNode() {}
                     """.trimIndent(),
                 )
 
@@ -93,6 +103,7 @@ class ComposeRulesConfigurationTest {
                 TestConfig("allowedCompositionLocals" to listOf("LocalAllowed")),
             ).lint(
                 """
+                import androidx.compose.runtime.compositionLocalOf
                 val LocalAllowed = compositionLocalOf { 0 }
                 val LocalForbidden = compositionLocalOf { 0 }
                 """.trimIndent(),
@@ -106,6 +117,7 @@ class ComposeRulesConfigurationTest {
     fun `reports a private composable only when modifier checks cover all visibilities`() {
         val source =
             """
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.components.Label
 
             @Composable private fun Example() { Label("text") }
@@ -121,6 +133,7 @@ class ComposeRulesConfigurationTest {
         val source =
             """
             import org.jetbrains.compose.swing.components.Label
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.components.layout.Panel
 
             @Composable fun Example() { Panel { Label("text") } }
@@ -141,6 +154,7 @@ class ComposeRulesConfigurationTest {
             import org.jetbrains.compose.swing.components.layout.Panel as panel
             import org.jetbrains.compose.swing.components.Label as label
             import org.jetbrains.compose.swing.modifier.SwingModifier
+            import androidx.compose.runtime.Composable
 
             @Composable
             fun Example(modifier: SwingModifier, onClick: () -> Unit) {
@@ -162,6 +176,7 @@ class ComposeRulesConfigurationTest {
             import org.jetbrains.compose.swing.components.Label as label
             import org.jetbrains.compose.swing.modifier.SwingModifier
             import org.jetbrains.compose.swing.window.Window as window
+            import androidx.compose.runtime.Composable
 
             @Composable
             fun Example(modifier: SwingModifier, onClick: () -> Unit) {
@@ -182,6 +197,8 @@ class ComposeRulesConfigurationTest {
             import org.jetbrains.compose.swing.components.Label
             import org.jetbrains.compose.swing.modifier.SwingModifier
             import org.jetbrains.compose.swing.node.SwingNode
+            import androidx.compose.runtime.Composable
+            import javax.swing.JPanel
 
             @Composable
             fun Example(modifier: SwingModifier) {
@@ -200,6 +217,7 @@ class ComposeRulesConfigurationTest {
         val source =
             """
             import org.jetbrains.compose.swing.modifier.SwingModifier
+            import androidx.compose.runtime.Composable
 
             fun Panel(modifier: SwingModifier, callback: () -> Unit) = callback()
 
@@ -219,6 +237,7 @@ class ComposeRulesConfigurationTest {
             import org.jetbrains.compose.swing.components.Label
             import org.jetbrains.compose.swing.components.layout.Panel as ActualPanel
             import org.jetbrains.compose.swing.modifier.SwingModifier
+            import androidx.compose.runtime.Composable
 
             fun Panel(modifier: SwingModifier) {}
 
@@ -242,6 +261,7 @@ class ComposeRulesConfigurationTest {
             import org.jetbrains.compose.swing.components.layout.Panel
             import org.jetbrains.compose.swing.components.Label
             import org.jetbrains.compose.swing.modifier.SwingModifier
+            import androidx.compose.runtime.Composable
 
             @Composable
             fun Example(modifier: SwingModifier) {
@@ -256,9 +276,12 @@ class ComposeRulesConfigurationTest {
     fun `reports configured lambda types called in a restartable effect`() {
         val source =
             """
+            import androidx.compose.runtime.Composable
             import androidx.compose.runtime.LaunchedEffect
 
             @Composable fun Example(onChange: Callback) { LaunchedEffect(Unit) { onChange() } }
+
+            class Callback { operator fun invoke() {} }
             """.trimIndent()
         val createRule = detektRuleFactory("LambdaParameterInRestartableEffect")
 
@@ -274,6 +297,7 @@ class ComposeRulesConfigurationTest {
             import androidx.compose.runtime.produceState
             import androidx.lifecycle.compose.LifecycleResumeEffect as WhileResumed
             import androidx.lifecycle.compose.LifecycleStartEffect
+            import androidx.compose.runtime.Composable
 
             @Composable
             fun Example(dispose: () -> Unit, produce: () -> Unit, stop: () -> Unit, pause: () -> Unit) {
@@ -296,6 +320,7 @@ class ComposeRulesConfigurationTest {
     fun `accepts callbacks in lifecycle events and other same-name calls`() {
         val source =
             """
+            import androidx.compose.runtime.Composable
             import androidx.compose.runtime.DisposableEffect
             import androidx.lifecycle.Lifecycle
             import androidx.lifecycle.compose.LifecycleEventEffect
@@ -314,13 +339,23 @@ class ComposeRulesConfigurationTest {
             }
             """.trimIndent()
         val createRule = detektRuleFactory("LambdaParameterInRestartableEffect")
+        val decoys =
+            arrayOf(
+                "package com.slack.circuit.retained\n\nfun produceRetainedState(key: Any?, body: () -> Unit) = Unit",
+                "package example.effects\n\n" +
+                    "fun LaunchedEffect(key: Any?, body: () -> Unit) = Unit\n\n" +
+                    "fun LifecycleStartEffect(key: Any?, body: () -> Unit) = Unit",
+                "fun KeyedEffect(key: Any?, body: () -> Unit) = Unit",
+            )
 
-        assertEquals(0, createRule(TestConfig()).lint(source).size)
+        assertEquals(0, createRule(TestConfig()).lint(source, dependencyContents = decoys).size)
     }
 
     @Test
     fun `accepts configured lambda parameter names`() {
-        val source = "@Composable fun Example(onValueSettled: () -> Unit) {}"
+        val source =
+            "import androidx.compose.runtime.Composable\n" +
+                "@Composable fun Example(onValueSettled: () -> Unit) {}"
         val createRule = detektRuleFactory("ParameterNaming")
 
         assertEquals(1, createRule(TestConfig()).lint(source).size)
@@ -335,6 +370,7 @@ class ComposeRulesConfigurationTest {
         val source =
             """
             import org.jetbrains.compose.swing.tooling.Preview
+            import androidx.compose.runtime.Composable
 
             @Preview @Composable private fun PreviewExample() {}
             """.trimIndent()
@@ -350,7 +386,10 @@ class ComposeRulesConfigurationTest {
     fun `detekt annotation exclusions remain available`() {
         val source =
             """
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.components.Label
+
+            annotation class Ignored
 
             @Ignored @Composable fun Example() { Label("text") }
             """.trimIndent()

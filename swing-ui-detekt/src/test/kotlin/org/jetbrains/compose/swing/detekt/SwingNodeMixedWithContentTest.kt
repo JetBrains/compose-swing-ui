@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -33,8 +32,15 @@ class SwingNodeMixedWithContentTest {
     }
 
     @Test
+    fun `does not report a body whose call does not resolve`() {
+        val source = "$HEADER\n@Composable fun Show() { SwingNode({ JPanel() }); Missing { JPanel() } }"
+
+        assertEquals(emptyList(), positionsIn(source, allowCompilationErrors = true), "an unresolved call")
+    }
+
+    @Test
     fun `names the function and what to do`() {
-        val finding = lint("$HEADER\n@Composable fun Show() { SwingNode { JPanel() }; Label(\"x\") }").single()
+        val finding = lint("$HEADER\n@Composable fun Show() { SwingNode({ JPanel() }); Label(\"x\") }").single()
 
         assertEquals(
             "`Show` emits a raw Swing component together with other content. A Swing component placed directly " +
@@ -49,9 +55,9 @@ class SwingNodeMixedWithContentTest {
     fun `reports a compiled library widget next to a node`() {
         val source =
             "$HEADER\nimport org.jetbrains.compose.swing.components.ProgressBar\n" +
-                "@Composable fun Show() { SwingNode { JPanel() }; ProgressBar(0) }"
+                "@Composable fun Show() { SwingNode({ JPanel() }); ProgressBar(0) }"
 
-        assertEquals(listOf("SwingNode { JPanel() }"), positionsIn(source))
+        assertEquals(listOf("SwingNode({ JPanel() })"), positionsIn(source))
     }
 
     @Test
@@ -67,16 +73,24 @@ class SwingNodeMixedWithContentTest {
         assertEquals(listOf("MenuNode(factory = { JMenuItem(\"Custom\") })"), positionsIn(source))
     }
 
-    private fun positionsIn(source: String): List<String> =
-        lint(source).map { positionOf(source, it.entity.location.text.start, it.entity.location.text.end) }
+    private fun positionsIn(
+        source: String,
+        allowCompilationErrors: Boolean = false,
+    ): List<String> =
+        lint(source, allowCompilationErrors).map {
+            positionOf(source, it.entity.location.text.start, it.entity.location.text.end)
+        }
 
-    private fun lint(source: String) =
-        assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("SwingNodeMixedWithContent"))
-            .lintWithContext(
-                environment,
-                source,
-                *CONTEXT_STUBS,
-            )
+    private fun lint(
+        source: String,
+        allowCompilationErrors: Boolean = false,
+    ) = assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("SwingNodeMixedWithContent"))
+        .lintWithContext(
+            environment,
+            source,
+            *CONTEXT_STUBS,
+            allowCompilationErrors = allowCompilationErrors,
+        )
 
     companion object {
         private val environment = createEnvironment()
@@ -129,43 +143,43 @@ import sample.support.rememberRenderer
                     "sequential calls, once at the first",
                     """
                     @Composable fun Show() {
-                        SwingNode { JPanel() }
-                        SwingNode { JPanel() }
+                        SwingNode({ JPanel() })
+                        SwingNode({ JPanel() })
                     }
                     """.trimIndent(),
-                    listOf("SwingNode { JPanel() } #1"),
+                    listOf("SwingNode({ JPanel() }) #1"),
                 ),
                 Arguments.of(
                     "repeated calls, once at the first",
                     """
                     @Composable fun Show() {
-                        SwingNode { JPanel() }
-                        SwingNode { JPanel() }
-                        SwingNode { JPanel() }
+                        SwingNode({ JPanel() })
+                        SwingNode({ JPanel() })
+                        SwingNode({ JPanel() })
                     }
                     """.trimIndent(),
-                    listOf("SwingNode { JPanel() } #1"),
+                    listOf("SwingNode({ JPanel() }) #1"),
                 ),
                 Arguments.of(
                     "calls in separate when branches",
                     """
                     @Composable fun Show(a: Boolean) {
                         when (a) {
-                            true -> SwingNode { JPanel() }
-                            false -> MenuNode { JPanel() }
+                            true -> SwingNode({ JPanel() })
+                            false -> MenuNode({ JPanel() })
                         }
                     }
                     """.trimIndent(),
-                    listOf("SwingNode { JPanel() }"),
+                    listOf("SwingNode({ JPanel() })"),
                 ),
                 Arguments.of(
                     "calls in separate if branches",
                     """
                     @Composable fun Show(flag: Boolean) {
-                        if (flag) SwingNode { JPanel() } else SwingNode { JPanel() }
+                        if (flag) SwingNode({ JPanel() }) else SwingNode({ JPanel() })
                     }
                     """.trimIndent(),
-                    listOf("SwingNode { JPanel() } #1"),
+                    listOf("SwingNode({ JPanel() }) #1"),
                 ),
             )
 
@@ -176,31 +190,41 @@ import sample.support.rememberRenderer
                     """
                     @Composable fun Show() {
                         SwingNode({ JPanel() }) {
-                            SwingNode { JPanel() }
+                            SwingNode({ JPanel() })
                         }
                     }
                     """.trimIndent(),
-                    listOf("SwingNode({ JPanel() }) {\n        SwingNode { JPanel() }\n    }"),
+                    listOf("SwingNode({ JPanel() }) {\n        SwingNode({ JPanel() })\n    }"),
                 ),
                 Arguments.of(
                     "a MenuNode followed by a SwingNode",
                     """
                     @Composable fun Show() {
-                        MenuNode { JPanel() }
-                        SwingNode { JPanel() }
+                        MenuNode({ JPanel() })
+                        SwingNode({ JPanel() })
                     }
                     """.trimIndent(),
-                    listOf("MenuNode { JPanel() }"),
+                    listOf("MenuNode({ JPanel() })"),
                 ),
                 Arguments.of(
                     "a claim with child content and a SwingNode",
-                    "@Composable fun Show() { ExistingSwingNode(JPanel()) { Label(\"x\") }; SwingNode { JPanel() } }",
-                    listOf("ExistingSwingNode(JPanel()) { Label(\"x\") }"),
+                    """
+                    @Composable fun Show() {
+                        ExistingSwingNode<JPanel, _, JPanel>({ this }) { Label("x") }
+                        SwingNode({ JPanel() })
+                    }
+                    """.trimIndent(),
+                    listOf("ExistingSwingNode<JPanel, _, JPanel>({ this }) { Label(\"x\") }"),
                 ),
                 Arguments.of(
                     "an ExistingSwingNode and a SwingNode",
-                    "@Composable fun Show() { ExistingSwingNode(JPanel()); SwingNode { JPanel() } }",
-                    listOf("ExistingSwingNode(JPanel())"),
+                    """
+                    @Composable fun Show() {
+                        ExistingSwingNode<JPanel, _, JPanel>({ this })
+                        SwingNode({ JPanel() })
+                    }
+                    """.trimIndent(),
+                    listOf("ExistingSwingNode<JPanel, _, JPanel>({ this })"),
                 ),
             )
 
@@ -208,33 +232,33 @@ import sample.support.rememberRenderer
             listOf(
                 Arguments.of(
                     "a node beside a Unit content slot invoked through a typealias",
-                    "@Composable fun Show(content: UnitSlot) { SwingNode { JPanel() }; content() }",
-                    listOf("SwingNode { JPanel() }"),
+                    "@Composable fun Show(content: UnitSlot) { SwingNode({ JPanel() }); content() }",
+                    listOf("SwingNode({ JPanel() })"),
                 ),
                 Arguments.of(
                     "a node beside a lambda that an inline parameter takes",
                     """
                     @Composable fun Show() {
-                        SwingNode { JPanel() }
+                        SwingNode({ JPanel() })
                         immediate { Label("x") }
                     }
                     """.trimIndent(),
-                    listOf("SwingNode { JPanel() }"),
+                    listOf("SwingNode({ JPanel() })"),
                 ),
                 Arguments.of(
                     "a node beside a lambda that a crossinline parameter takes",
                     """
                     @Composable fun Show() {
-                        SwingNode { JPanel() }
+                        SwingNode({ JPanel() })
                         later { Label("x") }
                     }
                     """.trimIndent(),
-                    listOf("SwingNode { JPanel() }"),
+                    listOf("SwingNode({ JPanel() })"),
                 ),
                 Arguments.of(
                     "a node in a node's content lambda beside a composable",
-                    "@Composable fun Show() { SwingNode({ JPanel() }) { SwingNode { JPanel() } }; Label(\"x\") }",
-                    listOf("SwingNode({ JPanel() }) { SwingNode { JPanel() } }"),
+                    "@Composable fun Show() { SwingNode({ JPanel() }) { SwingNode({ JPanel() }) }; Label(\"x\") }",
+                    listOf("SwingNode({ JPanel() }) { SwingNode({ JPanel() }) }"),
                 ),
             )
 
@@ -244,42 +268,42 @@ import sample.support.rememberRenderer
                     "a node beside a content slot invocation in a layout",
                     """
                     @Composable fun Show(content: @Composable () -> Unit) {
-                        Column { content(); SwingNode { JPanel() } }
+                        Column { content(); SwingNode({ JPanel() }) }
                     }
                     """.trimIndent(),
-                    listOf("SwingNode { JPanel() }"),
+                    listOf("SwingNode({ JPanel() })"),
                 ),
                 Arguments.of(
                     "a node before a library composable in a layout",
-                    "@Composable fun Show() { Column { SwingNode { JPanel() }; Label(\"x\") } }",
-                    listOf("SwingNode { JPanel() }"),
+                    "@Composable fun Show() { Column { SwingNode({ JPanel() }); Label(\"x\") } }",
+                    listOf("SwingNode({ JPanel() })"),
                 ),
                 Arguments.of(
                     "a lone node inside a layout",
-                    "@Composable fun Show() { Column { SwingNode { JPanel() } } }",
-                    listOf("SwingNode { JPanel() }"),
+                    "@Composable fun Show() { Column { SwingNode({ JPanel() }) } }",
+                    listOf("SwingNode({ JPanel() })"),
                 ),
                 Arguments.of(
                     "a node in one when branch and a composable in another",
                     """
                     @Composable fun Show(k: Int) {
                         when (k) {
-                            0 -> SwingNode { JPanel() }
+                            0 -> SwingNode({ JPanel() })
                             else -> Label("x")
                         }
                     }
                     """.trimIndent(),
-                    listOf("SwingNode { JPanel() }"),
+                    listOf("SwingNode({ JPanel() })"),
                 ),
                 Arguments.of(
                     "a node in key beside a composable",
-                    "@Composable fun Show(id: Int) { key(id) { SwingNode { JPanel() } }; Label(\"x\") }",
-                    listOf("SwingNode { JPanel() }"),
+                    "@Composable fun Show(id: Int) { key(id) { SwingNode({ JPanel() }) }; Label(\"x\") }",
+                    listOf("SwingNode({ JPanel() })"),
                 ),
                 Arguments.of(
                     "a node beside the content of a VirtualSwingNode",
-                    "@Composable fun Show() { VirtualSwingNode { Label(\"x\") }; SwingNode { JPanel() } }",
-                    listOf("SwingNode { JPanel() }"),
+                    "@Composable fun Show() { VirtualSwingNode { Label(\"x\") }; SwingNode({ JPanel() }) }",
+                    listOf("SwingNode({ JPanel() })"),
                 ),
             )
 
@@ -287,27 +311,27 @@ import sample.support.rememberRenderer
             listOf(
                 Arguments.of(
                     "a library composable before a node",
-                    "@Composable fun Show() { Label(\"a\"); SwingNode { JPanel() } }",
-                    listOf("SwingNode { JPanel() }"),
+                    "@Composable fun Show() { Label(\"a\"); SwingNode({ JPanel() }) }",
+                    listOf("SwingNode({ JPanel() })"),
                 ),
                 Arguments.of(
                     "a node beside a helper that emits content through another helper",
                     """
                     @Composable fun EmitLabel() { Label("x") }
                     @Composable fun Helper() { EmitLabel() }
-                    @Composable fun Show() { SwingNode { JPanel() }; Helper() }
+                    @Composable fun Show() { SwingNode({ JPanel() }); Helper() }
                     """.trimIndent(),
-                    listOf("SwingNode { JPanel() }"),
+                    listOf("SwingNode({ JPanel() })"),
                 ),
                 Arguments.of(
                     "a node before a content slot invocation",
-                    "@Composable fun Show(content: @Composable () -> Unit) { SwingNode { JPanel() }; content() }",
-                    listOf("SwingNode { JPanel() }"),
+                    "@Composable fun Show(content: @Composable () -> Unit) { SwingNode({ JPanel() }); content() }",
+                    listOf("SwingNode({ JPanel() })"),
                 ),
                 Arguments.of(
                     "a claim beside a composable",
-                    "@Composable fun Show() { ExistingSwingNode(JPanel()); Label(\"x\") }",
-                    listOf("ExistingSwingNode(JPanel())"),
+                    "@Composable fun Show() { ExistingSwingNode<JPanel, _, JPanel>({ this }); Label(\"x\") }",
+                    listOf("ExistingSwingNode<JPanel, _, JPanel>({ this })"),
                 ),
             )
 
@@ -315,26 +339,26 @@ import sample.support.rememberRenderer
             listOf(
                 Arguments.of(
                     "a bare group of nodes in a layout",
-                    "@Composable fun Show() { Column { SwingNode { JPanel() }; MenuNode { JPanel() } } }",
-                    listOf("SwingNode { JPanel() }"),
+                    "@Composable fun Show() { Column { SwingNode({ JPanel() }); MenuNode({ JPanel() }) } }",
+                    listOf("SwingNode({ JPanel() })"),
                 ),
                 Arguments.of(
                     "a member composable",
                     """
                     class Host {
-                        @Composable fun Show() { Label("x"); SwingNode { JPanel() } }
+                        @Composable fun Show() { Label("x"); SwingNode({ JPanel() }) }
                     }
                     """.trimIndent(),
-                    listOf("SwingNode { JPanel() }"),
+                    listOf("SwingNode({ JPanel() })"),
                 ),
                 Arguments.of(
                     "a local composable function",
                     """
                     fun host() {
-                        @Composable fun Show() { Label("x"); SwingNode { JPanel() } }
+                        @Composable fun Show() { Label("x"); SwingNode({ JPanel() }) }
                     }
                     """.trimIndent(),
-                    listOf("SwingNode { JPanel() }"),
+                    listOf("SwingNode({ JPanel() })"),
                 ),
                 Arguments.of(
                     "a composable getter",
@@ -342,31 +366,31 @@ import sample.support.rememberRenderer
                     val shown: Unit
                         @Composable get() {
                             Label("x")
-                            SwingNode { JPanel() }
+                            SwingNode({ JPanel() })
                         }
                     """.trimIndent(),
-                    listOf("SwingNode { JPanel() }"),
+                    listOf("SwingNode({ JPanel() })"),
                 ),
                 Arguments.of(
                     "two calls in a composable getter",
                     """
                     val shown: Unit
                         @Composable get() {
-                            SwingNode { JPanel() }
-                            SwingNode { JPanel() }
+                            SwingNode({ JPanel() })
+                            SwingNode({ JPanel() })
                         }
                     """.trimIndent(),
-                    listOf("SwingNode { JPanel() } #1"),
+                    listOf("SwingNode({ JPanel() }) #1"),
                 ),
                 Arguments.of(
                     "an import alias of SwingNode",
-                    "@Composable fun Show() { Label(\"x\"); RawNode { JPanel() } }",
-                    listOf("RawNode { JPanel() }"),
+                    "@Composable fun Show() { Label(\"x\"); RawNode({ JPanel() }) }",
+                    listOf("RawNode({ JPanel() })"),
                 ),
                 Arguments.of(
                     "an import alias of ExistingSwingNode beside a composable",
-                    "@Composable fun Show() { Claim(JPanel()); Label(\"x\") }",
-                    listOf("Claim(JPanel())"),
+                    "@Composable fun Show() { Claim<JPanel, _, JPanel>({ this }); Label(\"x\") }",
+                    listOf("Claim<JPanel, _, JPanel>({ this })"),
                 ),
             )
 
@@ -374,13 +398,13 @@ import sample.support.rememberRenderer
             listOf(
                 Arguments.of(
                     "a claim with child content",
-                    "@Composable fun Show() { ExistingSwingNode(JPanel()) { Label(\"Child\") } }",
+                    "@Composable fun Show() { ExistingSwingNode<JPanel, _, JPanel>({ this }) { Label(\"Child\") } }",
                 ),
                 Arguments.of(
                     "claims with child content",
                     "@Composable fun Show() {\n" +
-                        "    ExistingSwingNode(JPanel()) { Label(\"a\") }\n" +
-                        "    ExistingSwingNode(JPanel())\n" +
+                        "    ExistingSwingNode<JPanel, _, JPanel>({ this }) { Label(\"a\") }\n" +
+                        "    ExistingSwingNode<JPanel, _, JPanel>({ this })\n" +
                         "}",
                 ),
             )
@@ -400,17 +424,17 @@ import sample.support.rememberRenderer
 
         private fun passedNodeOnly(): List<Arguments> =
             listOf(
-                Arguments.of("a call", "@Composable fun Show() { SwingNode { JPanel() } }"),
+                Arguments.of("a call", "@Composable fun Show() { SwingNode({ JPanel() }) }"),
                 Arguments.of(
                     "a node before the invocation of a plain function value",
-                    "@Composable fun Show(action: () -> Unit) { SwingNode { JPanel() }; action() }",
+                    "@Composable fun Show(action: () -> Unit) { SwingNode({ JPanel() }); action() }",
                 ),
                 Arguments.of(
                     "a call inside a loop",
                     """
                     @Composable fun Show() {
                         for (i in 0..2) {
-                            SwingNode { JPanel() }
+                            SwingNode({ JPanel() })
                         }
                     }
                     """.trimIndent(),
@@ -425,18 +449,27 @@ import sample.support.rememberRenderer
                 ),
                 Arguments.of(
                     "a claim in the content lambda of the node",
-                    "@Composable fun Show() { SwingNode({ JPanel() }) { ExistingSwingNode(JPanel()) } }",
+                    """
+                    @Composable fun Show() {
+                        SwingNode({ JPanel() }) { ExistingSwingNode<JPanel, _, JPanel>({ this }) }
+                    }
+                    """.trimIndent(),
                 ),
                 Arguments.of(
                     "claims and nothing else",
-                    "@Composable fun Show() { ExistingSwingNode(JPanel()); ExistingSwingNode(JPanel()) }",
+                    """
+                    @Composable fun Show() {
+                        ExistingSwingNode<JPanel, _, JPanel>({ this })
+                        ExistingSwingNode<JPanel, _, JPanel>({ this })
+                    }
+                    """.trimIndent(),
                 ),
                 Arguments.of(
                     "two calls split across two local composable functions",
                     """
                     @Composable fun Show() {
-                        @Composable fun First() { SwingNode { JPanel() } }
-                        @Composable fun Second() { SwingNode { JPanel() } }
+                        @Composable fun First() { SwingNode({ JPanel() }) }
+                        @Composable fun Second() { SwingNode({ JPanel() }) }
                         First()
                         Second()
                     }
@@ -452,14 +485,14 @@ import sample.support.rememberRenderer
                     open class Host {
                         @Composable open fun Content() {}
                     }
-                    @Composable fun Show(host: Host) { SwingNode { JPanel() }; host.Content() }
+                    @Composable fun Show(host: Host) { SwingNode({ JPanel() }); host.Content() }
                     """.trimIndent(),
                 ),
                 Arguments.of(
                     "a node beside a composable with no available body",
                     """
                     @Composable external fun Observe()
-                    @Composable fun Show() { SwingNode { JPanel() }; Observe() }
+                    @Composable fun Show() { SwingNode({ JPanel() }); Observe() }
                     """.trimIndent(),
                 ),
                 Arguments.of(
@@ -468,7 +501,7 @@ import sample.support.rememberRenderer
                     @Composable fun Show(id: Int) {
                         val kept = remember { id }
                         SideEffect { }
-                        key(kept) { SwingNode { JPanel() } }
+                        key(kept) { SwingNode({ JPanel() }) }
                     }
                     """.trimIndent(),
                 ),
@@ -476,32 +509,32 @@ import sample.support.rememberRenderer
                     "a node beside a helper that only runs a side effect",
                     """
                     @Composable fun RunSideEffect() { SideEffect { } }
-                    @Composable fun Show() { SwingNode { JPanel() }; RunSideEffect() }
+                    @Composable fun Show() { SwingNode({ JPanel() }); RunSideEffect() }
                     """.trimIndent(),
                 ),
                 Arguments.of(
                     "a node beside a recursive helper that emits nothing",
                     """
                     @Composable fun Nested(again: Boolean) { if (again) Nested(false) }
-                    @Composable fun Show() { SwingNode { JPanel() }; Nested(true) }
+                    @Composable fun Show() { SwingNode({ JPanel() }); Nested(true) }
                     """.trimIndent(),
                 ),
                 Arguments.of(
                     "a node beside a separate root",
-                    "@Composable fun Show() { SwingNode { JPanel() }; Dialog { Label(\"x\") } }",
+                    "@Composable fun Show() { SwingNode({ JPanel() }); Dialog(onCloseRequest = {}) { Label(\"x\") } }",
                 ),
                 Arguments.of(
                     "a node beside a lambda that a value-returning call takes",
                     """
                     @Composable fun Show() {
                         val renderer = rememberRenderer { Label("x") }
-                        SwingNode { JPanel() }
+                        SwingNode({ JPanel() })
                     }
                     """.trimIndent(),
                 ),
                 Arguments.of(
                     "a node beside a lambda that a constructor takes",
-                    "@Composable fun Show() { val demand = OnDemand { Label(\"x\") }; SwingNode { JPanel() } }",
+                    "@Composable fun Show() { val demand = OnDemand { Label(\"x\") }; SwingNode({ JPanel() }) }",
                 ),
             )
 
@@ -509,11 +542,21 @@ import sample.support.rememberRenderer
             listOf(
                 Arguments.of(
                     "a node beside a node in a separate root",
-                    "@Composable fun Show() { SwingNode { JPanel() }; Dialog { SwingNode { JPanel() } } }",
+                    """
+                    @Composable fun Show() {
+                        SwingNode({ JPanel() })
+                        Dialog(onCloseRequest = {}) { SwingNode({ JPanel() }) }
+                    }
+                    """.trimIndent(),
                 ),
                 Arguments.of(
                     "nodes in separate roots",
-                    "@Composable fun Show() { Dialog { SwingNode { JPanel() } }; Dialog { SwingNode { JPanel() } } }",
+                    """
+                    @Composable fun Show() {
+                        Dialog(onCloseRequest = {}) { SwingNode({ JPanel() }) }
+                        Dialog(onCloseRequest = {}) { SwingNode({ JPanel() }) }
+                    }
+                    """.trimIndent(),
                 ),
             )
 
@@ -523,8 +566,8 @@ import sample.support.rememberRenderer
                     "a node beside a node in a lambda that a value-returning call takes",
                     """
                     @Composable fun Show() {
-                        val renderer = rememberRenderer { SwingNode { JPanel() } }
-                        SwingNode { JPanel() }
+                        val renderer = rememberRenderer { SwingNode({ JPanel() }) }
+                        SwingNode({ JPanel() })
                     }
                     """.trimIndent(),
                 ),
@@ -532,8 +575,8 @@ import sample.support.rememberRenderer
                     "a node beside a node in a lambda that a constructor takes",
                     """
                     @Composable fun Show() {
-                        val demand = OnDemand { SwingNode { JPanel() } }
-                        SwingNode { JPanel() }
+                        val demand = OnDemand { SwingNode({ JPanel() }) }
+                        SwingNode({ JPanel() })
                     }
                     """.trimIndent(),
                 ),
@@ -546,7 +589,7 @@ import sample.support.rememberRenderer
                     """
                     @Composable fun Show() {
                         val body: @Composable () -> Unit = { Label("x") }
-                        SwingNode { JPanel() }
+                        SwingNode({ JPanel() })
                     }
                     """.trimIndent(),
                 ),
@@ -555,7 +598,7 @@ import sample.support.rememberRenderer
                     """
                     @Composable fun Show(text: @Composable () -> String) {
                         val s = text()
-                        SwingNode { JPanel() }
+                        SwingNode({ JPanel() })
                     }
                     """.trimIndent(),
                 ),
@@ -564,7 +607,7 @@ import sample.support.rememberRenderer
                     """
                     @Composable fun Show(text: TextSlot) {
                         val s = text()
-                        SwingNode { JPanel() }
+                        SwingNode({ JPanel() })
                     }
                     """.trimIndent(),
                 ),
@@ -577,7 +620,7 @@ import sample.support.rememberRenderer
                     """
                     @Composable fun Show() {
                         val slot = deferred { Label("x") }
-                        SwingNode { JPanel() }
+                        SwingNode({ JPanel() })
                     }
                     """.trimIndent(),
                 ),
@@ -592,7 +635,7 @@ import sample.support.rememberRenderer
                 Arguments.of(
                     "a call to a composable that wraps a node",
                     """
-                    @Composable fun Wrapper() { SwingNode { JPanel() } }
+                    @Composable fun Wrapper() { SwingNode({ JPanel() }) }
                     @Composable fun Show() { Column { Label("x"); Wrapper() } }
                     """.trimIndent(),
                 ),
@@ -601,7 +644,7 @@ import sample.support.rememberRenderer
                     """
                     @Composable fun Show() {
                         @Composable fun Caption() { Label("x") }
-                        SwingNode { JPanel() }
+                        SwingNode({ JPanel() })
                     }
                     """.trimIndent(),
                 ),
@@ -609,7 +652,7 @@ import sample.support.rememberRenderer
                     "a call inside an anonymous object",
                     """
                     @Composable fun Show() {
-                        SwingNode { JPanel() }
+                        SwingNode({ JPanel() })
                         val holder = object {
                             fun make() { Label("x") }
                         }
@@ -620,25 +663,21 @@ import sample.support.rememberRenderer
                     "a composable lambda outside a named composable function",
                     """
                     fun setContent(content: @Composable () -> Unit) {}
-                    fun host() { setContent { Column { SwingNode { JPanel() } } } }
+                    fun host() { setContent { Column { SwingNode({ JPanel() }) } } }
                     """.trimIndent(),
                 ),
                 Arguments.of(
                     "a function that is not composable",
-                    "fun show() { SwingNode { JPanel() }; SwingNode { JPanel() } }",
+                    "fun show() { SwingNode({ JPanel() }); SwingNode({ JPanel() }) }",
                 ),
                 Arguments.of(
                     "a SwingNode declared in another package",
                     """
                     @Composable fun Show() {
-                        SwingNode { JPanel() }
+                        SwingNode({ JPanel() })
                         other.SwingNode { JPanel() }
                     }
                     """.trimIndent(),
-                ),
-                Arguments.of(
-                    "an unresolved call",
-                    "@Composable fun Show() { SwingNode { JPanel() }; Missing { JPanel() } }",
                 ),
             )
     }
@@ -646,67 +685,6 @@ import sample.support.rememberRenderer
 
 private val CONTEXT_STUBS: Array<String> =
     arrayOf(
-        COMPOSABLE_STUBS,
-        """
-package androidx.compose.runtime
-
-@Composable
-public inline fun <T> remember(calculation: () -> T): T = calculation()
-
-@Composable
-public inline fun <T> key(vararg keys: Any?, block: @Composable () -> T): T = block()
-
-@Composable
-public fun SideEffect(effect: () -> Unit) {}
-""",
-        """
-package org.jetbrains.compose.swing.node
-
-import androidx.compose.runtime.Composable
-import java.awt.Component
-
-@Composable
-public fun <T : Component> SwingNode(factory: () -> T) {}
-
-@Composable
-public fun <T : Component> SwingNode(factory: () -> T, content: @Composable () -> Unit) {}
-
-@Composable
-public fun <T : Component> MenuNode(factory: () -> T) {}
-
-@Composable
-public fun <T : Component> ExistingSwingNode(component: T) {}
-
-@Composable
-public fun <T : Component> ExistingSwingNode(component: T, content: @Composable () -> Unit) {}
-
-@Composable
-public fun VirtualSwingNode(content: @Composable () -> Unit) {}
-""",
-        """
-package org.jetbrains.compose.swing.foundation.layout
-
-import androidx.compose.runtime.Composable
-
-@Composable
-public external fun Column(content: @Composable () -> Unit): Unit
-""",
-        """
-package org.jetbrains.compose.swing.components
-
-import androidx.compose.runtime.Composable
-
-@Composable
-public external fun Label(text: String): Unit
-""",
-        """
-package org.jetbrains.compose.swing.window
-
-import androidx.compose.runtime.Composable
-
-@Composable
-public fun Dialog(content: @Composable () -> Unit) {}
-""",
         """
 package sample.support
 

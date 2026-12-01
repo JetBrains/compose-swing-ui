@@ -2,7 +2,6 @@
 package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.api.Finding
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -30,8 +29,9 @@ class SwingNodeUpdateConditionalCallTest {
     fun `does not report unconditional or unrelated calls`(
         label: String,
         body: String,
+        allowCompilationErrors: Boolean,
     ) {
-        assertEquals(emptyList(), lint(source(body)), label)
+        assertEquals(emptyList(), lint(source(body), allowCompilationErrors), label)
     }
 
     private fun source(body: String): String =
@@ -40,31 +40,30 @@ class SwingNodeUpdateConditionalCallTest {
         import org.jetbrains.compose.swing.node.*
         import org.jetbrains.compose.swing.node.SwingNode
         import org.jetbrains.compose.swing.node.SwingNode as Alias
+        import org.jetbrains.compose.swing.node.rememberMirrorState
+        import androidx.compose.runtime.Composable
+        @Composable
         fun sample(flag: Boolean, other: SwingNodeUpdater<JLabel>, nullable: String?) {
+            val mirror = rememberMirrorState("")
             $body
         }
         """.trimIndent()
 
-    private fun lint(code: String): List<Finding> =
+    private fun lint(
+        code: String,
+        allowCompilationErrors: Boolean = false,
+    ): List<Finding> =
         assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("SwingNodeUpdateConditionalCall"))
             .lintWithContext(
                 environment,
                 code,
-                COMPOSABLE_STUBS,
-                NODE_UPDATER_STUBS,
-                UPDATING_NODE_STUBS,
+                // declare(String) is not in the library; the unrelated-declare case relies on it being absent.
                 """
                 package org.jetbrains.compose.swing.node
                 import java.awt.Component
-                class MirrorState<V>
-                fun <C : Component, V> SwingNodeUpdater<C>.declare(
-                    value: V,
-                    mirror: MirrorState<V>,
-                    read: C.() -> V,
-                    write: C.(V) -> Unit,
-                ) {}
                 fun <C : Component> SwingNodeUpdater<C>.declare(debug: String) {}
                 """.trimIndent(),
+                allowCompilationErrors = allowCompilationErrors,
             )
 
     @Test
@@ -79,7 +78,7 @@ class SwingNodeUpdateConditionalCallTest {
             """.trimIndent()
         val finding =
             assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("SwingNodeUpdateConditionalCall"))
-                .lintWithContext(environment, code, COMPOSABLE_STUBS, NODE_UPDATER_STUBS, UPDATING_NODE_STUBS)
+                .lintWithContext(environment, code)
                 .single()
         assertEquals(
             "This `set` call does not run on every recomposition. " +
@@ -103,7 +102,7 @@ class SwingNodeUpdateConditionalCallTest {
             """.trimIndent()
         val finding =
             assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("SwingNodeUpdateConditionalCall"))
-                .lintWithContext(environment, code, COMPOSABLE_STUBS, NODE_UPDATER_STUBS, UPDATING_NODE_STUBS)
+                .lintWithContext(environment, code)
                 .single()
         assertEquals(
             "An early return from `update` can skip this `set` call. " +
@@ -127,7 +126,7 @@ class SwingNodeUpdateConditionalCallTest {
             """.trimIndent()
         val finding =
             assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("SwingNodeUpdateConditionalCall"))
-                .lintWithContext(environment, code, COMPOSABLE_STUBS, NODE_UPDATER_STUBS, UPDATING_NODE_STUBS)
+                .lintWithContext(environment, code)
                 .single()
         assertEquals(
             "An early return from `update` can skip this `set` call. " +
@@ -169,8 +168,8 @@ class SwingNodeUpdateConditionalCallTest {
                 reportedCase("when subject", "when (set(1) {}) { else -> Unit }", "set(1) {}"),
                 reportedCase(
                     "declare",
-                    "if (flag) declare(\"x\", MirrorState<String>(), { \"\" }, { })",
-                    "declare(\"x\", MirrorState<String>(), { \"\" }, { })",
+                    "if (flag) declare(\"x\", mirror, { \"\" }, { })",
+                    "declare(\"x\", mirror, { \"\" }, { })",
                 ),
                 reportedCase("block expression", "set(1, block = if (flag) { set(2) {}; {} } else ({}))", "set(2) {}"),
                 reportedCase("parenthesized", "if (flag) (set(1) {})", "set(1) {}"),
@@ -190,15 +189,15 @@ class SwingNodeUpdateConditionalCallTest {
                 case("value", "set(if (flag) 1 else 2) {}"),
                 case("own block", "set(1) { if (flag) this@SwingNode.set(2) {} }"),
                 case("other receiver", "if (flag) other.set(1) {}"),
-                case("unresolved", "if (flag) missing(1)"),
+                case("unresolved", "if (flag) missing(1)", allowCompilationErrors = true),
                 case(
                     "unconditional",
-                    "set(1) {}; update(2) {}; declare(\"x\", MirrorState<String>(), { \"\" }, { })",
+                    "set(1) {}; update(2) {}; declare(\"x\", mirror, { \"\" }, { })",
                 ),
                 case("unrelated declare", "if (flag) declare(\"x\")"),
-                case("foreign declare", "if (flag) other.declare(\"x\", MirrorState<String>(), { \"\" }, { })"),
-                case("unresolved argument", "if (flag) set(missing) {}"),
-                case("unresolved receiver", "if (flag) missing.set(1) {}"),
+                case("foreign declare", "if (flag) other.declare(\"x\", mirror, { \"\" }, { })"),
+                case("unresolved argument", "if (flag) set(missing) {}", allowCompilationErrors = true),
+                case("unresolved receiver", "if (flag) missing.set(1) {}", allowCompilationErrors = true),
                 case("direct parenthesized", "(set(1) {}); label@ set(2) {}; (this@SwingNode.set(3) {})"),
                 case("qualified direct call", "this@SwingNode.set(1) {}"),
                 case("return from another lambda", "listOf(1).forEach { return@forEach }; set(1) {}"),
@@ -228,6 +227,8 @@ class SwingNodeUpdateConditionalCallTest {
         private fun case(
             label: String,
             body: String,
-        ): Arguments = Arguments.of(label, "SwingNode(factory = { JLabel() }, update = { $body })")
+            allowCompilationErrors: Boolean = false,
+        ): Arguments =
+            Arguments.of(label, "SwingNode(factory = { JLabel() }, update = { $body })", allowCompilationErrors)
     }
 }

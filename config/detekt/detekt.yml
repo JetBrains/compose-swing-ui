@@ -110,6 +110,14 @@ style:
         reason: 'A rule in this package stays independent of detekt; the adapters in the detekt package carry it there.'
       - value: 'io.nlopez.compose.rules.detekt.*'
         reason: 'compose-rules'' detekt classes extend detekt''s Rule, so a rule in this package must not depend on them either.'
+  ForbiddenImport/tests:
+    active: true
+    includes: ['**/swing-ui-detekt/src/test/**']
+    forbiddenImports:
+      - value: 'dev.detekt.test.lintWithContext'
+        reason: 'use the local lintWithContext, which also checks that the snippet resolves'
+      - value: 'dev.detekt.test.lint'
+        reason: 'use the local lint, which also checks that the snippet resolves'
   ForbiddenImport/analysisApi:
     active: true
     # The ban on experimental Analysis API opt-ins applies to every source set.

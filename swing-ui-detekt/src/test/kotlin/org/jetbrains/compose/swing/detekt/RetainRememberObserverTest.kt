@@ -79,7 +79,7 @@ class RetainRememberObserverTest {
             }
             fun test() { retain { Foo() } }
             """.trimIndent()
-        assertEquals(0, RuntimeRuleLint.lint("RetainRememberObserver", source).size)
+        assertEquals(0, RuntimeRuleLint.lint("RetainRememberObserver", source, allowCompilationErrors = true).size)
     }
 
     @Test
@@ -97,6 +97,6 @@ class RetainRememberObserverTest {
             }
             fun test() { retain { Foo() } }
             """.trimIndent()
-        assertEquals(0, RuntimeRuleLint.lint("RetainRememberObserver", source).size)
+        assertEquals(0, RuntimeRuleLint.lint("RetainRememberObserver", source, allowCompilationErrors = true).size)
     }
 }

@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -18,8 +17,9 @@ class MultipleSwingModifierParametersTest {
         label: String,
         code: String,
         positions: List<String>,
+        allowCompilationErrors: Boolean,
     ) {
-        assertEquals(positions, lintPositions("$HEADER\n$code"), label)
+        assertEquals(positions, lintPositions("$HEADER\n$code", allowCompilationErrors), label)
     }
 
     @ParameterizedTest(name = "passes {0}")
@@ -127,20 +127,14 @@ class MultipleSwingModifierParametersTest {
         assertEquals(emptyList(), lintPositions(source))
     }
 
-    private fun lint(source: String) =
-        assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("MultipleSwingModifierParameters"))
-            .lintWithContext(
-                environment,
-                source,
-                COMPOSABLE_STUBS,
-                """
-package org.jetbrains.compose.swing.modifier
-
-interface SwingModifier {
-    companion object : SwingModifier
-}
-""",
-                """
+    private fun lint(
+        source: String,
+        allowCompilationErrors: Boolean = false,
+    ) = assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("MultipleSwingModifierParameters"))
+        .lintWithContext(
+            environment,
+            source,
+            """
 package other
 
 interface SwingModifier
@@ -150,11 +144,17 @@ interface Modifier
 @Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE)
 annotation class Composable
 """,
-            )
+            allowCompilationErrors = allowCompilationErrors,
+        )
 
     /** The source each finding points at, read off the offsets because the PSI is gone once the lint returns. */
-    private fun lintPositions(source: String): List<String> =
-        lint(source).map { positionOf(source, it.entity.location.text.start, it.entity.location.text.end) }
+    private fun lintPositions(
+        source: String,
+        allowCompilationErrors: Boolean = false,
+    ): List<String> =
+        lint(source, allowCompilationErrors).map {
+            positionOf(source, it.entity.location.text.start, it.entity.location.text.end)
+        }
 
     companion object {
         private val environment = createEnvironment()
@@ -170,7 +170,14 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
             label: String,
             code: String,
             vararg positions: String,
-        ): Arguments = Arguments.of(label, code.trimIndent(), positions.toList())
+        ): Arguments = Arguments.of(label, code.trimIndent(), positions.toList(), false)
+
+        /** expect/actual needs a multiplatform module, which the single-platform snippet check does not provide. */
+        private fun multiplatformCase(
+            label: String,
+            code: String,
+            vararg positions: String,
+        ): Arguments = Arguments.of(label, code.trimIndent(), positions.toList(), true)
 
         private fun clean(
             label: String,
@@ -284,7 +291,7 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
                 ),
                 case(
                     "a second chain in a function type property",
-                    "val content: @Composable (SwingModifier, SwingModifier) -> Unit = {}",
+                    "val content: @Composable (SwingModifier, SwingModifier) -> Unit = { _, _ -> }",
                     "SwingModifier #3",
                 ),
                 case(
@@ -458,7 +465,7 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
                     }
 
                     class Impl : Host {
-                        override val content: @Composable (SwingModifier, SwingModifier) -> Unit = {}
+                        override val content: @Composable (SwingModifier, SwingModifier) -> Unit = { _, _ -> }
                     }
                     """,
                     "SwingModifier #3",
@@ -491,7 +498,7 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 
         private fun reportedActuals(): List<Arguments> =
             listOf(
-                case(
+                multiplatformCase(
                     "an expect composable, once, not its actual",
                     """
                     @Composable expect fun Show(a: SwingModifier, b: SwingModifier)
@@ -500,7 +507,7 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
                     """,
                     "b: SwingModifier #1",
                 ),
-                case(
+                multiplatformCase(
                     "an expect function type, once, not its actual",
                     """
                     expect fun host(content: @Composable (SwingModifier, SwingModifier) -> Unit)
@@ -509,7 +516,7 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
                     """,
                     "SwingModifier #3",
                 ),
-                case(
+                multiplatformCase(
                     "an expect property's function type, once, not its actual constructor property",
                     """
                     expect class Host {

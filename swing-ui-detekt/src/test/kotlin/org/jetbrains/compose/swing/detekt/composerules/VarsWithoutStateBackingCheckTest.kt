@@ -241,7 +241,7 @@ class VarsWithoutStateBackingCheckTest {
             """,
             )
 
-        val findings = rule.lintWithAnalysisApi(code)
+        val findings = rule.lintWithAnalysisApi(code, allowCompilationErrors = true)
 
         assertTrue(findings.isEmpty())
     }

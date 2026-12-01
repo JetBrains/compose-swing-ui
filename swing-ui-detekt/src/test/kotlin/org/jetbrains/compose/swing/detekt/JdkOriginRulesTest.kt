@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -70,7 +69,7 @@ class JdkOriginRulesTest {
         ruleId: String,
         code: String,
     ) = assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule(ruleId))
-        .lintWithContext(environment, code, COMPOSABLE_STUBS, NODE_UPDATER_STUBS, UPDATING_NODE_STUBS)
+        .lintWithContext(environment, code)
 
     private fun source(body: String): String =
         """

@@ -445,7 +445,7 @@ class UnnecessaryComposableCheckTest {
             """,
             )
 
-        val findings = rule.lintWithAnalysisApi(code)
+        val findings = rule.lintWithAnalysisApi(code, allowCompilationErrors = true)
 
         assertTrue(findings.isEmpty())
     }
@@ -798,7 +798,7 @@ class UnnecessaryComposableCheckTest {
             """,
             )
 
-        val findings = rule.lintWithAnalysisApi(code)
+        val findings = rule.lintWithAnalysisApi(code, allowCompilationErrors = true)
 
         assertTrue(findings.isEmpty())
     }

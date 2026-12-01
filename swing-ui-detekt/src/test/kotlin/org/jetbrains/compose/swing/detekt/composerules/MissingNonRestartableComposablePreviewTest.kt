@@ -57,7 +57,7 @@ class MissingNonRestartableComposablePreviewTest {
                 val findings =
                     MissingNonRestartableComposable
                         .toDetektRule(Config.empty)
-                        .lintWithAnalysisApi(code, swingPreviewDependency, lookAlike)
+                        .lintWithAnalysisApi(code, lookAlike)
 
                 if (case.reported) {
                     assertTextLocations(findings, "Forwarding")
@@ -67,10 +67,3 @@ class MissingNonRestartableComposablePreviewTest {
             }
         }
 }
-
-internal val swingPreviewDependency: String =
-    """
-    package org.jetbrains.compose.swing.tooling
-
-    annotation class Preview
-    """.trimIndent()

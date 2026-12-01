@@ -2,18 +2,21 @@
 package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.api.Config
-import dev.detekt.test.lint
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.jetbrains.compose.swing.rules.animation.UnusedTransitionTargetState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class UnusedTransitionTargetStateTest {
-    private fun lint(source: String) = composeSwingRule("UnusedTransitionTargetState").lint(source)
+    private fun lint(
+        source: String,
+        allowCompilationErrors: Boolean = false,
+    ) = composeSwingRule("UnusedTransitionTargetState").lint(source, allowCompilationErrors = allowCompilationErrors)
 
-    private fun assertReported(source: String) =
-        assertEquals(1, lint(source).size, "expected one finding for:\n$source")
+    private fun assertReported(
+        source: String,
+        allowCompilationErrors: Boolean = false,
+    ) = assertEquals(1, lint(source, allowCompilationErrors).size, "expected one finding for:\n$source")
 
     private fun assertClean(source: String) =
         assertEquals(emptyList(), lint(source), "expected no finding for:\n$source")
@@ -23,10 +26,14 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.animation.core.Transition
             import org.jetbrains.compose.swing.animation.core.animateFloat
 
-            fun show(transition: Transition<State>) {
+            enum class State { Visible, Hidden }
+
+            @Composable
+            fun show(transition: Transition<State>, visible: Boolean) {
                 transition.animateFloat { if (visible) 1f else 0f }
             }
             """.trimIndent(),
@@ -53,10 +60,14 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.animation.core.Transition
             import org.jetbrains.compose.swing.animation.core.animateInt
 
-            fun show(transition: Transition<State>) {
+            enum class State { Visible, Hidden }
+
+            @Composable
+            fun show(transition: Transition<State>, visible: Boolean) {
                 transition.animateInt { state -> if (visible) 1 else 0 }
             }
             """.trimIndent(),
@@ -68,11 +79,16 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.animation.core.Transition
+            import org.jetbrains.compose.swing.animation.core.VectorConverter
             import org.jetbrains.compose.swing.animation.core.animateValue
 
+            enum class State { Visible, Hidden }
+
+            @Composable
             fun show(transition: Transition<State>) {
-                transition.animateValue(converter) { _ -> Offset }
+                transition.animateValue(Float.VectorConverter) { _ -> 1f }
             }
             """.trimIndent(),
         )
@@ -80,16 +96,20 @@ class UnusedTransitionTargetStateTest {
 
     @Test
     fun `reports an empty lambda`() {
+        // Deliberately invalid: an empty lambda returns Unit where the target value must be a Float.
         assertReported(
             """
             package sample
             import org.jetbrains.compose.swing.animation.core.Transition
             import org.jetbrains.compose.swing.animation.core.animateFloat
 
+            enum class State { Visible, Hidden }
+
             fun show(transition: Transition<State>) {
                 transition.animateFloat { }
             }
             """.trimIndent(),
+            allowCompilationErrors = true,
         )
     }
 
@@ -98,9 +118,13 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.animation.core.Transition
             import org.jetbrains.compose.swing.animation.core.animateFloat
 
+            enum class State { Visible, Hidden }
+
+            @Composable
             fun Transition<State>.show() {
                 animateFloat(label = "alpha") { 1f }
             }
@@ -113,11 +137,15 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.animation.core.Transition
             import org.jetbrains.compose.swing.animation.core.animateFloat
 
+            enum class State { Visible, Hidden }
+
+            @Composable
             fun show(transition: Transition<State>) {
-                transition.animateFloat { if (it == Visible) 1f else 0f }
+                transition.animateFloat { if (it == State.Visible) 1f else 0f }
             }
             """.trimIndent(),
         )
@@ -128,9 +156,13 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.animation.core.Transition
             import org.jetbrains.compose.swing.animation.core.animateInt
 
+            class State(val size: Int)
+
+            @Composable
             fun show(transition: Transition<State>) {
                 transition.animateInt { state -> state.size }
             }
@@ -143,9 +175,13 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.animation.core.Transition
             import org.jetbrains.compose.swing.animation.core.animateFloat
 
+            data class State(val alpha: Float, val visible: Boolean)
+
+            @Composable
             fun show(transition: Transition<State>) {
                 transition.animateFloat { (alpha, _) -> alpha }
             }
@@ -158,9 +194,14 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.animation.core.Transition
             import org.jetbrains.compose.swing.animation.core.animateFloat
+            import org.jetbrains.compose.swing.animation.core.spring
 
+            class State(val alpha: Float)
+
+            @Composable
             fun show(transition: Transition<State>) {
                 transition.animateFloat({ spring() }) { it.alpha }
             }
@@ -173,11 +214,19 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import org.jetbrains.compose.swing.animation.core.FiniteAnimationSpec
             import org.jetbrains.compose.swing.animation.core.Transition
             import org.jetbrains.compose.swing.animation.core.animateFloat
 
-            fun show(transition: Transition<State>) {
-                transition.animateFloat(converter, spec, label, targetValueByState)
+            enum class State { Visible, Hidden }
+
+            fun show(
+                transition: Transition<State>,
+                spec: Transition.Segment<State>.() -> FiniteAnimationSpec<Float>,
+                label: String,
+                targetValueByState: (State) -> Float,
+            ) {
+                transition.animateFloat(spec, label, targetValueByState)
             }
             """.trimIndent(),
         )
@@ -188,9 +237,17 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import androidx.compose.runtime.Composable
+            import org.jetbrains.compose.swing.animation.core.Animatable
+            import org.jetbrains.compose.swing.animation.core.AnimationVector1D
+            import org.jetbrains.compose.swing.animation.core.animateFloatAsState
 
-            fun show() {
+            suspend fun animate(animatable: Animatable<Float, AnimationVector1D>) {
                 animatable.animateTo(1f) { listOf("done") }
+            }
+
+            @Composable
+            fun show() {
                 animateFloatAsState(1f) { listOf("done") }
             }
             """.trimIndent(),
@@ -202,11 +259,15 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.animation.animateColor
             import org.jetbrains.compose.swing.animation.core.Transition
 
-            fun show(transition: Transition<State>) {
-                transition.animateColor { if (visible) Red else Blue }
+            enum class State { Visible, Hidden }
+
+            @Composable
+            fun show(transition: Transition<State>, visible: Boolean) {
+                transition.animateColor { if (visible) java.awt.Color.RED else java.awt.Color.BLUE }
             }
             """.trimIndent(),
         )
@@ -217,11 +278,15 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.animation.animateColor
             import org.jetbrains.compose.swing.animation.core.Transition
 
+            enum class State { Visible, Hidden }
+
+            @Composable
             fun show(transition: Transition<State>) {
-                transition.animateColor { if (it) Red else Blue }
+                transition.animateColor { if (it == State.Visible) java.awt.Color.RED else java.awt.Color.BLUE }
             }
             """.trimIndent(),
         )
@@ -232,10 +297,14 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.animation.animateColor
+            import org.jetbrains.compose.swing.animation.core.InfiniteRepeatableSpec
+            import org.jetbrains.compose.swing.animation.core.InfiniteTransition
 
-            fun show() {
-                infinite.animateColor(Red, Blue, spec) 
+            @Composable
+            fun show(infinite: InfiniteTransition, spec: InfiniteRepeatableSpec<java.awt.Color>) {
+                infinite.animateColor(java.awt.Color.RED, java.awt.Color.BLUE, spec)
             }
             """.trimIndent(),
         )
@@ -248,8 +317,14 @@ class UnusedTransitionTargetStateTest {
             package sample
             import org.jetbrains.compose.swing.animation.core.Transition
 
+            enum class State { Visible, Hidden }
+
+            class Offset
+
+            fun <S> Transition<S>.animateOffset(block: (S) -> Offset): Offset = error("unused")
+
             fun show(transition: Transition<State>) {
-                transition.animateOffset { Offset }
+                transition.animateOffset { Offset() }
             }
             """.trimIndent(),
         )
@@ -260,9 +335,17 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.animation.core.Transition
             import org.jetbrains.compose.swing.animation.core.animateFloat
 
+            enum class State { Visible, Hidden }
+
+            val items = listOf(1, 2)
+
+            fun use(value: Any) {}
+
+            @Composable
             fun show(transition: Transition<State>) {
                 transition.animateFloat { items.forEach { use(it) }; 1f }
             }
@@ -275,9 +358,17 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.animation.core.Transition
             import org.jetbrains.compose.swing.animation.core.animateFloat
 
+            enum class State { Visible, Hidden }
+
+            val items = listOf(1, 2)
+
+            fun use(value: Any) {}
+
+            @Composable
             fun show(transition: Transition<State>) {
                 transition.animateFloat { state -> items.forEach { state -> use(state) }; 1f }
             }
@@ -290,11 +381,19 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.animation.core.Transition
             import org.jetbrains.compose.swing.animation.core.animateFloat
 
+            enum class State { Visible, Hidden }
+
+            @Composable
             fun show(transition: Transition<State>) {
-                transition.animateFloat { state -> fun (state: Int) = state; 1f }
+                transition.animateFloat { state ->
+                    val read = fun(state: Int): Int = state
+                    read(0)
+                    1f
+                }
             }
             """.trimIndent(),
         )
@@ -305,10 +404,16 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.animation.core.Transition
             import org.jetbrains.compose.swing.animation.core.animateFloat
 
-            fun show(transition: Transition<State>) {
+            enum class State { Visible, Hidden }
+
+            class Holder(val state: Float)
+
+            @Composable
+            fun show(transition: Transition<State>, other: Holder) {
                 transition.animateFloat { state -> other.state }
             }
             """.trimIndent(),
@@ -320,9 +425,17 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.animation.core.Transition
             import org.jetbrains.compose.swing.animation.core.animateFloat
 
+            enum class State { Visible, Hidden }
+
+            val items = listOf(1, 2)
+
+            fun use(value: Any) {}
+
+            @Composable
             fun show(transition: Transition<State>) {
                 transition.animateFloat { state -> items.forEach { use(state) }; 1f }
             }
@@ -335,11 +448,19 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.animation.core.Transition
             import org.jetbrains.compose.swing.animation.core.animateFloat
 
+            enum class State { Visible, Hidden }
+
+            val items = listOf(1, 2)
+
+            fun use(value: Any) {}
+
+            @Composable
             fun show(transition: Transition<State>) {
-                transition.animateFloat { items.forEach { use(it) }; if (it) 1f else 0f }
+                transition.animateFloat { items.forEach { use(it) }; if (it == State.Visible) 1f else 0f }
             }
             """.trimIndent(),
         )
@@ -350,9 +471,13 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.animation.core.Transition
             import org.jetbrains.compose.swing.animation.core.animateFloat
 
+            enum class State { Visible, Hidden }
+
+            @Composable
             fun show(transition: Transition<State>) {
                 transition.animateFloat { _ -> 1f }
             }
@@ -365,10 +490,14 @@ class UnusedTransitionTargetStateTest {
         assertReported(
             """
             package sample
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.animation.core.Transition
             import org.jetbrains.compose.swing.animation.core.animateFloat
 
-            fun show(transition: Transition<State>) {
+            enum class State { Visible, Hidden }
+
+            @Composable
+            fun show(transition: Transition<State>, visible: Boolean) {
                 transition.animateFloat(label = "alpha", targetValueByState = { if (visible) 1f else 0f })
             }
             """.trimIndent(),
@@ -380,11 +509,15 @@ class UnusedTransitionTargetStateTest {
         assertClean(
             """
             package sample
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.animation.core.Transition
             import org.jetbrains.compose.swing.animation.core.animateFloat
 
+            enum class State { Visible, Hidden }
+
+            @Composable
             fun show(transition: Transition<State>) {
-                transition.animateFloat(label = "alpha", targetValueByState = { if (it) 1f else 0f })
+                transition.animateFloat(label = "alpha", targetValueByState = { if (it == State.Visible) 1f else 0f })
             }
             """.trimIndent(),
         )

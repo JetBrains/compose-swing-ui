@@ -2,8 +2,8 @@
 package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.test.FakeLanguageVersionSettings
-import dev.detekt.test.lint
 import dev.detekt.test.utils.KotlinAnalysisApiEngine
+import dev.detekt.test.utils.createEnvironment
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -79,18 +79,17 @@ class SwingModifierWithoutDefaultWildcardImportTest {
     ): List<String> {
         val source =
             """
+            import androidx.compose.runtime.*
             import org.jetbrains.compose.swing.modifier.*
             import kotlin.collections.*
-
-            annotation class Composable
             """.trimIndent() + "\n" + declarations
-        val chain =
-            """
-            package org.jetbrains.compose.swing.modifier
-            interface SwingModifier { companion object : SwingModifier }
-            """.trimIndent()
         return KotlinAnalysisApiEngine().use { engine ->
-            val file = engine.compile(source, dependencyCodes = listOf(chain, *dependencies))
+            val file =
+                engine.compileResolved(
+                    source,
+                    dependencyCodes = listOf(*dependencies),
+                    jvmClasspathRoots = createEnvironment().jvmClasspathRoots,
+                )
             composeSwingRule("SwingModifierWithoutDefault")
                 .visitFile(file, FakeLanguageVersionSettings())
                 .map { it.message }

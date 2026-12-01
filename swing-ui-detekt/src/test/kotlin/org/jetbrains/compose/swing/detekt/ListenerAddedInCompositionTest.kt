@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.KotlinEnvironmentContainer
 import dev.detekt.test.utils.createEnvironment
 import org.jetbrains.compose.swing.components.style.LabelStyleScope
@@ -150,36 +149,7 @@ class ListenerAddedInCompositionTest {
         code: String,
         analysisEnvironment: KotlinEnvironmentContainer = environment,
     ) = assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("ListenerAddedInComposition"))
-        .lintWithContext(
-            analysisEnvironment,
-            code,
-            COMPOSABLE_STUBS,
-            NODE_UPDATER_STUBS,
-            UPDATING_NODE_STUBS,
-            """
-package androidx.compose.runtime
-
-class DisposableEffectResult
-
-class State<T>(val value: T)
-
-@Composable
-fun <T> rememberUpdatedState(value: T): State<T> = State(value)
-
-class DisposableEffectScope {
-    fun onDispose(onDisposeEffect: () -> Unit): DisposableEffectResult = DisposableEffectResult()
-}
-
-@Composable
-fun DisposableEffect(key1: Any?, effect: DisposableEffectScope.() -> DisposableEffectResult) {}
-
-@Composable
-fun SideEffect(effect: () -> Unit) {}
-
-@Composable
-inline fun <T> remember(calculation: () -> T): T = calculation()
-""",
-        )
+        .lintWithContext(analysisEnvironment, code)
 
     companion object {
         private val environment = createEnvironment()

@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -32,7 +31,7 @@ class SwingNodeFactoryBuildsWrappedComponentTest {
 
     @Test
     fun `names the class and its composable`() {
-        val finding = lint("$HEADER\n@Composable fun Show() { SwingNode { JTextPane() } }").single()
+        val finding = lint("$HEADER\n@Composable fun Show() { SwingNode(factory = { JTextPane() }) }").single()
 
         assertEquals(
             "This `factory` builds a `JTextPane`, which the library already provides as a composable. " +
@@ -56,7 +55,7 @@ class SwingNodeFactoryBuildsWrappedComponentTest {
 
     @Test
     fun `names the subclass and its base`() {
-        val finding = lint("$HEADER\n@Composable fun Show() { SwingNode { JBTree() } }").single()
+        val finding = lint("$HEADER\n@Composable fun Show() { SwingNode(factory = { JBTree() }) }").single()
 
         assertEquals(
             "This `factory` builds a `JBTree`, a subclass of `JTree`, which the library already provides as a " +
@@ -69,7 +68,9 @@ class SwingNodeFactoryBuildsWrappedComponentTest {
     @Test
     fun `names a local subclass by its simple name`() {
         val finding =
-            lint("$HEADER\n@Composable fun Show() { class LocalTree : JTree(); SwingNode { LocalTree() } }").single()
+            lint(
+                "$HEADER\n@Composable fun Show() { class LocalTree : JTree(); SwingNode(factory = { LocalTree() }) }",
+            ).single()
 
         assertEquals(
             "This `factory` builds a `LocalTree`, a subclass of `JTree`, which the library already provides as a " +
@@ -87,7 +88,7 @@ class SwingNodeFactoryBuildsWrappedComponentTest {
                     """
                     private class Grid : JTable()
 
-                    @Composable fun Show() { SwingNode { Grid() } }
+                    @Composable fun Show() { SwingNode(factory = { Grid() }) }
                     """.trimIndent(),
             ).single()
 
@@ -113,7 +114,7 @@ class SwingNodeFactoryBuildsWrappedComponentTest {
 
                 @Composable fun Label() {}
 
-                @Composable fun Show() { SwingNode { JLabel() } }
+                @Composable fun Show() { SwingNode(factory = { JLabel() }) }
                 """.trimIndent(),
             ),
         )
@@ -131,66 +132,42 @@ class SwingNodeFactoryBuildsWrappedComponentTest {
                 import javax.swing.JLabel
                 import org.jetbrains.compose.swing.node.SwingNode
 
-                @Composable fun Show() { SwingNode { JLabel() } }
-                """.trimIndent(),
-                """
-                package org.jetbrains.compose.swing.components
-
-                import androidx.compose.runtime.Composable
-
-                @Composable fun Label() {}
+                @Composable fun Show() { SwingNode(factory = { JLabel() }) }
                 """.trimIndent(),
             ),
         )
     }
 
-    private fun positionsIn(
-        code: String,
-        vararg more: String,
-    ) = lint(code, *more).map { positionOf(code, it.entity.location.text.start, it.entity.location.text.end) }
+    private fun positionsIn(code: String) =
+        lint(code).map { positionOf(code, it.entity.location.text.start, it.entity.location.text.end) }
 
-    private fun lint(
-        code: String,
-        vararg more: String,
-    ) = assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("SwingNodeFactoryBuildsWrappedComponent"))
-        .lintWithContext(
-            environment,
-            code,
-            COMPOSABLE_STUBS,
-            """
-package org.jetbrains.compose.swing.node
-
-import java.awt.Component
-
-fun <T : Component> SwingNode(factory: () -> T) {}
-
-fun <T : Component> MenuNode(factory: () -> T) {}
-
-fun <T : Component> ExistingSwingNode(component: T) {}
-""",
-            """
+    private fun lint(code: String) =
+        assertIs<AnalysisComposeSwingRuleAdapter>(composeSwingRule("SwingNodeFactoryBuildsWrappedComponent"))
+            .lintWithContext(
+                environment,
+                code,
+                """
 package other
 
 import javax.swing.JPanel
 
 fun SwingNode(factory: () -> JPanel) {}
 """,
-            """
+                """
 package external
 
 import javax.swing.JComponent
 
 open class Widget : JComponent()
 """,
-            """
+                """
 package subclasses
 
 import javax.swing.JTree
 
 class JBTree : JTree()
 """,
-            *more,
-        )
+            )
 
     companion object {
         private val environment = createEnvironment()
@@ -231,22 +208,22 @@ import subclasses.JBTree
             listOf(
                 Arguments.of(
                     "a plain constructor call",
-                    "@Composable fun Show() { SwingNode { JLabel() } }",
+                    "@Composable fun Show() { SwingNode(factory = { JLabel() }) }",
                     listOf("JLabel()"),
                 ),
                 Arguments.of(
                     "a text pane",
-                    "@Composable fun Show() { SwingNode { JTextPane() } }",
+                    "@Composable fun Show() { SwingNode(factory = { JTextPane() }) }",
                     listOf("JTextPane()"),
                 ),
                 Arguments.of(
                     "a generic layer",
-                    "@Composable fun Show() { SwingNode { JLayer<JPanel>() } }",
+                    "@Composable fun Show() { SwingNode(factory = { JLayer<JPanel>() }) }",
                     listOf("JLayer<JPanel>()"),
                 ),
                 Arguments.of(
                     "a qualified table",
-                    "@Composable fun Show() { SwingNode { javax.swing.JTable() } }",
+                    "@Composable fun Show() { SwingNode(factory = { javax.swing.JTable() }) }",
                     listOf("JTable()"),
                 ),
             )
@@ -258,13 +235,13 @@ import subclasses.JBTree
                     """
                     private class ActionButton : JTree()
 
-                    @Composable fun Show() { SwingNode { ActionButton() } }
+                    @Composable fun Show() { SwingNode(factory = { ActionButton() }) }
                     """.trimIndent(),
                     listOf("ActionButton()"),
                 ),
                 Arguments.of(
                     "a subclass declared in another source file",
-                    "@Composable fun Show() { SwingNode { JBTree() } }",
+                    "@Composable fun Show() { SwingNode(factory = { JBTree() }) }",
                     listOf("JBTree()"),
                 ),
                 Arguments.of(
@@ -273,7 +250,7 @@ import subclasses.JBTree
                     private open class Base : JTree()
                     private class Derived : Base()
 
-                    @Composable fun Show() { SwingNode { Derived() } }
+                    @Composable fun Show() { SwingNode(factory = { Derived() }) }
                     """.trimIndent(),
                     listOf("Derived()"),
                 ),
@@ -282,7 +259,7 @@ import subclasses.JBTree
                     """
                     private class Field(columns: Int) : JTree()
 
-                    @Composable fun Show() { SwingNode { Field(10).apply { isOpaque = false } } }
+                    @Composable fun Show() { SwingNode(factory = { Field(10).apply { isOpaque = false } }) }
                     """.trimIndent(),
                     listOf("Field(10)"),
                 ),
@@ -297,37 +274,37 @@ import subclasses.JBTree
                 ),
                 Arguments.of(
                     "a constructor call followed by also",
-                    "@Composable fun Show() { SwingNode { JButton().also { it.text = \"a\" } } }",
+                    "@Composable fun Show() { SwingNode(factory = { JButton().also { it.text = \"a\" } }) }",
                     listOf("JButton()"),
                 ),
                 Arguments.of(
                     "apply followed by also",
-                    "@Composable fun Show() { SwingNode { JPanel().apply { isOpaque = false }.also { } } }",
+                    "@Composable fun Show() { SwingNode(factory = { JPanel().apply { isOpaque = false }.also { } }) }",
                     listOf("JPanel()"),
                 ),
                 Arguments.of(
                     "a qualified constructor call",
-                    "@Composable fun Show() { SwingNode { javax.swing.JTextField(10) } }",
+                    "@Composable fun Show() { SwingNode(factory = { javax.swing.JTextField(10) }) }",
                     listOf("JTextField(10)"),
                 ),
                 Arguments.of(
                     "a parenthesized constructor call",
-                    "@Composable fun Show() { SwingNode { (JLabel()) } }",
+                    "@Composable fun Show() { SwingNode(factory = { (JLabel()) }) }",
                     listOf("JLabel()"),
                 ),
                 Arguments.of(
                     "the last expression after other statements",
-                    "@Composable fun Show() { SwingNode { println(); JLabel() } }",
+                    "@Composable fun Show() { SwingNode(factory = { println(); JLabel() }) }",
                     listOf("JLabel()"),
                 ),
                 Arguments.of(
                     "a MenuNode factory",
-                    "@Composable fun Show() { MenuNode { JMenuItem() } }",
+                    "@Composable fun Show() { MenuNode(factory = { JMenuItem() }) }",
                     listOf("JMenuItem()"),
                 ),
                 Arguments.of(
                     "a nested JDK class in a MenuNode factory",
-                    "@Composable fun Show() { MenuNode { JPopupMenu.Separator() } }",
+                    "@Composable fun Show() { MenuNode(factory = { JPopupMenu.Separator() }) }",
                     listOf("Separator()"),
                 ),
             )
@@ -347,7 +324,7 @@ import subclasses.JBTree
                     """
                     private class Entry : JMenuItem()
 
-                    @Composable fun Show() { MenuNode { Entry() } }
+                    @Composable fun Show() { MenuNode(factory = { Entry() }) }
                     """.trimIndent(),
                 ),
                 Arguments.of(
@@ -357,7 +334,7 @@ import subclasses.JBTree
                         override fun paintComponent(g: java.awt.Graphics) { super.paintComponent(g) }
                     }
 
-                    @Composable fun Show() { SwingNode { DecoratedPanel() } }
+                    @Composable fun Show() { SwingNode(factory = { DecoratedPanel() }) }
                     """.trimIndent(),
                 ),
                 Arguments.of(
@@ -365,7 +342,7 @@ import subclasses.JBTree
                     """
                     private class Renderer : javax.swing.table.DefaultTableCellRenderer()
 
-                    @Composable fun Show() { SwingNode { Renderer() } }
+                    @Composable fun Show() { SwingNode(factory = { Renderer() }) }
                     """.trimIndent(),
                 ),
                 Arguments.of(
@@ -373,7 +350,7 @@ import subclasses.JBTree
                     """
                     private class Pane : Widget()
 
-                    @Composable fun Show() { SwingNode { Pane() } }
+                    @Composable fun Show() { SwingNode(factory = { Pane() }) }
                     """.trimIndent(),
                 ),
                 Arguments.of(
@@ -381,7 +358,7 @@ import subclasses.JBTree
                     """
                     private class Name : JLabel()
 
-                    @Composable fun Show() { MenuNode { Name() } }
+                    @Composable fun Show() { MenuNode(factory = { Name() }) }
                     """.trimIndent(),
                 ),
             )
@@ -390,27 +367,27 @@ import subclasses.JBTree
             listOf(
                 Arguments.of(
                     "a JDK component the library does not wrap",
-                    "@Composable fun Show() { SwingNode { JColorChooser() } }",
+                    "@Composable fun Show() { SwingNode(factory = { JColorChooser() }) }",
                 ),
                 Arguments.of(
                     "a scroll bar",
-                    "@Composable fun Show() { SwingNode { JScrollBar() } }",
+                    "@Composable fun Show() { SwingNode(factory = { JScrollBar() }) }",
                 ),
                 Arguments.of(
                     "an awt component the library does not wrap",
-                    "@Composable fun Show() { SwingNode { Canvas() } }",
+                    "@Composable fun Show() { SwingNode(factory = { Canvas() }) }",
                 ),
                 Arguments.of(
                     "a subclass of a JDK class the library does not wrap",
                     """
                     private class Chooser : JColorChooser()
 
-                    @Composable fun Show() { SwingNode { Chooser() } }
+                    @Composable fun Show() { SwingNode(factory = { Chooser() }) }
                     """.trimIndent(),
                 ),
                 Arguments.of(
                     "a component declared outside the JDK packages",
-                    "@Composable fun Show() { SwingNode { Widget() } }",
+                    "@Composable fun Show() { SwingNode(factory = { Widget() }) }",
                 ),
             )
 
@@ -418,23 +395,23 @@ import subclasses.JBTree
             listOf(
                 Arguments.of(
                     "an anonymous subclass",
-                    "@Composable fun Show() { SwingNode { object : JLabel() {} } }",
+                    "@Composable fun Show() { SwingNode(factory = { object : JLabel() {} }) }",
                 ),
                 Arguments.of(
                     "a factory that returns an existing instance",
-                    "@Composable fun Show(label: JLabel) { SwingNode { label } }",
+                    "@Composable fun Show(label: JLabel) { SwingNode(factory = { label }) }",
                 ),
                 Arguments.of(
                     "a factory that builds before its last expression",
-                    "@Composable fun Show(label: JLabel) { SwingNode { JLabel(); label } }",
+                    "@Composable fun Show(label: JLabel) { SwingNode(factory = { JLabel(); label }) }",
                 ),
                 Arguments.of(
                     "a constructor call followed by let",
-                    "@Composable fun Show() { SwingNode { JLabel().let { it } } }",
+                    "@Composable fun Show() { SwingNode(factory = { JLabel().let { it } }) }",
                 ),
                 Arguments.of(
                     "a call that is not a constructor",
-                    "fun make(): JLabel = JLabel()\n@Composable fun Show() { SwingNode { make() } }",
+                    "fun make(): JLabel = JLabel()\n@Composable fun Show() { SwingNode(factory = { make() }) }",
                 ),
                 Arguments.of(
                     "a node of another package",
@@ -442,15 +419,15 @@ import subclasses.JBTree
                 ),
                 Arguments.of(
                     "a component whose composable cannot run in a MenuNode",
-                    "@Composable fun Show() { MenuNode { JLabel() } }",
+                    "@Composable fun Show() { MenuNode(factory = { JLabel() }) }",
                 ),
                 Arguments.of(
                     "a menu component in a SwingNode",
-                    "@Composable fun Show() { SwingNode { JMenuItem() } }",
+                    "@Composable fun Show() { SwingNode(factory = { JMenuItem() }) }",
                 ),
                 Arguments.of(
                     "ExistingSwingNode",
-                    "@Composable fun Show() { ExistingSwingNode(JLabel()) }",
+                    "@Composable fun Show() { ExistingSwingNode<JPanel, JLabel, JLabel>(claim = { JLabel() }) }",
                 ),
                 Arguments.of(
                     "a constructor call outside a node factory",

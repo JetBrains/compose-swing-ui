@@ -3,7 +3,6 @@ package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.api.Config
 import dev.detekt.api.Finding
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.jetbrains.compose.swing.rules.ComposeSwingRule
 import org.jetbrains.compose.swing.rules.core.modifier.RememberedSwingModifier
@@ -199,7 +198,7 @@ inline fun <T> retain(calculation: () -> T): T = calculation()
             }
             """.trimIndent()
 
-        assertEquals(emptyList(), lintPositions(source))
+        assertEquals(emptyList(), lintPositions(source, allowCompilationErrors = true))
     }
 
     @Test
@@ -230,66 +229,30 @@ inline fun <T> retain(calculation: () -> T): T = calculation()
     private fun lint(
         source: String,
         vararg extraStubs: String,
-    ): List<Finding> {
-        val runtimeStubs =
-            """
-            package androidx.compose.runtime
-
-            interface State<T> {
-                val value: T
-            }
-
-            fun <T> mutableStateOf(initial: T): State<T> = object : State<T> { override val value: T = initial }
-
-            @Composable
-            inline fun <T> remember(calculation: () -> T): T = calculation()
-
-            @Composable
-            inline fun <T> remember(key1: Any?, calculation: () -> T): T = calculation()
-            """.trimIndent()
-        return AnalysisComposeSwingRuleAdapter(Config.empty, RememberedSwingModifier).lintWithContext(
+        allowCompilationErrors: Boolean = false,
+    ): List<Finding> =
+        AnalysisComposeSwingRuleAdapter(Config.empty, RememberedSwingModifier).lintWithContext(
             environment,
             source,
-            COMPOSABLE_STUBS,
-            runtimeStubs,
-            """
-package androidx.compose.runtime.saveable
-
-import androidx.compose.runtime.Composable
-
-@Composable
-inline fun <T : Any> rememberSaveable(calculation: () -> T): T = calculation()
-""",
-            """
-package androidx.compose.runtime.retain
-
-import androidx.compose.runtime.Composable
-
-@Composable
-inline fun <T> retain(calculation: () -> T): T = calculation()
-""",
             """
 package org.jetbrains.compose.swing.modifier
-
-interface SwingModifier {
-    interface Element : SwingModifier
-
-    companion object : SwingModifier
-}
 
 class AlphaElement(val alpha: Float) : SwingModifier.Element
 
 fun SwingModifier.padding(all: Int): SwingModifier = this
-
-infix fun SwingModifier.then(other: SwingModifier): SwingModifier = this
 """,
             *extraStubs,
+            allowCompilationErrors = allowCompilationErrors,
         )
-    }
 
     /** The source each finding points at, read off the offsets because the PSI is gone once the lint returns. */
-    private fun lintPositions(source: String): List<String> =
-        lint(source).map { positionOf(source, it.entity.location.text.start, it.entity.location.text.end) }
+    private fun lintPositions(
+        source: String,
+        allowCompilationErrors: Boolean = false,
+    ): List<String> =
+        lint(source, allowCompilationErrors = allowCompilationErrors).map {
+            positionOf(source, it.entity.location.text.start, it.entity.location.text.end)
+        }
 
     companion object {
         private val environment = createEnvironment()
@@ -305,7 +268,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import org.jetbrains.compose.swing.modifier.AlphaElement
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.padding
-import org.jetbrains.compose.swing.modifier.then
 
 @Composable
 fun Node(modifier: SwingModifier = SwingModifier, content: @Composable () -> Unit = {}) {}
@@ -595,7 +557,7 @@ fun chain(): SwingModifier = SwingModifier.padding(1)
                 ),
                 Arguments.of(
                     "a constructor parameter that is not a property",
-                    "class Holder(modifier: SwingModifier) { fun apply() = modifier }".trimIndent(),
+                    "class Holder(modifier: SwingModifier) { init { modifier.toString() } }".trimIndent(),
                 ),
                 Arguments.of(
                     "an abstract and an interface member",
@@ -607,14 +569,17 @@ fun chain(): SwingModifier = SwingModifier.padding(1)
                 Arguments.of(
                     "the members of a class that is itself a chain",
                     """
-                    class CombinedChain(val outer: SwingModifier, val inner: SwingModifier) : SwingModifier
-                    object NoneHanded : SwingModifier { val sentinel: SwingModifier = SwingModifier.padding(1) }
+                    class CombinedChain(val outer: SwingModifier, val inner: SwingModifier) :
+                        SwingModifier by SwingModifier
+                    object NoneHanded : SwingModifier by SwingModifier {
+                        val sentinel: SwingModifier = SwingModifier.padding(1)
+                    }
                     """.trimIndent(),
                 ),
                 Arguments.of(
                     "the companion of a class that is a chain",
                     """
-                    class Unfinished private constructor() : SwingModifier {
+                    class Unfinished private constructor() : SwingModifier by SwingModifier {
                         companion object { val Handed = Unfinished() }
                     }
                     """.trimIndent(),

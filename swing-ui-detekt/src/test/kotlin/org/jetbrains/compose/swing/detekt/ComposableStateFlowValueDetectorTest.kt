@@ -23,7 +23,8 @@ import kotlin.test.assertEquals
 class ComposableStateFlowValueDetectorTest {
     @Test
     fun errors() {
-        val findings = RuntimeRuleLint.lint("StateFlowValueCalledInComposition", errorsSource)
+        val findings =
+            RuntimeRuleLint.lint("StateFlowValueCalledInComposition", errorsSource, allowCompilationErrors = true)
         assertEquals(14, findings.size)
         assertFinding(findings[0], 18)
         assertFinding(findings[1], 19)
@@ -43,7 +44,9 @@ class ComposableStateFlowValueDetectorTest {
 
     @Test
     fun noErrors() {
-        assertEquals(0, RuntimeRuleLint.lint("StateFlowValueCalledInComposition", noErrorsSource).size)
+        val findings =
+            RuntimeRuleLint.lint("StateFlowValueCalledInComposition", noErrorsSource, allowCompilationErrors = true)
+        assertEquals(0, findings.size)
     }
 
     @Test

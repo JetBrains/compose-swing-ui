@@ -98,6 +98,7 @@ class UnnecessaryComposableCheckSwingTest {
 
     @Test
     fun `accepts an unfinished composable function that lacks a body`() {
+        // A top-level function without a body is a compile error, so the snippet cannot resolve.
         val findings =
             lint(
                 """

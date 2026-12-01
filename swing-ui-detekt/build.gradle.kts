@@ -46,6 +46,9 @@ tasks.test {
         .withPathSensitivity(PathSensitivity.RELATIVE)
     // The test JVM runs in the project directory. A relative path keeps the checkout out of the cache key.
     systemProperty("staticAnalysisGuide", guide.relativeTo(projectDir).invariantSeparatorsPath)
+    // The rule tests show no windows and share no machine-wide state, so they can use every core. Past
+    // eight JVMs, each fork's warm-up costs more than the extra fork saves.
+    maxParallelForks = Runtime.getRuntime().availableProcessors().coerceAtMost(8)
 }
 
 dependencies {
@@ -79,7 +82,9 @@ dependencies {
     testImplementation(kotlin("test"))
     testImplementation(libs.kotlinxCoroutinesCore)
     // The rules module reads library classes in tests only, so this project dependency runs against the usual direction.
+    testImplementation(project(":swing-ui-animation"))
     testImplementation(project(":swing-ui-components"))
+    testImplementation(project(":swing-ui-foundation"))
     testImplementation(testLibrary.output)
 }
 

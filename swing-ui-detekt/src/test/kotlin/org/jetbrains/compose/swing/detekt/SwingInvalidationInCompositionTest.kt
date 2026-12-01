@@ -4,7 +4,6 @@ package org.jetbrains.compose.swing.detekt
 import dev.detekt.api.Config
 import dev.detekt.api.Finding
 import dev.detekt.test.TestConfig
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -121,35 +120,7 @@ class SwingInvalidationInCompositionTest {
     ): List<Finding> {
         val rule = detektRuleFactory("SwingInvalidationInComposition")(config)
         return assertIs<AnalysisComposeSwingRuleAdapter>(rule)
-            .lintWithContext(
-                environment,
-                code,
-                COMPOSABLE_STUBS,
-                NODE_UPDATER_STUBS,
-                UPDATING_NODE_STUBS,
-                """
-            package androidx.compose.runtime
-
-            interface RecomposeScope {
-                fun invalidate()
-            }
-
-            interface DisposableEffectResult
-
-            class DisposableEffectScope {
-                fun onDispose(onDisposeEffect: () -> Unit): DisposableEffectResult = object : DisposableEffectResult {}
-            }
-
-            @Composable
-            inline fun <T> remember(calculation: () -> T): T = calculation()
-
-            @Composable
-            fun SideEffect(effect: () -> Unit) {}
-
-            @Composable
-            fun DisposableEffect(key1: Any?, effect: DisposableEffectScope.() -> DisposableEffectResult) {}
-        """,
-            )
+            .lintWithContext(environment, code)
     }
 
     companion object {

@@ -17,8 +17,17 @@ class RememberInCompositionCallbackTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("notReported")
-    fun `does not report a factory inside a callback`(body: String) {
-        assertEquals(emptyList(), RuntimeRuleLint.lint("RememberInComposition", source(body)), body)
+    fun `does not report a factory inside a callback`(
+        body: String,
+        allowCompilationErrors: Boolean,
+    ) {
+        val findings =
+            RuntimeRuleLint.lint(
+                "RememberInComposition",
+                source(body),
+                allowCompilationErrors = allowCompilationErrors,
+            )
+        assertEquals(emptyList(), findings, body)
     }
 
     private fun source(body: String): String =
@@ -50,14 +59,14 @@ class RememberInCompositionCallbackTest {
         @JvmStatic
         fun notReported(): List<Arguments> =
             listOf(
-                Arguments.of("Button(onClick = { test() })"),
-                Arguments.of("Button { test() }"),
-                Arguments.of("later { test() }"),
-                Arguments.of("val callback = { test() }"),
-                Arguments.of("val callback: () -> Unit = { test() }"),
-                Arguments.of("missing(onClick = { test() })"),
-                Arguments.of("holder.onClick = { test() }"),
-                Arguments.of("Button(onClick = fun() { test() })"),
+                Arguments.of("Button(onClick = { test() })", false),
+                Arguments.of("Button { test() }", false),
+                Arguments.of("later { test() }", false),
+                Arguments.of("val callback = { test() }", false),
+                Arguments.of("val callback: () -> Unit = { test() }", false),
+                Arguments.of("missing(onClick = { test() })", true),
+                Arguments.of("holder.onClick = { test() }", false),
+                Arguments.of("Button(onClick = fun() { test() })", false),
             )
     }
 }

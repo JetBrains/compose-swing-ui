@@ -7,8 +7,9 @@ import kotlin.test.assertEquals
 internal fun assertSingleFinding(
     code: String,
     functionName: String,
+    allowCompilationErrors: Boolean = false,
 ) {
-    val findings = lintInternalRule("NoUselessWrapperFunctions", code)
+    val findings = lintInternalRule("NoUselessWrapperFunctions", code, allowCompilationErrors = allowCompilationErrors)
 
     assertEquals(1, findings.size)
     assertEquals(
@@ -20,6 +21,12 @@ internal fun assertSingleFinding(
 }
 
 /** Asserts that [code] holds no useless wrapper. */
-internal fun assertNoFindings(code: String) {
-    assertEquals(0, lintInternalRule("NoUselessWrapperFunctions", code).size)
+internal fun assertNoFindings(
+    code: String,
+    allowCompilationErrors: Boolean = false,
+) {
+    assertEquals(
+        0,
+        lintInternalRule("NoUselessWrapperFunctions", code, allowCompilationErrors = allowCompilationErrors).size,
+    )
 }

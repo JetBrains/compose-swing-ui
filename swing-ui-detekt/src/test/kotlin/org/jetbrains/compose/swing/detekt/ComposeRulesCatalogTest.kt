@@ -2,7 +2,6 @@
 package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.test.TestConfig
-import dev.detekt.test.lint
 import org.jetbrains.compose.swing.rules.ComposeSwingRuleSets
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.junit.jupiter.params.ParameterizedTest
@@ -75,6 +74,8 @@ class ComposeRulesCatalogTest {
             """
             package sample
 
+            import androidx.compose.runtime.Composable
+
             private object BannerDefaults { const val text = "top" }
             object Theme { object BannerDefaults { const val text = "theme" } }
 
@@ -100,6 +101,8 @@ class ComposeRulesCatalogTest {
         val source =
             """
             package sample
+
+            import androidx.compose.runtime.Composable
 
             private object BannerDefaults { const val text = "top" }
             @Composable fun Banner(text: String = sample.BannerDefaults.text) {}
@@ -154,6 +157,7 @@ class ComposeRulesCatalogTest {
     fun `counts a virtual group once and permits menu fragments`() {
         val source =
             """
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.annotations.SwingMenuComposable as MenuContent
             import org.jetbrains.compose.swing.components.Label
             import org.jetbrains.compose.swing.components.menu.Menu
@@ -232,6 +236,8 @@ class ComposeRulesCatalogTest {
             import org.jetbrains.compose.swing.components.Label
             import org.jetbrains.compose.swing.window.Window
             import org.jetbrains.compose.swing.components.menu.PopupMenu
+            import org.jetbrains.compose.swing.components.menu.rememberPopupAnchor
+            import androidx.compose.runtime.remember
             import elsewhere.WebView
 
             @Composable private fun EmptyCycle() { OtherCycle() }
@@ -254,21 +260,31 @@ class ComposeRulesCatalogTest {
             }
 
             @Composable fun SeparateRoots() {
-                Window { Label("separate") }
-                PopupMenu { Label("separate") }
+                Window(onCloseRequest = {}) { Label("separate") }
+                PopupMenu(anchor = rememberPopupAnchor(), expanded = true, onDismiss = {}) { Label("separate") }
             }
+
+            private fun enqueue(block: @Composable () -> Unit) {}
+            """.trimIndent()
+        val elsewhere =
+            """
+            package elsewhere
+            import androidx.compose.runtime.Composable
+            @Composable fun Panel() {}
+            @Composable fun WebView() {}
             """.trimIndent()
 
-        assertEquals(emptyList(), findings("MultipleEmitters", source))
-        assertEquals(emptyList(), findings("ContentEmitterReturningValues", source))
+        assertEquals(emptyList(), findings("MultipleEmitters", source, TestConfig(), elsewhere))
+        assertEquals(emptyList(), findings("ContentEmitterReturningValues", source, TestConfig(), elsewhere))
         val allVisibilities = TestConfig("checkModifiersForVisibility" to "all")
-        assertEquals(listOf("Local"), findings("ModifierMissing", source, allVisibilities))
+        assertEquals(listOf("Local"), findings("ModifierMissing", source, allVisibilities, elsewhere))
     }
 
     @Test
     fun `revisits a wrapper when the earlier result depended on an active caller`() {
         val source =
             """
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.components.Label
 
             @Composable private fun First(recur: Boolean) {
@@ -292,8 +308,13 @@ class ComposeRulesCatalogTest {
     fun `configured qualified emitters support aliases and the denylist takes precedence`() {
         val source =
             """
+            package custom
+
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.components.Label as Caption
             import custom.Node as Custom
+
+            class Node
 
             @Composable fun Example() {
                 Caption("first")
@@ -316,9 +337,10 @@ class ComposeRulesCatalogTest {
         rule: String,
         source: String,
         config: TestConfig = TestConfig(),
+        vararg dependencies: String,
     ): List<String> =
         detektRuleFactory(rule)(config)
-            .lint(source)
+            .lint(source, dependencyContents = dependencies)
             .map { (it.entity.ktElement as KtNamedFunction).name.orEmpty() }
 
     private val expectedMessages =
@@ -354,12 +376,16 @@ class ComposeRulesCatalogTest {
         mapOf(
             "DefaultsVisibility" to
                 """
+                import androidx.compose.runtime.Composable
+
                 internal object ExampleDefaults { val value = 1 }
+                private fun Render(label: String, value: Int) {}
                 @Composable internal fun Example(value: Int = ExampleDefaults.value) {}
                 @Composable fun Example(label: String) { Render(label, ExampleDefaults.value) }
                 """.trimIndent(),
             "ModifierReused" to
                 """
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.Label
                 import org.jetbrains.compose.swing.modifier.SwingModifier
 
@@ -367,20 +393,27 @@ class ComposeRulesCatalogTest {
                 """.trimIndent(),
             "MultipleEmitters" to
                 """
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.Label
 
                 @Composable fun Example() { Label("text") }
                 """.trimIndent(),
             "MutableParams" to
                 """
+                import androidx.compose.runtime.Composable
+
                 @Composable fun Example(items: List<String>) {}
                 """.trimIndent(),
             "MutableStateParam" to
                 """
+                import androidx.compose.runtime.Composable
+
                 @Composable fun Example(value: String) {}
                 """.trimIndent(),
             "ParameterNaming" to
                 """
+                import androidx.compose.runtime.Composable
+
                 @Composable fun Example(onClick: () -> Unit) {}
                 """.trimIndent(),
             "PreviewAnnotationNaming" to
@@ -391,26 +424,39 @@ class ComposeRulesCatalogTest {
                 """.trimIndent(),
             "PreviewNaming" to
                 """
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.tooling.Preview
 
                 @Preview @Composable private fun ExamplePreview() {}
                 """.trimIndent(),
             "PreviewPublic" to
                 """
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.tooling.Preview
 
                 @Preview @Composable private fun ExamplePreview() {}
                 """.trimIndent(),
             "RememberContentMissing" to
                 """
-                @Composable fun Example() { val content = remember { movableContentOf { SwingNode() } } }
+                import androidx.compose.runtime.Composable
+                import androidx.compose.runtime.movableContentOf
+                import androidx.compose.runtime.remember
+                import org.jetbrains.compose.swing.components.layout.Panel
+
+                @Composable fun Example() { val content = remember { movableContentOf { Panel {} } } }
                 """.trimIndent(),
             "StateParam" to
                 """
+                import androidx.compose.runtime.Composable
+
                 @Composable fun Example(value: String) {}
                 """.trimIndent(),
             "UnstableCollections" to
                 """
+                import androidx.compose.runtime.Composable
+
+                interface ImmutableList<out E> : List<E>
+
                 @Composable fun Example(items: ImmutableList<String>) {}
                 """.trimIndent(),
         )
@@ -419,50 +465,66 @@ class ComposeRulesCatalogTest {
         mapOf(
             "ComposableAnnotationNaming" to
                 """
-                @ComposableTargetMarker annotation class Example
+                import androidx.compose.runtime.ComposableTargetMarker
+
+                @ComposableTargetMarker(description = "Example") annotation class Example
                 """.trimIndent(),
             "ComposableNestingDepth" to
                 """
-                import org.jetbrains.compose.swing.node.SwingNode
+                import androidx.compose.runtime.Composable
+                import org.jetbrains.compose.swing.components.layout.Panel
 
                 @Composable fun Example() {
-                    SwingNode(content = {
-                        SwingNode(content = {
-                            SwingNode(content = { SwingNode(content = { SwingNode() }) })
-                        })
-                    })
+                    Panel {
+                        Panel {
+                            Panel { Panel { Panel {} } }
+                        }
+                    }
                 }
                 """.trimIndent(),
             "ComposableParamOrder" to
                 """
+                import androidx.compose.runtime.Composable
+
                 @Composable fun Example(optional: Int = 0, required: Int) {}
                 """.trimIndent(),
             "CompositionLocalAllowlist" to
                 """
+                import androidx.compose.runtime.compositionLocalOf
+
                 val LocalForbidden = compositionLocalOf { 0 }
                 """.trimIndent(),
             "ContentEmitterReturningValues" to
                 """
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.Label
 
                 @Composable fun Example(): Int { Label("text"); return 1 }
                 """.trimIndent(),
             "ContentSlotReused" to
                 """
+                import androidx.compose.runtime.Composable
+
                 @Composable fun Example(content: @Composable () -> Unit) { content(); content() }
                 """.trimIndent(),
             "ContentTrailingLambda" to
                 """
+                import androidx.compose.runtime.Composable
+
                 @Composable fun Example(content: @Composable () -> Unit, value: Int) {}
                 """.trimIndent(),
             "DefaultsVisibility" to
                 """
+                import androidx.compose.runtime.Composable
+
                 private object ExampleDefaults { val value = 1 }
+                private fun Render(label: String, value: Int) {}
                 @Composable internal fun Example(label: String) { Render(label, ExampleDefaults.value) }
                 @Composable fun Example(value: Int = ExampleDefaults.value) {}
                 """.trimIndent(),
             "LambdaParameterEventTrailing" to
                 """
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.Label
                 import org.jetbrains.compose.swing.modifier.SwingModifier
 
@@ -470,22 +532,25 @@ class ComposeRulesCatalogTest {
                 """.trimIndent(),
             "LambdaParameterInRestartableEffect" to
                 """
+                import androidx.compose.runtime.Composable
                 import androidx.compose.runtime.LaunchedEffect
 
                 @Composable fun Example(onChange: () -> Unit) { LaunchedEffect(Unit) { onChange() } }
                 """.trimIndent(),
             "ModifierNotUsedAtRoot" to
                 """
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.Label
+                import org.jetbrains.compose.swing.components.layout.Panel
                 import org.jetbrains.compose.swing.modifier.SwingModifier
-                import org.jetbrains.compose.swing.node.SwingNode
 
                 @Composable fun Example(modifier: SwingModifier) {
-                    SwingNode(content = { Label("child", modifier) })
+                    Panel { Label("child", modifier) }
                 }
                 """.trimIndent(),
             "ModifierReused" to
                 """
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.Label
                 import org.jetbrains.compose.swing.modifier.SwingModifier
 
@@ -493,6 +558,7 @@ class ComposeRulesCatalogTest {
                 """.trimIndent(),
             "MultipleEmitters" to
                 """
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.components.Label
 
                 @Composable fun Example() { Label("first"); Label("second") }
@@ -505,10 +571,15 @@ class ComposeRulesCatalogTest {
                 """.trimIndent(),
             "MutableStateParam" to
                 """
+                import androidx.compose.runtime.Composable
+                import androidx.compose.runtime.MutableState
+
                 @Composable fun Example(state: MutableState<String>) {}
                 """.trimIndent(),
             "ParameterNaming" to
                 """
+                import androidx.compose.runtime.Composable
+
                 @Composable fun Example(onClicked: () -> Unit) {}
                 """.trimIndent(),
             "PreviewAnnotationNaming" to
@@ -519,26 +590,37 @@ class ComposeRulesCatalogTest {
                 """.trimIndent(),
             "PreviewNaming" to
                 """
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.tooling.Preview
 
                 @Preview @Composable private fun Example() {}
                 """.trimIndent(),
             "PreviewPublic" to
                 """
+                import androidx.compose.runtime.Composable
                 import org.jetbrains.compose.swing.tooling.Preview
 
                 @Preview @Composable fun ExamplePreview() {}
                 """.trimIndent(),
             "RememberContentMissing" to
                 """
-                @Composable fun Example() { val content = movableContentOf { SwingNode() } }
+                import androidx.compose.runtime.Composable
+                import androidx.compose.runtime.movableContentOf
+                import org.jetbrains.compose.swing.components.layout.Panel
+
+                @Composable fun Example() { val content = movableContentOf { Panel {} } }
                 """.trimIndent(),
             "StateParam" to
                 """
+                import androidx.compose.runtime.Composable
+                import androidx.compose.runtime.State
+
                 @Composable fun Example(state: State<String>) {}
                 """.trimIndent(),
             "UnstableCollections" to
                 """
+                import androidx.compose.runtime.Composable
+
                 @Composable fun Example(items: List<String>) {}
                 """.trimIndent(),
         )

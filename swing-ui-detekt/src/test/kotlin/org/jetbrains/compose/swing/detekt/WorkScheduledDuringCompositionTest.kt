@@ -163,12 +163,7 @@ class WorkScheduledDuringCompositionTest {
             }
             """.trimIndent()
 
-        private fun lint(body: String) =
-            ComposeSwingRuleLint.lint(
-                "WorkScheduledDuringComposition",
-                source(body),
-                dependencyContents = arrayOf(NODE_UPDATER_STUBS, UPDATING_NODE_STUBS),
-            )
+        private fun lint(body: String) = ComposeSwingRuleLint.lint("WorkScheduledDuringComposition", source(body))
 
         private fun case(
             label: String,

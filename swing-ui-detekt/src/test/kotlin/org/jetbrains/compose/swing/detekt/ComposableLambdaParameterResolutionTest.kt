@@ -10,14 +10,26 @@ class ComposableLambdaParameterResolutionTest {
         val source =
             """
             import androidx.compose.runtime.Composable as Compose
+            import decoy.Composable
 
-            annotation class Composable
             @Compose fun valid(text: @Compose () -> Unit) {}
             @Composable fun unrelated(text: @Compose () -> Unit) {}
             @Compose fun wrongType(text: @Compose () -> Unit): Int = 1
             @Compose fun wrongLambda(text: @Composable () -> Unit) {}
             """.trimIndent()
-        val findings = RuntimeRuleLint.lint("ComposableLambdaParameterNaming", source)
+        val decoy =
+            """
+            package decoy
+
+            @Target(AnnotationTarget.TYPE, AnnotationTarget.FUNCTION)
+            annotation class Composable
+            """.trimIndent()
+        val findings =
+            RuntimeRuleLint.lint(
+                "ComposableLambdaParameterNaming",
+                source,
+                decoy,
+            )
         assertEquals(1, findings.size)
         val location =
             findings

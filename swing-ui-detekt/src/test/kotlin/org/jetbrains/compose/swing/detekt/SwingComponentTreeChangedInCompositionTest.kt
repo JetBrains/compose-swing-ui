@@ -3,7 +3,6 @@ package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.api.Config
 import dev.detekt.test.TestConfig
-import dev.detekt.test.lintWithContext
 import dev.detekt.test.utils.createEnvironment
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -94,22 +93,7 @@ class SwingComponentTreeChangedInCompositionTest {
         code: String,
         config: Config = Config.empty,
     ) = assertIs<AnalysisComposeSwingRuleAdapter>(detektRuleFactory("SwingComponentTreeChangedInComposition")(config))
-        .lintWithContext(
-            environment,
-            code,
-            COMPOSABLE_STUBS,
-            """
-package androidx.compose.runtime
-
-@Composable
-fun SideEffect(effect: () -> Unit) {}
-
-@Composable
-inline fun <T> remember(calculation: () -> T): T = calculation()
-""",
-            NODE_UPDATER_STUBS,
-            UPDATING_NODE_STUBS,
-        )
+        .lintWithContext(environment, code)
 
     companion object {
         private val environment = createEnvironment()

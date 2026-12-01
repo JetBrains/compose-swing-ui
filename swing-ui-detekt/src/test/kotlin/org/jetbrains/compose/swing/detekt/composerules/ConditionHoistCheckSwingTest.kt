@@ -3,8 +3,7 @@ package org.jetbrains.compose.swing.detekt.composerules
 
 import dev.detekt.api.Finding
 import dev.detekt.test.TestConfig
-import org.jetbrains.compose.swing.detekt.toDetektRule
-import org.jetbrains.compose.swing.rules.core.ConditionHoist
+import org.jetbrains.compose.swing.detekt.ComposeSwingRuleLint
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.Test
@@ -12,11 +11,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class ConditionHoistCheckSwingTest {
-    private val rule =
-        ConditionHoist.toDetektRule(
-            TestConfig("contentEmitters" to listOf("StringScoped", "GenericScoped")),
-        )
-
     @Test
     fun `does not check the body of a property setter`() {
         val findings =
@@ -303,61 +297,38 @@ class ConditionHoistCheckSwingTest {
         """.trimIndent()
 
     private fun lint(body: String): List<Finding> =
-        rule.lintWithAnalysisApi(
+        ComposeSwingRuleLint.lint(
+            "ConditionHoist",
             """
             package com.example
 
-            import org.jetbrains.compose.swing.foundation.layout.Column
-            import com.example.compose.fake.Composable
-            import com.example.compose.fake.GenericScoped
-            import com.example.compose.fake.StringScoped
-            import com.example.compose.fake.SideEffect
-            import com.example.compose.fake.remember
+            import androidx.compose.runtime.Composable
+            import androidx.compose.runtime.SideEffect
+            import androidx.compose.runtime.remember
+            import com.example.scoped.GenericScoped
+            import com.example.scoped.StringScoped
             import org.jetbrains.compose.swing.components.Label as Text
+            import org.jetbrains.compose.swing.foundation.layout.Column
 
             $body
             """.trimIndent(),
-            codeWithFakeCompose(
-                """
-                @Composable
-                fun StringScoped(content: @Composable String.() -> Unit) {
-                    "".content()
-                }
-
-                @Composable
-                fun <T> GenericScoped(content: @Composable T.() -> Unit) {
-                }
-                """.trimIndent(),
-            ),
-            conditionHoistFoundationLayout,
-            conditionHoistLabel,
+            TestConfig("contentEmitters" to listOf("StringScoped", "GenericScoped")),
+            scopedLayouts,
         )
 }
 
-internal val conditionHoistFoundationLayout =
+private val scopedLayouts =
     """
-    package org.jetbrains.compose.swing.foundation.layout
+    package com.example.scoped
 
-    import com.example.compose.fake.Composable
-
-    object Modifier
-    interface ColumnScope
+    import androidx.compose.runtime.Composable
 
     @Composable
-    inline fun Column(
-        modifier: Modifier = Modifier,
-        crossinline content: @Composable ColumnScope.() -> Unit,
-    ) {
+    fun StringScoped(content: @Composable String.() -> Unit) {
+        "".content()
     }
-    """.trimIndent()
-
-internal val conditionHoistLabel =
-    """
-    package org.jetbrains.compose.swing.components
-
-    import com.example.compose.fake.Composable
 
     @Composable
-    fun Label(text: String) {
+    fun <T> GenericScoped(content: @Composable T.() -> Unit) {
     }
     """.trimIndent()

@@ -2,7 +2,6 @@
 package org.jetbrains.compose.swing.detekt
 
 import dev.detekt.test.TestConfig
-import dev.detekt.test.lint
 import org.junit.jupiter.api.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -13,6 +12,7 @@ class ComposableParamOrderTest {
     fun `an element keeps its modifier first among optional parameters even when the other option is an event`() {
         val source =
             """
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.components.Label
             import org.jetbrains.compose.swing.modifier.SwingModifier
 
@@ -36,6 +36,7 @@ class ComposableParamOrderTest {
     fun `keeping a callback nontrailing on a value composable still requires leading required parameters`() {
         val source =
             """
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.modifier.SwingModifier
 
             @Composable fun first(onDone: () -> Unit = {}, modifier: SwingModifier = SwingModifier): Int = 0
@@ -51,6 +52,7 @@ class ComposableParamOrderTest {
     fun `an independent required parameter violation does not diagnose a misplaced modifier or event`() {
         val source =
             """
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.components.Label
             import org.jetbrains.compose.swing.modifier.SwingModifier
 
@@ -74,6 +76,7 @@ class ComposableParamOrderTest {
     fun `reordering the other parameters leaves an already trailing function alone`() {
         val source =
             """
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.components.Label
             import org.jetbrains.compose.swing.modifier.SwingModifier
 
@@ -91,6 +94,7 @@ class ComposableParamOrderTest {
     fun `a trailing content slot keeps its position when optional parameters move`() {
         val source =
             """
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.modifier.SwingModifier
 
             @Composable
@@ -112,8 +116,10 @@ class ComposableParamOrderTest {
     fun `configured emitters use the same modifier order as built in elements`() {
         val source =
             """
+            import androidx.compose.runtime.Composable
             import org.jetbrains.compose.swing.modifier.SwingModifier
 
+            @Composable fun Other() = Unit
             @Composable fun Status(onClick: () -> Unit = {}, modifier: SwingModifier = SwingModifier) = Other()
             """.trimIndent()
         val factory = detektRuleFactory("ComposableParamOrder")

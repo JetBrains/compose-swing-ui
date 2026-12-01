@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.detekt
 
-import dev.detekt.test.lint
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -34,6 +33,8 @@ class SwingModifierUnreferencedReceiverTest {
                 """
                 package sample
 
+                class Highlight : SwingModifier.Element
+
                 fun SwingModifier.dropped(): SwingModifier {
                     val extra = Highlight()
                     return SwingModifier.then(extra)
@@ -51,6 +52,8 @@ class SwingModifierUnreferencedReceiverTest {
                 """
                 package sample
 
+                class Highlight : SwingModifier.Element
+
                 fun SwingModifier.dropped(condition: Boolean): SwingModifier {
                     return if (condition) SwingModifier.then(Highlight()) else this
                 }
@@ -66,6 +69,8 @@ class SwingModifierUnreferencedReceiverTest {
             lint(
                 """
                 package sample
+
+                class Highlight : SwingModifier.Element
 
                 fun SwingModifier.notAFactory() {
                     SwingModifier.then(Highlight())
@@ -83,6 +88,8 @@ class SwingModifierUnreferencedReceiverTest {
                 """
                 package sample
 
+                class Highlight : SwingModifier.Element
+
                 fun SwingModifier.dropped(condition: Boolean): SwingModifier =
                     if (condition) SwingModifier.then(Highlight()) else this
                 """.trimIndent(),
@@ -97,6 +104,8 @@ class SwingModifierUnreferencedReceiverTest {
             lint(
                 """
                 package sample
+
+                class Highlight : SwingModifier.Element
 
                 fun SwingModifier.dropped(value: Int): SwingModifier =
                     when (value) {
@@ -115,6 +124,8 @@ class SwingModifierUnreferencedReceiverTest {
             lint(
                 """
                 package sample
+
+                class Highlight : SwingModifier.Element
 
                 fun SwingModifier.dropped(): SwingModifier =
                     try {
@@ -150,6 +161,8 @@ class SwingModifierUnreferencedReceiverTest {
                 """
                 package sample
 
+                class Highlight : SwingModifier.Element
+
                 fun SwingModifier.preserved(): SwingModifier {
                     fun discarded(): SwingModifier = SwingModifier.then(Highlight())
                     return this
@@ -166,6 +179,8 @@ class SwingModifierUnreferencedReceiverTest {
             lint(
                 """
                 package sample
+
+                class Highlight : SwingModifier.Element
 
                 fun SwingModifier.preserved(): SwingModifier {
                     val discarded = fun(): SwingModifier {
@@ -186,6 +201,8 @@ class SwingModifierUnreferencedReceiverTest {
                 """
                 package sample
 
+                class Highlight : SwingModifier.Element
+
                 fun SwingModifier.dropped(): SwingModifier {
                     listOf(1).forEach {
                         return SwingModifier.then(Highlight())
@@ -205,6 +222,10 @@ class SwingModifierUnreferencedReceiverTest {
                 """
                 package sample
 
+                class Highlight : SwingModifier.Element
+
+                class Border : SwingModifier.Element
+
                 fun SwingModifier.highlighted(): SwingModifier = (this then Highlight()) then Border()
                 """.trimIndent(),
             ).size,
@@ -218,6 +239,8 @@ class SwingModifierUnreferencedReceiverTest {
             lint(
                 """
                 package sample
+
+                class BoxElement(val inner: SwingModifier) : SwingModifier.Element
 
                 fun SwingModifier.boxed(): SwingModifier = then(BoxElement(inner = SwingModifier))
                 """.trimIndent(),
@@ -233,6 +256,8 @@ class SwingModifierUnreferencedReceiverTest {
                 """
                 package sample
 
+                class Highlight : SwingModifier.Element
+
                 fun SwingModifier.dropped(): SwingModifier =
                     SwingModifier.then(Highlight()).also { c -> c.apply { this.hashCode() } }
                 """.trimIndent(),
@@ -246,6 +271,8 @@ class SwingModifierUnreferencedReceiverTest {
             lint(
                 """
                 package sample
+
+                class Highlight : SwingModifier.Element
 
                 fun SwingModifier.dropped(): SwingModifier = SwingModifier.then(Highlight())
                 """.trimIndent(),
@@ -298,6 +325,8 @@ class SwingModifierUnreferencedReceiverTest {
                 """
                 package sample
 
+                class Highlight : SwingModifier.Element
+
                 fun SwingModifier.explicit(): SwingModifier = this.then(Highlight())
                 """.trimIndent(),
             ).size,
@@ -311,6 +340,8 @@ class SwingModifierUnreferencedReceiverTest {
             lint(
                 """
                 package sample
+
+                class Highlight : SwingModifier.Element
 
                 fun SwingModifier.explicit(): SwingModifier = this.then(Highlight())
 
@@ -356,6 +387,8 @@ class SwingModifierUnreferencedReceiverTest {
                 """
                 package sample
 
+                class Highlight : SwingModifier.Element
+
                 fun SwingModifier.hash() = SwingModifier.then(Highlight()).hashCode()
                 """.trimIndent(),
             ).size,
@@ -368,6 +401,8 @@ class SwingModifierUnreferencedReceiverTest {
             lint(
                 """
                 package sample
+
+                class Highlight : SwingModifier.Element
 
                 val SwingModifier.dropped: SwingModifier get() = SwingModifier.then(Highlight())
                 """.trimIndent(),
@@ -390,6 +425,8 @@ class SwingModifierUnreferencedReceiverTest {
                 """
                 package sample
 
+                class Highlight : SwingModifier.Element
+
                 val SwingModifier.preserved: SwingModifier
                     get() {
                         fun discarded(): SwingModifier = SwingModifier.then(Highlight())
@@ -407,6 +444,8 @@ class SwingModifierUnreferencedReceiverTest {
             lint(
                 """
                 package sample
+
+                class Highlight : SwingModifier.Element
 
                 fun SwingModifier.preserved(): SwingModifier {
                     class Holder {
@@ -430,6 +469,8 @@ class SwingModifierUnreferencedReceiverTest {
                 """
                 package sample
 
+                class Highlight : SwingModifier.Element
+
                 val SwingModifier.explicit: SwingModifier get() = this.then(Highlight())
                 """.trimIndent(),
             ).size,
@@ -443,6 +484,8 @@ class SwingModifierUnreferencedReceiverTest {
             lint(
                 """
                 package sample
+
+                class Highlight : SwingModifier.Element
 
                 fun SwingModifier.preserved(): SwingModifier =
                     SwingModifier.then(Highlight()).also { this@preserved.hashCode() }
