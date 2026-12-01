@@ -37,6 +37,7 @@ class SwingNodeFactoryReadsKeptValueTest {
                 passedMembers() +
                 passedUpdateAndKey() +
                 passedReconcile() +
+                passedDeclares() +
                 passedWritesAndReturns() +
                 passedShadowing()
 
@@ -250,6 +251,27 @@ class SwingNodeFactoryReadsKeptValueTest {
                     updaterSource(
                         "SwingNode(factory = { JLabel(text) }, " +
                             "update = { this.reconcileWithChildren { if (flag) component.text = text } })",
+                    ),
+                ),
+            )
+
+        private fun passedDeclares(): List<Arguments> =
+            listOf(
+                cleanFile(
+                    "a value declared against a mirror",
+                    updaterSource(
+                        "val mirror = rememberMirrorState(text)\n" +
+                            "SwingNode(factory = { JLabel(text) }, " +
+                            "update = { declare(text, mirror, JLabel::getText, JLabel::setText) })",
+                    ),
+                ),
+                cleanFile(
+                    "a value declared on this through the transition overload",
+                    updaterSource(
+                        "val mirror = rememberMirrorState(text)\n" +
+                            "SwingNode(factory = { JLabel(text) }, " +
+                            "update = { this.declare(text, mirror, JLabel::getText, write = { _, declared -> " +
+                            "setText(declared) }) })",
                     ),
                 ),
             )

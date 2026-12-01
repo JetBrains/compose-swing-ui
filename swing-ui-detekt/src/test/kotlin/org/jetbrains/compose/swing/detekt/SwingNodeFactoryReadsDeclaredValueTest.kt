@@ -77,6 +77,20 @@ package other
 
 annotation class Composable
 """,
+                """
+package other
+
+import java.awt.Component
+import org.jetbrains.compose.swing.node.MirrorState
+import org.jetbrains.compose.swing.node.SwingNodeUpdater
+
+fun <C : Component, V> SwingNodeUpdater<C>.declare(
+    value: V,
+    mirror: MirrorState<V>,
+    read: C.() -> V,
+    write: C.(V) -> Unit,
+): Unit = Unit
+""",
                 allowCompilationErrors = allowCompilationErrors,
             )
 
@@ -143,7 +157,9 @@ $body
             import javax.swing.JLabel
             import org.jetbrains.compose.swing.node.SwingNode
             import org.jetbrains.compose.swing.node.SwingNodeUpdater
+            import org.jetbrains.compose.swing.node.declare
             import org.jetbrains.compose.swing.node.reconcileWithChildren
+            import org.jetbrains.compose.swing.node.rememberMirrorState
 
             @Composable
             fun show(
@@ -161,6 +177,7 @@ $body
             reportedParameters() +
                 reportedLambdaParameters() +
                 reportedForeignUpdaters() +
+                reportedDeclares() +
                 reportedDeferredWrites() +
                 reportedNestedWrites() +
                 reportedReturns() +
@@ -254,6 +271,50 @@ $body
                     "a value set through another name for the node's own updater",
                     "SwingNode(factory = { JLabel(text) }, update = { this.apply { set(text) { this.text = it } } })",
                     "text #2",
+                ),
+                updaterCase(
+                    "a value declared on an updater that is not the node's own",
+                    "val mirror = rememberMirrorState(text)\n" +
+                        "SwingNode(factory = { JLabel(text) }, " +
+                        "update = { foreign.declare(text, mirror, JLabel::getText, JLabel::setText) })",
+                    "text #3",
+                ),
+            )
+
+        private fun reportedDeclares(): List<Arguments> =
+            listOf(
+                updaterCase(
+                    "a value read only by the write of a declare",
+                    "val mirror = rememberMirrorState(\"\")\n" +
+                        "SwingNode(factory = { JLabel(text) }, " +
+                        "update = { declare(\"\", mirror, JLabel::getText, write = { setText(text) }) })",
+                    "text #2",
+                ),
+                updaterCase(
+                    "a value declared under a condition",
+                    "val mirror = rememberMirrorState(text)\n" +
+                        "SwingNode(factory = { JLabel(text) }, " +
+                        "update = { if (flag) declare(text, mirror, JLabel::getText, JLabel::setText) })",
+                    "text #3",
+                ),
+                file(
+                    "a value passed to a declare outside the node package",
+                    """
+                    package sample
+
+                    import androidx.compose.runtime.Composable
+                    import javax.swing.JLabel
+                    import org.jetbrains.compose.swing.node.SwingNode
+                    import org.jetbrains.compose.swing.node.rememberMirrorState
+                    import other.declare
+
+                    @Composable
+                    fun show(text: String) {
+                        val mirror = rememberMirrorState(text)
+                        SwingNode(factory = { JLabel(text) }, update = { declare(text, mirror, JLabel::getText) { } })
+                    }
+                    """,
+                    "text #3",
                 ),
             )
 

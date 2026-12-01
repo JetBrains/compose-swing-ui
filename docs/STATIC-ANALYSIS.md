@@ -1638,7 +1638,7 @@ fun StatusBanner(
 
 When state changes, Compose can call the same composable again with different arguments. The composable must update the Swing component to reflect the new value of each parameter that changed. A `SwingNode` or `MenuNode` factory runs only when it creates the widget, so a property set only there keeps its initial value.
 
-Call the widget's setter in the node's `update` block. Use `set(value)` to apply the initial value and each change to the same widget. If the constructor already applied the initial value, use `update(value)` for later changes. See [Updating a value the constructor applied](CUSTOM-COMPONENTS.md#updatevalue------for-what-the-constructor-already-applied).
+Call the widget's setter in the node's `update` block. Use `set(value)` to apply the initial value and each change to the same widget. If the constructor already applied the initial value, use `update(value)` for later changes. See [Updating a value the constructor applied](CUSTOM-COMPONENTS.md#updatevalue------for-what-the-constructor-already-applied). For a property the user can also change, declare the value through its mirror with `declare`. See [Properties the user can also change](COMPONENT-STATE.md#properties-the-user-can-also-change).
 
 For an event callback, pass the current callback to its listener modifier when one exists. If the constructor must keep a callback, have it read the latest one through `rememberUpdatedState` when invoked. Reserve an enclosing `key` for inputs the widget cannot change after construction. Changing the key replaces the widget and discards its local state.
 

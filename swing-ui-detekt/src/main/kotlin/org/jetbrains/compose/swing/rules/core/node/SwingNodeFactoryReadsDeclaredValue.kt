@@ -54,8 +54,9 @@ import org.jetbrains.kotlin.psi.psiUtil.startOffset
  * component or not. An invocation inside a function, lambda or accessor that the factory declares is reported, since
  * it runs later.
  *
- * Exempt are the parameters that `update` applies: one that a value argument of a `set` or `update` call reads,
- * or that the block of a `reconcile` or `reconcileWithChildren` call reads. Reads anywhere in either block count.
+ * Exempt are the parameters that `update` applies: one that the value argument of a `set`, `update` or `declare`
+ * call reads, or that the block of a `reconcile` or `reconcileWithChildren` call reads. Reads anywhere in either
+ * block count.
  * The call must be a statement of the `update` lambda itself, on its `SwingNodeUpdater` receiver, implicit or
  * `this`. A write nested in a lambda, a condition, a local function or an object does not count, even one that
  * runs, such as inside `forEach` or `run`. Nor does a write in or after a statement that contains a return from
@@ -166,7 +167,7 @@ internal object SwingNodeFactoryReadsDeclaredValue : ComposeSwingRule {
             .toList()
 
     /**
-     * The symbols read by value arguments of `set` and `update`, or by blocks of `reconcile` and
+     * The symbols read by value arguments of `set`, `update` and `declare`, or by blocks of `reconcile` and
      * `reconcileWithChildren`.
      * Only statements of [update] before the first statement that contains a return from it count.
      */
@@ -191,9 +192,17 @@ internal object SwingNodeFactoryReadsDeclaredValue : ComposeSwingRule {
                 )
             }.mapNotNull { call ->
                 when {
-                    call.symbol.isUpdaterWrite() -> call.argumentExpression(Name.identifier("value"))
-                    call.symbol.isUpdaterReconcile() -> call.argumentExpression(BLOCK)
-                    else -> null
+                    call.symbol.isUpdaterWrite() || call.symbol.isUpdaterDeclare() -> {
+                        call.argumentExpression(Name.identifier("value"))
+                    }
+
+                    call.symbol.isUpdaterReconcile() -> {
+                        call.argumentExpression(BLOCK)
+                    }
+
+                    else -> {
+                        null
+                    }
                 }
             }.flatMapTo(mutableSetOf()) { valueSymbols(it) }
     }

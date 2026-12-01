@@ -64,6 +64,14 @@ internal fun KaFunctionSymbol.isUpdaterWrite(): Boolean {
     return id.callableName in setOf(Name.identifier("set"), UPDATE) && id.classId == SWING_NODE_UPDATER
 }
 
+/** Whether [this] is the node package's `SwingNodeUpdater.declare` extension, which takes a `MirrorState`. */
+internal fun KaFunctionSymbol.isUpdaterDeclare(): Boolean {
+    val id = callableId ?: return false
+    val mirrorState = ClassId(NODE_PACKAGE_NAME, Name.identifier("MirrorState"))
+    return id.packageName == NODE_PACKAGE_NAME && id.classId == null && id.callableName == Name.identifier("declare") &&
+        valueParameters.any { (it.returnType as? KaClassType)?.classId == mirrorState }
+}
+
 /**
  * An updater block: the block lambda literal of a `set` or `update` call, the parameter symbol of its receiver and
  * the class symbol of the receiver's type, or null when that type is not a class.

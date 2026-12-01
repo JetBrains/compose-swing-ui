@@ -12,9 +12,6 @@ import org.jetbrains.kotlin.analysis.api.resolution.KaCallableMemberCall
 import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbol
-import org.jetbrains.kotlin.analysis.api.types.KaClassType
-import org.jetbrains.kotlin.name.ClassId
-import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtLabeledExpression
@@ -112,16 +109,10 @@ internal object SwingNodeUpdateConditionalCall : ComposeSwingRule {
     ): Boolean {
         val resolved = call.resolveToCall()?.successfulFunctionCallOrNull() ?: return false
         val member: KaCallableMemberCall<*, *> = resolved
-        val id = resolved.symbol.callableId
-        val declare = Name.identifier("declare")
-        val mirrorState = ClassId(NODE_PACKAGE_NAME, Name.identifier("MirrorState"))
         return if (resolved.symbol.isUpdaterWrite()) {
             isReceiver(member.partiallyAppliedSymbol.dispatchReceiver, receiver)
         } else {
-            id?.packageName == NODE_PACKAGE_NAME && id.classId == null && id.callableName == declare &&
-                resolved.symbol.valueParameters.any { parameter ->
-                    (parameter.returnType as? KaClassType)?.classId == mirrorState
-                } &&
+            resolved.symbol.isUpdaterDeclare() &&
                 isOnUpdater(
                     member.partiallyAppliedSymbol.dispatchReceiver,
                     member.partiallyAppliedSymbol.extensionReceiver,
