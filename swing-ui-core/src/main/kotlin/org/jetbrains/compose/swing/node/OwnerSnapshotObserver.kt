@@ -52,6 +52,17 @@ internal class OwnerSnapshotObserver(
     /** The scopes cleared during a delivery, cleared from the observer when that delivery ends. */
     private val deferredClears: MutableSet<ReadScope> = Collections.newSetFromMap(IdentityHashMap())
 
+    /** The block [guardedBlock] runs next; read at its start, so a nested observation may replace it. */
+    private var pendingBlock: (() -> Unit)? = null
+
+    /** What [guardedBlock] caught, rethrown once the observer has restored its read state. */
+    private var failure: Throwable? = null
+
+    /** Created once so an observation allocates nothing; catches inside the observer's read scope. */
+    private val guardedBlock: () -> Unit = {
+        failure = runCatching { pendingBlock?.invoke() }.exceptionOrNull()
+    }
+
     /** Runs [block], recording its reads under the modifier [node] and [onChanged]. */
     fun <T : SwingModifier.Node> observeReads(
         node: T,
@@ -77,7 +88,16 @@ internal class OwnerSnapshotObserver(
         val forwarder = forwarders.getOrPut(onChanged) { Forwarder(onChanged, isAttached) } as Forwarder<T>
         val scope = readScopes.getOrPut(node) { ReadScope(node) }
         forwarder.scopes += scope
-        observer.observeReads(scope, forwarder, block)
+        pendingBlock = block
+        try {
+            observer.observeReads(scope, forwarder, guardedBlock)
+        } finally {
+            pendingBlock = null
+        }
+        failure?.let {
+            failure = null
+            throw it
+        }
     }
 
     /** Drops every read recorded under the modifier [node], without creating the observer where none was created. */
@@ -156,6 +176,6 @@ private class Forwarder<T : Any>(
         if (scope !in scopes) return
         @Suppress("UNCHECKED_CAST") // Only this forwarder's own observeReads records a scope under it, for a T.
         val target = scope.node as T
-        if (isAttached(target)) onChanged(target)
+        if (isAttached(target)) runReportingUncaught { onChanged(target) }
     }
 }

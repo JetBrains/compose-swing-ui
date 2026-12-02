@@ -25,6 +25,8 @@ import java.util.concurrent.TimeUnit
 import javax.swing.JLabel
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 
 class OwnerSnapshotObserverTest {
     @ParameterizedTest(name = "{0}")
@@ -84,6 +86,42 @@ class OwnerSnapshotObserverTest {
         awaitIdle()
 
         onNodeWithText("1").assertExists()
+    }
+
+    @Test
+    fun aThrowingObserverDoesNotStopAutomaticSnapshotNotifications() = runComposeSwingTest {
+        val watched = mutableStateOf("before")
+        val replacement = mutableStateOf("replacement")
+        val failure = IllegalStateException("observer failed")
+        lateinit var node: RenderingNode
+        setContent {
+            Label("", modifier = SwingModifier then RenderingElement { node = it })
+            Label("Composed ${watched.value}")
+        }
+        node.render = {
+            val value = watched.value
+            if (value == "throw") throw failure
+            "Observed $value"
+        }
+        node.refresh()
+        onNodeWithText("Observed before").assertExists()
+
+        watched.value = "throw"
+        assertSame(failure, assertFailsWith<IllegalStateException> { awaitEventsDelivered() })
+
+        node.render = { "Observed ${replacement.value}" }
+        node.refresh()
+        onNodeWithText("Observed replacement").assertExists()
+
+        replacement.value = "after"
+        awaitIdle()
+        onNodeWithText("Observed after").assertExists()
+
+        node.render = { "Unexpected refresh" }
+        watched.value = "after"
+        awaitIdle()
+        onNodeWithText("Observed after").assertExists()
+        onNodeWithText("Composed after").assertExists()
     }
 
     @Test
