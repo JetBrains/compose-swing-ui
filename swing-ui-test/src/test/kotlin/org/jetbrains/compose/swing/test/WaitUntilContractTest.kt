@@ -15,8 +15,12 @@ import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /**
  * Pins [ComposeSwingTest.waitUntil] - the harness's escape hatch for a condition that cannot be expressed
@@ -72,6 +76,45 @@ class WaitUntilContractTest {
         // would never see the condition met.
         start = true
         waitUntil { frameGated }
+    }
+
+    @Test
+    fun waitUntilWithAnInfiniteTimeoutDrivesTheFrameThatMeetsTheCondition() = runComposeSwingTest {
+        var ready by mutableStateOf(false)
+        mainClock.autoAdvance = false
+        setContent {
+            Label(text = if (ready) "ready" else "waiting")
+            LaunchedEffect(Unit) {
+                withFrameNanos { ready = true }
+            }
+        }
+        assertFalse(ready)
+
+        mainClock.autoAdvance = true
+        waitUntil(timeout = Duration.INFINITE) { ready }
+
+        onNodeWithText("ready").assertExists()
+    }
+
+    @Test
+    fun anUnmetInfiniteWaitFailsAtTheRunnerTimeout() {
+        val runnerTimeout = 1.seconds
+        var polling = false
+        val failure =
+            assertFailsWith<AssertionError> {
+                runComposeSwingTest(timeout = runnerTimeout) {
+                    mainClock.autoAdvance = false
+                    val fallbackDeadline = TimeSource.Monotonic.markNow() + 5.seconds
+                    waitUntil(timeout = Duration.INFINITE) {
+                        polling = true
+                        fallbackDeadline.hasPassedNow()
+                    }
+                    polling = false
+                }
+            }
+
+        assertTrue(failure.message.orEmpty().startsWith("After waiting for $runnerTimeout,"))
+        assertTrue(polling, "The runner must time out while waitUntil is still polling")
     }
 
     @Test

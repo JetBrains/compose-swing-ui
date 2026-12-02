@@ -15,6 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.test.TestResult
@@ -54,6 +56,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /**
  * The user-facing handle for driving a single isolated Swing-Compose composition under test.
@@ -183,12 +186,13 @@ public interface ComposeSwingTest {
      * deterministic. Use [waitUntil] only when an idle condition cannot be expressed that way
      * (e.g. work gated on genuinely external timing).
      *
-     * Bounded by BOTH a frame cap and the [timeout] wall-clock deadline; whichever trips first
-     * fails with a [ComposeTimeoutException] that includes a tree dump. The frame cap counts only frames the
+     * The wait fails with a [ComposeTimeoutException] that includes a tree dump when it reaches the
+     * frame cap or the [timeout] wall-clock deadline. The frame cap counts only frames the
      * composition consumes, keeping CI deterministic: a condition gated on a recomposition or
      * frame-effect loop that never becomes true fails after a fixed number of frames regardless of
      * machine speed, while a condition gated on external timing (e.g. a native window-system event)
-     * keeps being polled until the wall-clock deadline.
+     * keeps being polled until the wall-clock deadline. [Duration.INFINITE] disables the wall-clock
+     * deadline and leaves the frame cap in effect.
      *
      * The wait checks [condition] after each pass of the event dispatch queue. It advances the clock only
      * when the queue is drained and [MainTestClock.autoAdvance] is on. With it off, a coroutine parked in
@@ -730,17 +734,15 @@ internal class ComposeSwingTestImpl(
         timeout: Duration,
         condition: () -> Boolean,
     ) {
-        // Bounded by both a frame cap and a wall-clock deadline. Only frames the composition consumes
-        // count toward the cap, so a frame-driven loop that never meets the condition fails after a fixed
-        // number of frames, while a condition waiting on external timing is polled until the deadline.
-        val deadline = System.nanoTime() + timeout.inWholeNanoseconds
+        val deadline = TimeSource.Monotonic.markNow() + timeout
         var frames = 0
         var drained = drainQueue(layOut = true)
         while (true) {
+            currentCoroutineContext().ensureActive()
             val done = condition()
             throwUncaughtFailure()
             if (done) return
-            if (frames >= MAX_STEPS || System.nanoTime() >= deadline) {
+            if (frames >= MAX_STEPS || deadline.hasPassedNow()) {
                 throw ComposeTimeoutException(
                     "Condition still not met after $frames consumed frames / $timeout. " +
                         "Current tree:\n" + searchedRoots().dumpTrees() + realizedWindowsTreeDump() +
