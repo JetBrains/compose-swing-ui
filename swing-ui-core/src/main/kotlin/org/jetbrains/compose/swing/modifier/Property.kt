@@ -6,6 +6,7 @@ package org.jetbrains.compose.swing.modifier
 
 import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import java.awt.Component
+import javax.swing.plaf.UIResource
 
 /**
  * Declares [descriptor] on the component, [value] for as long as this declaration stands. A style declares a
@@ -74,7 +75,9 @@ public fun <T : Component, V> SwingModifier.property(
  *
  * Two elements are equal when they declare the *same* [descriptor] - identity, so a pair allocated once,
  * beside the builder or on the property object, compares equal across passes - and carry an equal
- * [value]. [restores], [rewriteEvent] and [alsoOverwrites] take no part in equality.
+ * [value] - one that is `equals` and is a [UIResource] on both sides or on neither, so a color and an
+ * equal `ColorUIResource` differ and the change of ownership is written. [restores], [rewriteEvent] and
+ * [alsoOverwrites] take no part in equality.
  * Adopting an equal declaration keeps the existing node without updating it, including the [rewriteEvent]
  * and [alsoOverwrites] supplied when that node was created.
  */
@@ -154,7 +157,9 @@ internal class PropertyElement<T : Component, V>(
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is PropertyElement<*, *>) return false
-        return descriptor === other.descriptor && value == other.value
+        return descriptor === other.descriptor &&
+            value == other.value &&
+            (value is UIResource) == (other.value is UIResource)
     }
 
     override fun hashCode(): Int = 31 * System.identityHashCode(descriptor) + (value?.hashCode() ?: 0)

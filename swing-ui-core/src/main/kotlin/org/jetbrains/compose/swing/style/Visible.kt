@@ -4,8 +4,7 @@
 
 package org.jetbrains.compose.swing.style
 
-import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
-import java.awt.Component
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 
 /**
  * Sets `isVisible` - whether the component is shown in its parent's layout.
@@ -26,11 +25,4 @@ import java.awt.Component
  */
 public fun ComponentStyleScope.visible(visible: Boolean): Unit = VisibleProperty.provide(visible)
 
-internal val VisibleDescriptor =
-    ComponentPropertyDescriptor<Component, Boolean>(
-        name = "visible",
-        read = { it.isVisible },
-        write = { component, value -> component.isVisible = value },
-    )
-
-private val VisibleProperty = stylePropertyOf(VisibleDescriptor)
+private val VisibleProperty = stylePropertyOf(ComponentProperties.visible)

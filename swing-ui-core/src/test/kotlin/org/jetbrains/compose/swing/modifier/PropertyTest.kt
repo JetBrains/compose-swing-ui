@@ -16,8 +16,11 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.awt.Color
 import javax.swing.JLabel
+import javax.swing.plaf.ColorUIResource
+import javax.swing.plaf.UIResource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -32,6 +35,34 @@ import kotlin.test.assertSame
  * Where two declarations rewrite on one property, the one written last stands.
  */
 class PropertyTest {
+    @ParameterizedTest(name = "resource first: {0}")
+    @ValueSource(booleans = [false, true])
+    fun aColorThatDiffersOnlyInBeingAUIResourceIsWritten(resourceFirst: Boolean) = runComposeSwingTest {
+        var swapped by mutableStateOf(false)
+        setContent {
+            Label(
+                "target",
+                modifier =
+                    SwingModifier.property(
+                        ComponentProperties.background,
+                        if (swapped == resourceFirst) Color(1, 2, 3) else ColorUIResource(1, 2, 3),
+                    ),
+            )
+        }
+        val label = onNodeOfType<JLabel>()
+        label.assertProperty(resourceFirst, "the first color is written") { background is UIResource }
+
+        swapped = true
+        awaitIdle()
+        label.assertProperty(!resourceFirst, "the equal color of the other ownership is written") {
+            background is UIResource
+        }
+
+        swapped = false
+        awaitIdle()
+        label.assertProperty(resourceFirst, "and written back") { background is UIResource }
+    }
+
     @Test
     fun aStylePropertyAndAComponentModifierWritingOnePropertyAreHeldApartThroughRemovalAndRebind() =
         runComposeSwingTest {
