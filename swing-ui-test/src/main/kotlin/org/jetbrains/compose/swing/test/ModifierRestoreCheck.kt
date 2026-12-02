@@ -27,9 +27,9 @@ import java.util.IdentityHashMap
  * on the way out: a slot's release drops its record without a comparison. What such a declaration wrote is recorded
  * like any other write, so a property it goes on writing is not owed by a declaration leaving beside it.
  *
- * [report] is handed one failure per departing declaration, naming every property that declaration left where
+ * [report] is given one failure per departing declaration, naming every property that declaration left where
  * the modifier did not find it. A departure is compared when its modifier update completes, after the component
- * has been handed its remaining declared nodes, so a component may finish a restore in that notification.
+ * has been given its remaining declared nodes, so a component may finish a restore in that notification.
  *
  * Only the insets can move with no modifier writing them and still be owed by no declaration: a component's
  * paint outsets derive them. They are read again right before each write or restore on the component and again
@@ -90,7 +90,7 @@ internal class ModifierRestoreCheck(
         val writesBefore = writes
         val watch = watched[component]
         if (watch != null) {
-            watch.left(descriptor, name, restore, info.modifier.restorePolicy(), Own(descriptor.name, original, read))
+            watch.left(descriptor, name, restore, descriptor.restorePolicy, Own(descriptor.name, original, read))
             return
         }
         restore()
@@ -152,7 +152,7 @@ private class Departure(
     val wrote: Set<String>,
     val policy: RestorePolicy,
     val own: Own?,
-    val unsettled: Boolean,
+    val hasLeftover: Boolean,
     val readable: Boolean,
 ) {
     /**
@@ -261,7 +261,7 @@ private class WatchedComponent(
 
     /**
      * Runs [restore] for [writer] and records that its declaration has left. [settle] compares what it left once the
-     * modifier update completes, after the component has been handed its remaining nodes.
+     * modifier update completes, after the component has been given its remaining nodes.
      *
      * A slot's own property is read right after its restore. It is compared again when the update completes only
      * where that read found it away from the original, so a component deriving the property from its declared
@@ -279,8 +279,8 @@ private class WatchedComponent(
         restore()
         seen = before?.let { read() }
         val wrote = slots.remove(writer) ?: return
-        val unsettled = own != null && before != null && leftover(own) != null
-        departures += Departure(name, wrote, policy, own, unsettled, readable = before != null && seen != null)
+        val hasLeftover = own != null && before != null && leftover(own) != null
+        departures += Departure(name, wrote, policy, own, hasLeftover, readable = before != null && seen != null)
     }
 
     /**
@@ -310,7 +310,7 @@ private class WatchedComponent(
                             .filter { it !in movedElsewhere && values[it] != found[it] }
                             .map { "  $it: found <${found[it]}>, left <${values[it]}>" }
                     }
-                val wrong = scanned + listOfNotNull(departure.own?.takeIf { departure.unsettled }?.let(::leftover))
+                val wrong = scanned + listOfNotNull(departure.own?.takeIf { departure.hasLeftover }?.let(::leftover))
                 if (wrong.isEmpty()) {
                     null
                 } else {

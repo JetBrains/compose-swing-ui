@@ -107,6 +107,8 @@ Listeners are exposed through the modifier system, where the form a caller decla
 
 ---
 
+Delegated modifier nodes follow the attachment, detachment, and reuse of their owning node. See [Delegating to another node](MODIFIERS.md#delegating-to-another-node).
+
 ## Styling and configuration with modifiers
 
 `SwingModifier` is the Compose-shaped way to configure a component: layout hints, decoration, keyboard and interaction wiring, data transfer, and listeners are expressed as modifier elements declared on a component. The properties of the component itself, such as its colors, font and sizes, are set by its [style](#styles) instead. See how [modifier declarations combine](MODIFIERS.md#order-and-merge) and which [nodes keep their state on recomposition](MODIFIERS.md#updating-on-recomposition).

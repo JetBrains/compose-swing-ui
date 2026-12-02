@@ -31,9 +31,9 @@ public sealed interface ComponentPropertyScope {
 /**
  * Marks this node's contributions for resolution.
  *
- * If the component is collecting contributions, wait until [PropertyModifierNode.applyProperties] returns.
+ * If the component is collecting contributions, the collection reruns once it finishes.
  *
- * @throws IllegalStateException if the node is detached or its component is collecting contributions.
+ * @throws IllegalStateException if the node is detached.
  */
 public fun <N> N.invalidateProperties() where N : SwingModifier.Node, N : PropertyModifierNode {
     checkEventDispatchThread()
@@ -42,6 +42,6 @@ public fun <N> N.invalidateProperties() where N : SwingModifier.Node, N : Proper
 }
 
 internal fun SwingModifierState.invalidateProperties(holder: SwingNodeHolder<*>) {
-    propertySlots().invalidateFromContributor()
+    propertySlots().invalidate()
     holder.owner?.onRequestPropertyUpdate(holder)
 }

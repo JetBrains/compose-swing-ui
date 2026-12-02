@@ -5,7 +5,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.style.StyleCollector
 import kotlin.coroutines.CoroutineContext
 
 /**
@@ -30,8 +29,6 @@ internal class TestCompositionOwner private constructor(
     constructor(diagnostics: SwingCompositionDiagnostics? = null) : this(sharedAfterValidationCoordinator, diagnostics)
 
     override val snapshotObserver: OwnerSnapshotObserver get() = pendingUpdates.snapshotObserver
-
-    override val styleCollector: StyleCollector by lazy(LazyThreadSafetyMode.NONE) { StyleCollector() }
 
     override var isReleased: Boolean = false
         private set

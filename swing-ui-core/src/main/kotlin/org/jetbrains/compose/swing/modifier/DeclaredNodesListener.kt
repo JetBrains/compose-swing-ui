@@ -4,8 +4,6 @@ package org.jetbrains.compose.swing.modifier
 import org.jetbrains.compose.swing.node.SwingComponentNode
 import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.node.runReportingUncaught
-import org.jetbrains.compose.swing.style.StyleNode
-import org.jetbrains.compose.swing.util.fastForEach
 
 /**
  * A component that is handed the modifier nodes it carries, in the order its modifier declares them - what a
@@ -16,8 +14,8 @@ public interface DeclaredNodesListener {
      * Receives [componentNode] and the nodes [SwingModifier.Node.visitDeclaredNodes] visits on the event
      * dispatch thread after a node attaches, detaches, changes position or is updated and
      * [automatically invalidates][SwingModifier.Node.shouldAutoInvalidate]. A local provider change also hands over
-     * paint consumers that opt into automatic invalidation. After a property contribution or restoration, the
-     * listener runs after the property writes, including on failure. Every node handed over is attached.
+     * paint consumers that opt into automatic invalidation.
+     * Every node passed over is attached.
      *
      * A throw is reported to the thread's uncaught-exception handler, as if this had returned.
      *
@@ -36,46 +34,31 @@ public interface DeclaredNodesListener {
  * @param block receives each visited node.
  */
 internal fun SwingNodeHolder<*>.visitDeclaredNodes(block: (SwingModifier.Node) -> Unit) {
-    modifierState?.records?.visitAttachedRecords { block(it.node) }
+    modifierState?.visitAttachedNodes(block)
 }
 
-internal fun NodeRecords.visitAttachedRecords(
-    parent: SwingModifier.Node? = null,
-    block: (NodeRecord<*, *>) -> Unit,
-) {
-    fastForEach {
-        if (it.declaringNode === parent && it.isAttached) {
-            block(it)
-            if (it.node is StyleNode) visitAttachedRecords(it.node, block)
-        }
-    }
+internal fun SwingModifierState.visitAttachedNodes(block: (SwingModifier.Node) -> Unit) {
+    current.forEachNode { _, node -> node.visitInPlace(block) }
 }
 
 /**
- * Notifies the component of the nodes its modifier declares. Sends an empty list when the previous notification
- * included nodes.
+ * Notifies the component of the nodes its modifier declares. Sends an empty list when [hadNodes], the previous
+ * notification included nodes.
  */
-internal fun SwingNodeHolder<*>.notifyDeclaredNodes() {
-    val state = modifierState ?: return
+internal fun SwingNodeHolder<*>.notifyDeclaredNodes(hadNodes: Boolean) {
     val listener = component as? DeclaredNodesListener ?: return
     val nodes = ArrayList<SwingModifier.Node>()
     visitDeclaredNodes { nodes += it }
-    if (nodes.isNotEmpty() || state.propertyUpdates.handedNodes) {
-        state.propertyUpdates.handedNodes = nodes.isNotEmpty()
+    if (nodes.isNotEmpty() || hadNodes) {
         runReportingUncaught { listener.onDeclaredNodesChanged(this, nodes) }
     }
 }
 
 /**
- * Hands a [DeclaredNodesListener] component the nodes its modifier declares, after the layout nodes its style
- * declares detached; an empty list where none is declared. Inside a modifier pass of this holder, the pass hands them
- * over as it ends, so a pass that also changes the modifier's nodes hands them once.
+ * Marks the declared nodes changed in the property update of this holder that is running, which hands them over as it
+ * ends. Outside one, hands them over now.
  */
-internal fun SwingNodeHolder<*>.handDeclaredNodes() {
+internal fun SwingNodeHolder<*>.markDeclaredNodesChanged() {
     val state = modifierState ?: return
-    if (state.propertyUpdates.running) {
-        state.propertyUpdates.markDeclaredNodesChanged()
-    } else if (owner?.updateBatch?.diffingState !== state) {
-        notifyDeclaredNodes()
-    }
+    if (owner?.updateBatch?.markDeclaredNodesChanged(state) != true) notifyDeclaredNodes(state.hasAttachedNodes)
 }

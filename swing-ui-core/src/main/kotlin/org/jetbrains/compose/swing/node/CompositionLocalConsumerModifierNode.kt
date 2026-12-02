@@ -9,12 +9,12 @@ import androidx.compose.runtime.CompositionLocalMap
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
-import org.jetbrains.compose.swing.modifier.NodeRecord
-import org.jetbrains.compose.swing.modifier.ParentLayoutNodeType
+import org.jetbrains.compose.swing.layout.ParentDataModifier
+import org.jetbrains.compose.swing.layout.ParentLayoutNode
 import org.jetbrains.compose.swing.modifier.PropertyModifierNode
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.style.StyleNode
-import org.jetbrains.compose.swing.util.fastForEach
+import org.jetbrains.compose.swing.modifier.markDeclaredNodesChanged
+import org.jetbrains.compose.swing.modifier.visitAttachedNodes
 
 /**
  * Opts a [SwingModifier.Node] subtype into reading a [CompositionLocal] the node's component was declared
@@ -58,30 +58,40 @@ internal class ObservedCompositionLocals(
 /** Marks an attached consumer's outputs after its component receives a different local map. */
 internal fun SwingNodeHolder<*>.invalidateLocalConsumers() {
     val state = modifierState ?: return
-    var layout = false
-    var paint = false
-    var hasConsumers = false
-    state.records?.fastForEach { record ->
-        val node = record.attachedLocalConsumer() ?: return@fastForEach
-        hasConsumers = true
-        if (node is StyleNode) node.markDirty()
-        if (node is PropertyModifierNode) state.propertySlots().invalidate()
-        if (record.nodeType === ParentLayoutNodeType) {
-            layout = true
-        } else if (node !is StyleNode) {
-            paint = true
-            if (node.shouldAutoInvalidate) state.propertyUpdates.markDeclaredNodesChanged()
-        }
-    }
-    if (hasConsumers) owner?.onRequestPropertyUpdate(this)
-    if (paint) component.repaint()
-    if (layout) {
+    val consumers = ConsumerOutputs(this)
+    state.visitAttachedNodes(consumers::visit)
+    if (consumers.any) owner?.onRequestPropertyUpdate(this)
+    if (consumers.parentData && declaration.measuringParent == null) declaration.reapply()
+    if (consumers.paint) component.repaint()
+    if (consumers.layout) {
         component.revalidate()
         (component.parent ?: component).repaint()
     }
 }
 
-private fun NodeRecord<*, *>.attachedLocalConsumer(): SwingModifier.Node? {
-    if (!isStanding || !isAttached) return null
-    return node.takeIf { it is CompositionLocalConsumerModifierNode }
+/** The outputs the attached consumers of one modifier invalidate. */
+private class ConsumerOutputs(
+    private val holder: SwingNodeHolder<*>,
+) {
+    var any = false
+        private set
+    var layout = false
+        private set
+    var parentData = false
+        private set
+    var paint = false
+        private set
+
+    fun visit(node: SwingModifier.Node) {
+        if (node !is CompositionLocalConsumerModifierNode) return
+        any = true
+        if (node is PropertyModifierNode) node.markPropertyChange()
+        if (node is ParentLayoutNode) {
+            layout = true
+            if (node is ParentDataModifier) parentData = true
+        } else if (node !is PropertyModifierNode) {
+            paint = true
+            if (node.shouldAutoInvalidate) holder.markDeclaredNodesChanged()
+        }
+    }
 }

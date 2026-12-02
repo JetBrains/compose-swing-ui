@@ -159,6 +159,8 @@ internal class NodeMarkNode(
 ) : ParentLayoutNode(),
     TaggedDeclaration {
     override val tag: String get() = declaration.tag
+    override val key: Any get() = declaration.key
+    override val additive: Boolean get() = declaration.additive
     override val parentProtocol: ParentProtocol<*> get() = declaration.parentProtocol
     override val inheritable: Boolean get() = declaration.inheritable
 }

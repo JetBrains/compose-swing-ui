@@ -1,60 +1,67 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.modifier
 
-import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.node.ImplicitDeclaration
-import org.jetbrains.compose.swing.style.StyleElement
-import org.jetbrains.compose.swing.util.fastForEachIn
+import org.jetbrains.compose.swing.util.fastAll
 
-internal fun SwingModifier.visibleDeclarations(positions: ModifierPositions): SwingModifier {
+internal fun SwingModifier.visibleDeclarations(current: CurrentEntries): SwingModifier {
     var index = 0
     return foldIn<SwingModifier>(SwingModifier) { visible, element ->
         if (element is SwingModifier.NodeElement<*, *>) {
-            val applied = positions.elements
-            index = applied.nextNodeElementIndex(index)
-            if (applied.getOrNull(index) === element && positions.recordAt(index++) == null) return@foldIn visible
+            index = current.nextNodeElementIndex(index)
+            val listed = index < current.size && current.elementAt(index) === element
+            // The partition drops a declaration an earlier one of its class and target already stands for.
+            val at = if (listed) index++ else current.indexOfStandIn(element)
+            if (at >= 0 && current.nodeAt(at) == null) return@foldIn visible
         }
         visible then element
     }
 }
 
-private fun List<SwingModifier.Element>.nextNodeElementIndex(start: Int): Int {
+private fun CurrentEntries.nextNodeElementIndex(start: Int): Int {
     var index = start
-    fastForEachIn(start until size) { element ->
-        if (element is SwingModifier.NodeElement<*, *>) return index
-        index++
-    }
+    while (index < size && elementAt(index) !is SwingModifier.NodeElement<*, *>) index++
     return index
 }
 
-/** Matches the compatible prefix, then uses Myers to find retained records after structural changes. */
+private fun CurrentEntries.indexOfStandIn(dropped: SwingModifier.NodeElement<*, *>): Int {
+    var index = 0
+    while (index < size && !elementAt(index).standsIn(dropped)) index++
+    return if (index < size) index else -1
+}
+
+private fun SwingModifier.Element.standsIn(dropped: SwingModifier.NodeElement<*, *>): Boolean =
+    this is SwingModifier.NodeElement<*, *> && javaClass === dropped.javaClass &&
+        (!allowsRedeclaration || !dropped.allowsRedeclaration) && sameStyleTarget(dropped)
+
+/** Whether [elements] pair one to one with the entries of this table, each of its entry's class. */
+internal fun CurrentEntries.pairsWith(elements: List<SwingModifier.Element>): Boolean {
+    var index = 0
+    return size == elements.size && elements.fastAll { elementAt(index++).matches(it) }
+}
+
+/**
+ * Matches the compatible prefix, then uses Myers to find retained entries after structural changes.
+ *
+ * @return for each of [elements], the index in [previous] of the declaration it replaces, or -1 for none.
+ */
 internal fun matchModifierNodes(
-    previous: List<NodeRecord<*, *>>,
+    previous: CurrentEntries,
     elements: List<SwingModifier.Element>,
-    retained: Array<NodeRecord<*, *>?>,
-    positions: ModifierPositions?,
-    trailingDormantStyle: StyleElement<*, *>?,
-): MutableList<NodeRecord<*, *>> {
-    val departing = ArrayList<NodeRecord<*, *>>()
-    val oldElements = positions?.elements
-    val oldSize = oldElements?.size ?: (previous.size + if (trailingDormantStyle == null) 0 else 1)
+): IntArray {
+    val matched = IntArray(elements.size) { -1 }
+    val oldSize = previous.size
     val size = elements.size
-
-    fun recordAt(index: Int) = if (positions == null) previous.getOrNull(index) else positions.recordAt(index)
-
-    fun elementAt(index: Int) =
-        oldElements?.get(index) ?: previous.getOrNull(index)?.element ?: checkNotNull(trailingDormantStyle)
-
-    var matched = 0
+    var prefix = 0
     if (oldSize == size) {
-        while (matched < size && elementAt(matched).matches(elements[matched])) {
-            retained[matched] = recordAt(matched)
-            matched++
+        while (prefix < size && previous.elementAt(prefix).matches(elements[prefix])) {
+            matched[prefix] = prefix
+            prefix++
         }
     }
-    if (oldSize == 0 || matched == oldSize) return departing
+    if (oldSize == 0 || prefix == oldSize) return matched
 
-    val offset = matched
+    val offset = prefix
     executeDiff(
         oldSize - offset,
         size - offset,
@@ -62,33 +69,25 @@ internal fun matchModifierNodes(
             override fun areItemsTheSame(
                 oldIndex: Int,
                 newIndex: Int,
-            ): Boolean = elementAt(offset + oldIndex).matches(elements[offset + newIndex])
+            ): Boolean = previous.elementAt(offset + oldIndex).matches(elements[offset + newIndex])
 
             override fun insert(newIndex: Int) = Unit
 
             override fun remove(
                 atIndex: Int,
                 oldIndex: Int,
-            ) {
-                recordAt(offset + oldIndex)?.let { departing.add(it) }
-            }
+            ) = Unit
 
             override fun same(
                 oldIndex: Int,
                 newIndex: Int,
             ) {
-                retained[offset + newIndex] = recordAt(offset + oldIndex)
+                matched[offset + newIndex] = offset + oldIndex
             }
         },
     )
-    return departing
+    return matched
 }
 
 private fun SwingModifier.Element.matches(next: SwingModifier.Element): Boolean =
-    javaClass === next.javaClass &&
-        when (this) {
-            is SwingModifier.NodeElement<*, *> -> next is SwingModifier.NodeElement<*, *> && key == next.key
-            is ParentLayoutNodeElement<*> -> next is ParentLayoutNodeElement<*> && key == next.key
-            is ImplicitDeclaration -> next is ImplicitDeclaration && key === next.key
-            else -> true
-        }
+    javaClass === next.javaClass && (this !is ImplicitDeclaration || key === (next as ImplicitDeclaration).key)

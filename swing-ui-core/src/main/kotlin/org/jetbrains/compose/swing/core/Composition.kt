@@ -23,7 +23,6 @@ import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.node.attachedTo
 import org.jetbrains.compose.swing.node.pendingUpdatesFor
 import org.jetbrains.compose.swing.node.sharedAfterValidationCoordinator
-import org.jetbrains.compose.swing.style.StyleCollector
 import org.jetbrains.compose.swing.tooling.InspectedContent
 import org.jetbrains.compose.swing.tooling.InspectionGate
 import org.jetbrains.compose.swing.tooling.publishCompositionData
@@ -184,8 +183,6 @@ internal class SwingContentComposition private constructor(
      * `invokeLater` when a snapshot is applied on another thread.
      */
     override val snapshotObserver: OwnerSnapshotObserver get() = pendingUpdates.snapshotObserver
-
-    override val styleCollector: StyleCollector by lazy(LazyThreadSafetyMode.NONE) { StyleCollector() }
 
     private val afterValidationActions = AfterValidationActions(this, sharedAfterValidationCoordinator)
 

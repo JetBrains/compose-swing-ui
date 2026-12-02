@@ -356,6 +356,43 @@ internal class StyleCompositionMoveTest {
         }
     }
 
+    @Test
+    fun aStatefulStyleDelegateSurvivesAMoveWhenALaterNodeSuppliesItsInputOnAttach() = runComposeSwingTest {
+        var inOuter by mutableStateOf(false)
+        val input = mutableStateOf<String?>(null)
+        val created = ArrayList<SwingModifier.Node>()
+        val tooltip = stylePropertyOf<String> { CreationTooltipElement(it, created) }
+        val supplier =
+            object : SwingModifier.ComponentNode<JLabel>() {
+                override fun onAttach() {
+                    input.value = "supplied"
+                }
+
+                override fun onDetach() {
+                    input.value = null
+                }
+            }
+        val moved =
+            movableContentOf {
+                SwingNode(
+                    factory = { JLabel("original") },
+                    modifier =
+                        SwingModifier.styleable(TestNodeKind) { input.value?.let { tooltip.provide(it) } } then
+                            SupplierElement(supplier),
+                )
+            }
+        nestedContent({ inOuter }, moved)
+        awaitIdle()
+        onNodeOfType<JLabel>().assertProperty("supplied") { toolTipText }
+        assertEquals(1, created.size)
+
+        inOuter = true
+        awaitIdle()
+
+        onNodeOfType<JLabel>().assertProperty("supplied") { toolTipText }
+        assertEquals(1, created.size, "the delegate instance survives the move")
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("movedComponents")
     fun <C : JComponent> styledContentMovedToAnotherCompositionResolvesWithItsNewParent(
@@ -644,8 +681,6 @@ private data class LifecycleTooltipElement(
 ) : SwingModifier.NodeElement<JLabel, LifecycleTooltipElement.Node>() {
     override val targetType: Class<JLabel> get() = JLabel::class.java
 
-    override val key: Any get() = TooltipFromTextElement::class.java
-
     override val name: String get() = "toolTipText"
 
     override fun create(): Node = Node(events)
@@ -700,4 +735,43 @@ private class AttachFailures(
 ) {
     var armed = false
     var count = 0
+}
+
+private data class CreationTooltipElement(
+    private val value: String,
+    private val created: MutableList<SwingModifier.Node>,
+) : SwingModifier.NodeElement<JLabel, CreationTooltipElement.Node>() {
+    override val targetType: Class<JLabel> get() = JLabel::class.java
+
+    override val name: String get() = "toolTipText"
+
+    override fun create(): Node = Node().also { created += it }
+
+    override fun update(node: Node) {
+        node.component.toolTipText = value
+    }
+
+    class Node : SwingModifier.ComponentNode<JLabel>() {
+        private var captured: String? = null
+
+        override fun onAttach() {
+            captured = component.toolTipText
+        }
+
+        override fun onDetach() {
+            component.toolTipText = captured
+        }
+    }
+}
+
+private data class SupplierElement(
+    private val node: SwingModifier.ComponentNode<JLabel>,
+) : SwingModifier.NodeElement<JLabel, SwingModifier.ComponentNode<JLabel>>() {
+    override val name: String get() = "supplier"
+
+    override val targetType: Class<JLabel> get() = JLabel::class.java
+
+    override fun create(): SwingModifier.ComponentNode<JLabel> = node
+
+    override fun update(node: SwingModifier.ComponentNode<JLabel>) = Unit
 }

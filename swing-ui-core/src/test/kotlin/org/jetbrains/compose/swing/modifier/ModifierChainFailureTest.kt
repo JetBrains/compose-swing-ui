@@ -444,20 +444,25 @@ class ModifierChainFailureTest {
     }
 
     @Test
-    fun aThrowFromOnDetachDuringTheRollbackOfAFailedOnAttachIsSuppressedOnTheAttachFailure() = runComposeSwingTest {
+    fun aThrowFromOnDetachDuringTheRollbackOfAFailedOnAttachIsReportedNotChained() = runComposeSwingTest {
         val attachFailure = IllegalStateException("attach failed")
         val detachFailure = UnsupportedOperationException("detach failed")
         val node = AttachRefusingNode(attachFailure, detachFailure)
-        val failure =
-            assertFailsWith<IllegalStateException> {
-                setContent {
-                    Panel(
-                        modifier = SwingModifier.then(NodeOf(node)),
-                    ) {}
-                }
+        lateinit var failure: IllegalStateException
+        val reported =
+            reportedFailures {
+                failure =
+                    assertFailsWith<IllegalStateException> {
+                        setContent {
+                            Panel(
+                                modifier = SwingModifier.then(NodeOf(node)),
+                            ) {}
+                        }
+                    }
             }
         assertSame(attachFailure, failure)
-        assertEquals(listOf(detachFailure), failure.suppressed.toList())
+        assertEquals(emptyList(), failure.suppressed.toList())
+        assertEquals(listOf(detachFailure), reported)
         assertEquals(1, node.detachCalls)
         assertFalse(node.isAttached)
         assertTrue(checkNotNull(node.attachedJob).isCancelled, "the node is detached whatever onDetach threw")
@@ -589,6 +594,20 @@ class ModifierChainFailureTest {
 
         override fun hashCode(): Int = System.identityHashCode(this)
     }
+}
+
+/** Runs [block] and returns what the event dispatch thread's uncaught-exception handler received meanwhile. */
+private inline fun reportedFailures(block: () -> Unit): List<Throwable> {
+    val thread = Thread.currentThread()
+    val enclosing = thread.uncaughtExceptionHandler
+    val reported = ArrayList<Throwable>()
+    thread.uncaughtExceptionHandler = Thread.UncaughtExceptionHandler { _, failure -> reported += failure }
+    try {
+        block()
+    } finally {
+        thread.uncaughtExceptionHandler = enclosing
+    }
+    return reported
 }
 
 /** This failure and every one under it, through causes and suppressed. */

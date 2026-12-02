@@ -4,6 +4,7 @@ package org.jetbrains.compose.swing.modifier
 import org.jetbrains.compose.swing.layout.ParentDataModifier
 import org.jetbrains.compose.swing.layout.ParentElement
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
+import org.jetbrains.compose.swing.layout.ParentLayoutNode
 import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.layout.ParentRequirementElement
@@ -12,23 +13,15 @@ import org.jetbrains.compose.swing.layout.requireInheritableIsNotAdditive
 import org.jetbrains.compose.swing.modifier.layout.SlotElement
 import org.jetbrains.compose.swing.node.ImplicitDeclaration
 import org.jetbrains.compose.swing.node.isMaskedBy
-import org.jetbrains.compose.swing.style.StyleElement
 import org.jetbrains.compose.swing.util.fastFirstOrNull
 import org.jetbrains.compose.swing.util.fastForEach
-import org.jetbrains.compose.swing.util.fastForEachIndexed
 
 /** Collects node elements in declaration order and resolves declarations interpreted by the parent. */
 internal class ModifierPartition(
     capacity: Int = 0,
 ) {
-    val positional: List<SwingModifier.Element> get() = elements
-    private val elements = ArrayList<SwingModifier.Element>(capacity)
-
-    var hasStyle: Boolean = false
-        private set
-
-    var hasMultipleStyles: Boolean = false
-        private set
+    val elements: List<SwingModifier.Element> get() = _elements
+    private val _elements = ArrayList<SwingModifier.Element>(capacity)
 
     private val pendingParentDeclarations = ArrayList<ParentElement>()
 
@@ -96,12 +89,8 @@ internal class ModifierPartition(
     }
 
     private fun takeElement(element: SwingModifier.NodeElement<*, *>) {
-        if (element is StyleElement<*, *>) {
-            hasMultipleStyles = hasStyle
-            hasStyle = true
-        }
         val singleton =
-            elements.fastFirstOrNull {
+            _elements.fastFirstOrNull {
                 it is SwingModifier.NodeElement<*, *> && it.javaClass === element.javaClass &&
                     (!it.allowsRedeclaration || !element.allowsRedeclaration) &&
                     it.sameStyleTarget(element)
@@ -110,22 +99,23 @@ internal class ModifierPartition(
             element.requireRedeclarationAllowed(singleton)
             return
         }
-        elements.add(element)
+        _elements.add(element)
     }
 
     fun inherit(
         declarations: List<ImplicitDeclaration>,
-        previous: ModifierPositions?,
+        previous: CurrentEntries,
     ) {
-        var position = elements.size
-        elements.addAll(declarations)
-        previous?.elements?.fastForEachIndexed { index, element ->
+        var position = _elements.size
+        _elements.addAll(declarations)
+        repeat(previous.size) { index ->
+            val element = previous.elementAt(index)
             if (element is ImplicitDeclaration) {
-                val supplied = elements.indexOfFirst { it is ImplicitDeclaration && it.key === element.key }
+                val supplied = _elements.indexOfFirst { it is ImplicitDeclaration && it.key === element.key }
                 if (supplied >= 0) {
                     position = supplied + 1
-                } else if (previous.recordAt(index) != null && !element.key.isMaskedBy(elements)) {
-                    elements.add(position++, ImplicitDeclaration(element.key, provider = null))
+                } else if (previous.nodeAt(index) != null && !element.key.isMaskedBy(_elements)) {
+                    _elements.add(position++, ImplicitDeclaration(element.key, provider = null))
                 }
             }
         }
@@ -136,9 +126,9 @@ internal class ModifierPartition(
         resolvedParentDeclarations = null
         pendingParentDeclarations.add(element)
         if (!element.additive) {
-            elements.removeAll { it is ParentLayoutNodeElement<*> && !it.additive && it.key == element.key }
+            _elements.removeAll { it is ParentLayoutNodeElement<*> && !it.additive && it.key == element.key }
         }
-        if (element is ParentLayoutNodeElement<*> && element !is ParentDataModifier) elements.add(element)
+        if (element is ParentLayoutNodeElement<*> && element !is ParentDataModifier) _elements.add(element)
     }
 
     /** Folds the retained parent data only after key resolution, so replaced declarations cannot contribute. */
@@ -183,7 +173,9 @@ internal fun resolveParentDeclarations(declarations: List<ParentElement>): Resol
     var slotCount = 0
     val elements = ArrayList<ParentLayoutElement>()
     retained.fastForEach { element ->
-        if (element is ParentDataModifier) parentData = element.modifyParentData(parentData)
+        if (element is ParentDataModifier && (element !is ParentLayoutNode || element.isAttached)) {
+            parentData = element.modifyParentData(parentData)
+        }
         if (element is ParentSlotElement) {
             slot = element
             slotCount++

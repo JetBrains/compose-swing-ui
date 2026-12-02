@@ -152,7 +152,7 @@ class NodeDemandObservationTest {
         setContent {
             SwingNode(factory = ::JPanel, modifier = DemandInvalidator { provider = it }) {
                 SwingNode(
-                    factory = { ObservingLabel().apply { text = "dormant" } },
+                    factory = { ObservingLabel().apply { text = "without a node" } },
                     modifier = ObservedDemand { demand },
                 )
             }
@@ -172,7 +172,7 @@ class NodeDemandObservationTest {
         }
         awaitIdle()
         label = onNodeOfType<ObservingLabel>().fetch()
-        assertEquals("dormant", label.text)
+        assertEquals("without a node", label.text)
 
         active.value = false
         awaitIdle()
@@ -196,14 +196,14 @@ class NodeDemandObservationTest {
                     },
             ) {
                 SwingNode(
-                    factory = { ObservingLabel().apply { text = "dormant" } },
+                    factory = { ObservingLabel().apply { text = "without a node" } },
                     modifier = ObservedDemand { demand },
                 )
             }
         }
         awaitIdle()
         val label = onNodeOfType<ObservingLabel>()
-        label.assertTextEquals("dormant")
+        label.assertTextEquals("without a node")
 
         provider.declaredName = "active"
         provider.invalidateProperties()
@@ -229,10 +229,10 @@ class NodeDemandObservationTest {
                     },
             ) {
                 SwingNode(
-                    factory = { ObservingLabel().apply { text = "dormant" } },
+                    factory = { ObservingLabel().apply { text = "without a node" } },
                     modifier =
                         ObservedDemand {
-                            val enabled = parent.component.isEnabled
+                            val enabled = parent.isAttached && parent.component.isEnabled
                             enabledDuringDemand.add(enabled)
                             enabled
                         },
@@ -247,7 +247,7 @@ class NodeDemandObservationTest {
         val label = onNodeOfType<ObservingLabel>()
         val parentPanelNode = label.onParent()
         val siblingPanel = parentPanelNode.onSibling()
-        label.assertTextEquals("dormant")
+        label.assertTextEquals("without a node")
         enabledDuringDemand.clear()
 
         parent.declaredName = "active"

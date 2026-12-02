@@ -5,7 +5,8 @@
 package org.jetbrains.compose.swing.style
 
 import org.jetbrains.annotations.Nls
-import org.jetbrains.compose.swing.modifier.accessibility.AccessibleDescriptionDescriptor
+import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
+import java.awt.Component
 
 /**
  * Sets the component's accessible description - a longer localized explanation assistive technologies
@@ -22,5 +23,16 @@ import org.jetbrains.compose.swing.modifier.accessibility.AccessibleDescriptionD
  */
 public fun ComponentStyleScope.accessibleDescription(description: @Nls String?): Unit =
     AccessibleDescriptionProperty.provide(description)
+
+internal val AccessibleDescriptionDescriptor =
+    ComponentPropertyDescriptor<Component, @Nls String?>(
+        name = "accessibleDescription",
+        read = { component ->
+            component.accessibleContext?.run {
+                explicitOrNull({ accessibleDescription }, { accessibleDescription = it })
+            }
+        },
+        write = { component, value -> component.accessibleContext?.accessibleDescription = value },
+    )
 
 private val AccessibleDescriptionProperty = stylePropertyOf(AccessibleDescriptionDescriptor)

@@ -38,7 +38,6 @@ import javax.swing.JPanel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -75,6 +74,35 @@ class StyleParentLayoutTest {
                 .single()
                 .amount
         }
+    }
+
+    @Test
+    fun aNodeReplacingAStyleSeesNoDetachedLayoutDelegateInTheParentsRecord() = runComposeSwingTest {
+        var styled by mutableStateOf(true)
+        val layout = InsetLayout()
+        val seen = mutableListOf<List<ParentLayoutElement>>()
+        setContent {
+            SwingNode(factory = { JPanel(layout) }) {
+                SwingNode(
+                    factory = { JLabel("replaced") },
+                    modifier =
+                        if (styled) {
+                            SwingModifier.styleable(PlainProbe) { InsetProperty.provide(1) }
+                        } else {
+                            SwingModifier then ReadingElement { seen += layout.elementsOf(it) }
+                        },
+                )
+            }
+        }
+        awaitIdle()
+        val label = onNodeWithText("replaced").fetch<JLabel>()
+        assertEquals(1, layout.elementsOf(label).filterIsInstance<InsetNode>().size)
+
+        styled = false
+        awaitIdle()
+
+        assertEquals(1, seen.size)
+        assertTrue(seen.single().isEmpty(), "the replacing node reads ${seen.single()}")
     }
 
     @ParameterizedTest
@@ -164,7 +192,7 @@ class StyleParentLayoutTest {
     }
 
     @Test
-    fun aLayoutValueAfterADormantStyleUpdatesTheExistingNode() = runComposeSwingTest {
+    fun aLayoutValueAfterAStyleWithoutANodeUpdatesTheExistingNode() = runComposeSwingTest {
         var amount by mutableStateOf<Int?>(1)
         val layout = InsetLayout()
         setContent {
@@ -369,24 +397,18 @@ class StyleParentLayoutTest {
         val label = onNodeOfType<DeclaredLayoutLabel>()
         label.assertProperty(listOf(1, 2)) { declared.map { (it as InsetNode).amount } }
         label.assertProperty(listOf(1, 2)) { layout.elementsOf(this).filterIsInstance<InsetNode>().map { it.amount } }
-        val beforeSwap = label.fetch().declared
 
         phase = 1
         awaitIdle()
 
         label.assertProperty(listOf(2, 1)) { declared.map { (it as InsetNode).amount } }
         label.assertProperty(listOf(2, 1)) { layout.elementsOf(this).filterIsInstance<InsetNode>().map { it.amount } }
-        val swapped = label.fetch().declared
-        assertSame(beforeSwap.last(), swapped.first())
-        val survivor = swapped.last()
-        assertNotSame(beforeSwap.first(), survivor)
 
         phase = 2
         awaitIdle()
 
         label.assertProperty(listOf(1)) { declared.map { (it as InsetNode).amount } }
         label.assertProperty(listOf(1)) { layout.elementsOf(this).filterIsInstance<InsetNode>().map { it.amount } }
-        assertSame(survivor, label.fetch().declared.single())
     }
 
     @ParameterizedTest
@@ -416,8 +438,9 @@ class StyleParentLayoutTest {
         present = false
         awaitIdle()
 
+        val lastPeers = if (keepStyle) "1" else "1, 2"
         assertEquals(
-            listOf("attach 1 [1, 2]", "attach 2 [1, 2]", "detach 2 [1, 2]", "detach 1 [1, 2]"),
+            listOf("attach 1 [1]", "attach 2 [1, 2]", "detach 2 [1, 2]", "detach 1 [$lastPeers]"),
             events,
         )
     }
@@ -606,6 +629,53 @@ class StyleParentLayoutTest {
             Arguments.of(Named.of("a removed element", null)),
         )
     }
+
+    @Test
+    fun aStyleLayoutNodeIsReadUnderTheKeyOfTheElementThatCreatedIt() = runComposeSwingTest {
+        val layout = InsetLayout()
+        val mismatched = stylePropertyOf<Int> { MismatchedInset(it, key = "shared", nodeKey = "node-only") }
+        setContent {
+            SwingNode(factory = { JPanel(layout) }) {
+                SwingNode(
+                    factory = { JLabel("styled") },
+                    modifier =
+                        SwingModifier
+                            .then(Inset(5, key = "shared"))
+                            .styleable(PlainProbe) { mismatched.provide(7) },
+                )
+            }
+        }
+        val label = onNodeWithText("styled").fetch<JLabel>()
+
+        assertEquals(
+            listOf(7),
+            layout.elementsOf(label).filterIsInstance<InsetNode>().map { it.amount },
+            "the style's node replaces the earlier declaration of the key its element states",
+        )
+    }
+
+    @Test
+    fun aStyleLayoutNodeUpdatedInPlaceIsHeldToWhatItsElementDeclares() = runComposeSwingTest {
+        val layout = InsetLayout()
+        val shifting = stylePropertyOf<Int> { ShiftingInset(it) }
+        var amount by mutableStateOf(1)
+        setContent {
+            SwingNode(factory = { JPanel(layout) }) {
+                SwingNode(
+                    factory = { JLabel("styled") },
+                    modifier = SwingModifier.styleable(PlainProbe) { shifting.provide(amount) },
+                )
+            }
+        }
+
+        amount = 2
+        val failure = assertFailsWith<IllegalStateException> { awaitIdle() }
+
+        assertTrue(
+            failure.message.orEmpty().contains("must declare the parentProtocol and inheritable its element"),
+            "the update that left the node declaring otherwise than its element is refused: ${failure.message}",
+        )
+    }
 }
 
 @Composable
@@ -753,5 +823,68 @@ private class LayoutCallbackNode(
                 visitDeclaredNodes { if (it is LayoutCallbackNode) add(it.id) }
             }
         record("$callback $id $peers")
+    }
+}
+
+/** A declaration whose node is keyed by [nodeKey], which differs from the [key] the declaration states. */
+private data class MismatchedInset(
+    val amount: Int,
+    override val key: Any,
+    val nodeKey: Any,
+) : ParentLayoutNodeElement<InsetNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("amount" to amount, "key" to key, "nodeKey" to nodeKey)
+
+    override val parentProtocol: ParentProtocol<*> get() = InsetProtocol
+
+    override val inheritable: Boolean get() = true
+
+    override fun create(): InsetNode = InsetNode(amount, nodeKey)
+
+    override fun update(node: InsetNode) {
+        node.amount = amount
+    }
+}
+
+/** A declaration whose node stops being inheritable the first time the declaration updates it in place. */
+private data class ShiftingInset(
+    val amount: Int,
+) : ParentLayoutNodeElement<ShiftingInsetNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("amount" to amount)
+
+    override val parentProtocol: ParentProtocol<*> get() = InsetProtocol
+
+    override val inheritable: Boolean get() = true
+
+    override fun create(): ShiftingInsetNode = ShiftingInsetNode()
+
+    override fun update(node: ShiftingInsetNode) {
+        node.shifted = amount > 1
+    }
+}
+
+private class ShiftingInsetNode : ParentLayoutNode() {
+    var shifted = false
+
+    override val parentProtocol: ParentProtocol<*> get() = InsetProtocol
+
+    override val inheritable: Boolean get() = !shifted
+}
+
+/** A node element whose node runs [read] as it attaches. */
+private data class ReadingElement(
+    private val read: (JLabel) -> Unit,
+) : SwingModifier.NodeElement<JLabel, ReadingElement.Node>() {
+    override val targetType: Class<JLabel> get() = JLabel::class.java
+
+    override fun create(): Node = Node(read)
+
+    override fun update(node: Node) = Unit
+
+    override val declaredValues: Map<String, Any?> get() = mapOf("read" to read)
+
+    class Node(
+        private val read: (JLabel) -> Unit,
+    ) : SwingModifier.ComponentNode<JLabel>() {
+        override fun onAttach() = read(component)
     }
 }

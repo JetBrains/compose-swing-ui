@@ -16,6 +16,7 @@ import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.TestCompositionOwner
 import org.jetbrains.compose.swing.node.attachedChild
 import org.jetbrains.compose.swing.node.currentValueOf
+import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.style.PlainProbe
 import org.jetbrains.compose.swing.style.stylePropertyOf
 import org.jetbrains.compose.swing.style.styleable
@@ -40,7 +41,7 @@ private val LocalDynamic = compositionLocalOf { "default" }
 
 class DeclaredNodesRefreshTest {
     @Test
-    fun aChangedPropertyAndAnInvalidatingNodeUpdateHandTheNodesOverOnce() {
+    fun aChangedPropertyAndAnInvalidatingNodeUpdateHandTheNodesOverOnce() = runSwingTest {
         val owner = TestCompositionOwner()
         val child = attachedChild(owner, ListeningPanel())
         val writes = AtomicInteger()
@@ -72,7 +73,7 @@ class DeclaredNodesRefreshTest {
     }
 
     @Test
-    fun aPropertyChangedAtTheSamePositionIsWrittenAndHandsTheNodesOverOnce() {
+    fun aPropertyChangedAtTheSamePositionIsWrittenAndHandsTheNodesOverOnce() = runSwingTest {
         val owner = TestCompositionOwner()
         val child = attachedChild(owner, ListeningPanel())
         child.applyModifierDiff(SwingModifier.then(Additive("a")).property(ComponentProperties.opaque, false))

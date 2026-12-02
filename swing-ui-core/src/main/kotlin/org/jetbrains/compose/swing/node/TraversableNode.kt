@@ -5,9 +5,8 @@
 package org.jetbrains.compose.swing.node
 
 import org.jetbrains.compose.swing.core.checkEventDispatchThread
-import org.jetbrains.compose.swing.modifier.NodeRecord
-import org.jetbrains.compose.swing.modifier.NodeRecords
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.SwingModifierState
 
 /** A modifier node that later nodes on its component and descendants in the same composition can find by key. */
 public interface TraversableNode {
@@ -51,61 +50,64 @@ public fun SwingModifier.Node.traverseAncestors(
     checkEventDispatchThread()
     val holder = checkNotNull(holder) { "Node is not attached" }
     if (key == null) return
-    val records = holder.modifierState?.records
-    if (records != null) {
-        val own = records.indexOfFirst { it.node === this }
-        if (own >= 0 && !records.visitBefore(own, key, NodeRecord<*, *>::isAttachedAncestor, block)) return
-    }
-    holder.visitAncestorNodes(key, NodeRecord<*, *>::isAttachedAncestor, block)
+    val state = holder.modifierState
+    if (state != null && !state.visitAncestorsOf(this, { it.traverseKey == key }, block)) return
+    holder.visitAncestorNodes(key, block)
 }
 
-internal inline fun SwingNodeHolder<*>.visitAncestorNodes(
+internal fun SwingNodeHolder<*>.visitAncestorNodes(
     key: Any,
-    block: (TraversableNode) -> Boolean,
-): Unit = visitAncestorNodes(key, NodeRecord<*, *>::isStandingAncestor, block)
-
-private inline fun SwingNodeHolder<*>.visitAncestorNodes(
-    key: Any,
-    visitable: (NodeRecord<*, *>) -> Boolean,
     block: (TraversableNode) -> Boolean,
 ) {
     val owner = owner
     var ancestor = parent
     while (ancestor != null && ancestor.owner === owner) {
         if (ancestor is SwingNodeHolder<*>) {
-            val records = ancestor.modifierState?.records
-            if (records != null && !records.visitBefore(records.size, key, visitable, block)) return
+            val ancestorState = ancestor.modifierState
+            if (ancestorState != null && !ancestorState.visitAncestorsOf(null, { it.traverseKey == key }, block)) return
         }
         ancestor = ancestor.parent
     }
 }
 
-private inline fun NodeRecords.visitBefore(
-    end: Int,
-    key: Any,
-    visitable: (NodeRecord<*, *>) -> Boolean,
+private fun SwingModifierState.visitAncestorsOf(
+    caller: SwingModifier.Node?,
+    matches: (TraversableNode) -> Boolean,
     block: (TraversableNode) -> Boolean,
 ): Boolean {
-    for (index in end - 1 downTo 0) {
-        if (index < size && !get(index).visitIfMatching(key, visitable, block)) return false
+    var root = caller
+    while (root?.parent != null) root = root.parent
+    val visit = AncestorVisit(caller, matches, block)
+    val start = if (root == null) current.size - 1 else current.indexOf(root)
+    repeat(start + 1) { step ->
+        val node = current.nodeAt(start - step)
+        if (node != null && node.isAttached && !node.visitInReverse(visit::visit)) return false
     }
     return true
 }
 
-private inline fun NodeRecord<*, *>.visitIfMatching(
-    key: Any,
-    visitable: (NodeRecord<*, *>) -> Boolean,
-    block: (TraversableNode) -> Boolean,
-): Boolean {
-    if (visitable(this)) {
-        val node = node
-        if (node is TraversableNode && node.traverseKey == key) return block(node)
+/** Hands the matching nodes to [block] once the walk has passed [caller], or from the start without one. */
+private class AncestorVisit(
+    private val caller: SwingModifier.Node?,
+    private val matches: (TraversableNode) -> Boolean,
+    private val block: (TraversableNode) -> Boolean,
+) {
+    private var beforeCaller = caller == null
+
+    fun visit(node: SwingModifier.Node): Boolean {
+        if (beforeCaller && stopsAt(node)) return false
+        if (node === caller) beforeCaller = true
+        return true
     }
-    return true
+
+    private fun stopsAt(node: SwingModifier.Node): Boolean = node is TraversableNode && matches(node) && !block(node)
 }
 
-/** Whether this record's node is attached, standing or not. */
-internal fun NodeRecord<*, *>.isAttachedAncestor(): Boolean = isAttached
-
-/** Whether this record's node is attached and standing. */
-internal fun NodeRecord<*, *>.isStandingAncestor(): Boolean = isAttached && isStanding
+/** Visits attached delegates deepest and latest first, then the node. */
+internal fun SwingModifier.Node.visitInReverse(block: (SwingModifier.Node) -> Boolean): Boolean {
+    if (!isAttached) return true
+    val delegatesCompleted =
+        this !is DelegatingNode<*> ||
+            buildList { forEachImmediateDelegate { add(it) } }.asReversed().all { it.visitInReverse(block) }
+    return delegatesCompleted && block(this)
+}

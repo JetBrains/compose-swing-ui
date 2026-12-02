@@ -22,6 +22,12 @@ import java.util.IdentityHashMap
  * A node whose own update reads its children settles at the end of the batch instead of inside that
  * update - see [SwingNodeUpdater.reconcileWithChildren]. Those settles run once the last child of the
  * batch is attached, so each reads the children the composition declares now.
+ *
+ * It also holds the property update running on the owner and what that update owes when it ends: the declared nodes
+ * to hand to the component's listener, and a delegate's layout node, updated in place, to publish to the parent. Keep
+ * these marks here, not as fields of the modifier state: they live for one update, so a field would cost every widget
+ * memory for the rest of its life, and an update that throws would leave it set. Each mark names the state whose
+ * update raised it, so an update of another state running inside that one neither takes nor clears it.
  */
 internal class ComponentUpdateBatch {
     /** The section covering the batch in flight. `null` while no batch is running. */
@@ -49,6 +55,54 @@ internal class ComponentUpdateBatch {
 
     /** The modifier state being updated, or null outside a modifier update. */
     var diffingState: SwingModifierState? = null
+
+    /** The modifier state whose property update is running on this owner, or `null` outside one. */
+    var updatingState: SwingModifierState? = null
+        private set
+
+    /** [updatingState] once the declared nodes of its update were marked changed, otherwise `null`. */
+    var nodesChangedIn: SwingModifierState? = null
+        private set
+
+    /** [updatingState] once a delegate of its node updated a layout node the parent reads, otherwise `null`. */
+    var layoutUpdatedIn: SwingModifierState? = null
+        private set
+
+    /** Starts a property update of [state], which the update [exitUpdate] ends. */
+    fun enterUpdate(state: SwingModifierState) {
+        updatingState = state
+        nodesChangedIn = null
+        layoutUpdatedIn = null
+    }
+
+    /**
+     * Ends the property update of [state], restoring the update it ran inside, [outerState] with the marks
+     * [outerChanged] and [outerLayoutUpdated], and returns whether its declared nodes were marked changed.
+     */
+    fun exitUpdate(
+        state: SwingModifierState,
+        outerState: SwingModifierState?,
+        outerChanged: SwingModifierState?,
+        outerLayoutUpdated: SwingModifierState?,
+    ): Boolean {
+        val marked = nodesChangedIn === state
+        updatingState = outerState
+        nodesChangedIn = outerChanged
+        layoutUpdatedIn = outerLayoutUpdated
+        return marked
+    }
+
+    /** Marks that a delegate of [state]'s node updated a layout node in place during [state]'s running update. */
+    fun markDelegatedLayoutUpdated(state: SwingModifierState) {
+        if (updatingState === state) layoutUpdatedIn = state
+    }
+
+    /** Marks the declared nodes of [state]'s running update changed, or returns `false` if none is running. */
+    fun markDeclaredNodesChanged(state: SwingModifierState): Boolean {
+        if (updatingState !== state) return false
+        nodesChangedIn = state
+        return true
+    }
 
     /**
      * Opens the section, first discarding what an earlier batch left behind. Called from the applier's

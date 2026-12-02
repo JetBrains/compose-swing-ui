@@ -244,11 +244,10 @@ class VirtualSwingNodeDeclarationChangeTest {
     ): List<ParentLayoutElement> {
         assertSame(before.first(), after.first())
         assertSame(before.last(), after.last())
-        assertEquals(this != ResolutionProperty.Key, before[1] === after[1])
+        assertSame(before[1], after[1])
         val group = Mark("group", 2, false, MeasuringProtocol).takeIf { restoresGroupDeclaration }
         val kept = listOfNotNull(group) + after
-        val withdrawn = if (this == ResolutionProperty.Key) listOf(listOf(before[0], before[2])) else emptyList()
-        assertEquals(withdrawn + listOf(kept), layout.declarations.map { it.elements })
+        assertEquals(listOf(kept), layout.declarations.map { it.elements })
         return kept
     }
 

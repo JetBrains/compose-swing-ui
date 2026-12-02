@@ -4,6 +4,7 @@ package org.jetbrains.compose.swing.modifier
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.jetbrains.compose.swing.node.NodeAttachScope
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.TestCompositionOwner
 import org.jetbrains.compose.swing.node.attachedChild
@@ -19,6 +20,7 @@ import javax.swing.JLabel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class ModifierNodeMatchingTest {
     @ParameterizedTest
@@ -76,7 +78,7 @@ class ModifierNodeMatchingTest {
     }
 
     @Test
-    fun aModifierElementKeepsItsNodeUntilItsTargetKeyChanges() = runComposeSwingTest {
+    fun aModifierElementKeepsItsNodeWhenItsTargetKeyChanges() = runComposeSwingTest {
         var output by mutableStateOf(Output.Name)
         var value by mutableStateOf("initial")
         setContent {
@@ -92,9 +94,9 @@ class ModifierNodeMatchingTest {
 
         output = Output.ToolTip
         awaitIdle()
-        label.assertProperty(null) { name }
-        label.assertProperty("updated") { toolTipText }
-        label.assertProperty(listOf("attach Name", "detach Name", "attach ToolTip")) { events }
+        label.assertProperty("updated") { name }
+        label.assertProperty(null) { toolTipText }
+        label.assertProperty(listOf("attach Name")) { events }
     }
 
     @Test
@@ -163,6 +165,59 @@ class ModifierNodeMatchingTest {
         assertEquals(1, node.detachVisits.size, "the node built for the other class detaches")
         owner.dispose()
     }
+
+    @Test
+    fun anUpdateKeepingTheShapeUpdatesOnlyTheChangedNodeAndRemembersWhatItDeclared() {
+        val owner = TestCompositionOwner()
+        val child = attachedChild(owner, ListeningPanel())
+        val visits = mutableListOf<List<String>>()
+        val first = Additive("a", visits = visits)
+        child.applyModifierDiff(SwingModifier.then(first).then(Additive("b", visits = visits)))
+        val node = first.created.single()
+        val installed = visits.size
+
+        val changed = Additive("c", visits = visits)
+        child.applyModifierDiff(SwingModifier.then(changed).then(Additive("b", visits = visits)))
+
+        assertEquals(installed + 1, visits.size, "only the changed declaration updates")
+        assertEquals("c", node.label)
+        assertTrue(changed.created.isEmpty(), "the node stays")
+
+        child.applyModifierDiff(
+            SwingModifier.then(Additive("c", visits = visits)).then(Additive("b", visits = visits)),
+        )
+
+        assertEquals(installed + 1, visits.size, "the next update compares with the declaration the last one applied")
+        owner.dispose()
+    }
+
+    @Test
+    fun aDuplicateOfAnElementThatNeedsNoNodeIsNotDeclared() {
+        val owner = TestCompositionOwner()
+        val child = attachedChild(owner, ListeningPanel())
+
+        child.applyModifierDiff(SwingModifier.then(WithoutNode("a")).then(WithoutNode("a")))
+
+        assertEquals(SwingModifier, child.modifier)
+        owner.dispose()
+    }
+}
+
+/** A single-valued element that needs no node. */
+private data class WithoutNode(
+    private val label: String,
+) : SwingModifier.NodeElement<Component, LabelNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("label" to label)
+
+    override val targetType: Class<Component> get() = Component::class.java
+
+    override val allowsRedeclaration: Boolean get() = false
+
+    override fun NodeAttachScope.needsNode(): Boolean = false
+
+    override fun create(): LabelNode = LabelNode()
+
+    override fun update(node: LabelNode) = Unit
 }
 
 private enum class Output {
@@ -181,8 +236,6 @@ private data class TargetedOutput(
     override val targetType: Class<TargetLabel> get() = TargetLabel::class.java
 
     override val declaredValues: Map<String, String> get() = mapOf("output" to output.name, "value" to value)
-
-    override val key: Output get() = output
 
     override fun create(): Node = Node(output)
 
@@ -212,9 +265,7 @@ private data class TargetedOutput(
 /** An [Additive] of its own class, whose node a slot holding an [Additive] cannot host. */
 private class SubAdditive(
     label: String,
-) : Additive(label) {
-    override val key: Class<Additive> get() = Additive::class.java
-}
+) : Additive(label)
 
 /** Replaces an [Additive] node when declared at its position. */
 private class OtherAdditive(

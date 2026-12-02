@@ -49,118 +49,6 @@ class ComponentPropertyTest {
         onNodeOfType<JLabel>().assertProperty("name") { name }
     }
 
-    @ParameterizedTest(name = "resetFirst: {0}")
-    @ValueSource(booleans = [false, true])
-    fun aResetPropertyIsRewrittenOnceAfterTheWriterWhicheverSideItIsDeclaredOn(resetFirst: Boolean) =
-        runComposeSwingTest {
-            var tip by mutableStateOf("a")
-            val writes = mutableListOf<String>()
-            val resetTip =
-                ComponentPropertyDescriptor<JLabel, String?>(
-                    name = "resetTip",
-                    read = { it.toolTipText },
-                    write = { label, value ->
-                        writes += "tip=$value"
-                        label.toolTipText = value
-                    },
-                )
-            val clearingName =
-                ComponentPropertyDescriptor<JLabel, String?>(
-                    name = "clearingName",
-                    read = { it.name },
-                    write = { label, value ->
-                        writes += "name=$value"
-                        label.name = value
-                        label.toolTipText = null
-                    },
-                    resets = listOf(resetTip),
-                )
-            setContent {
-                val reset = SwingModifier.property(resetTip, "declared")
-                val writer = SwingModifier.property(clearingName, tip)
-                SwingNode(factory = { JLabel() }, modifier = if (resetFirst) reset then writer else writer then reset)
-            }
-            onNodeOfType<JLabel>().assertProperty("declared") { toolTipText }
-            onNodeOfType<JLabel>().assertProperty("a") { name }
-            assertEquals(listOf("name=a", "tip=declared"), writes.takeLast(2))
-            assertEquals(if (resetFirst) 2 else 1, writes.count { it == "tip=declared" })
-
-            writes.clear()
-            tip = "b"
-            awaitIdle()
-            onNodeOfType<JLabel>().assertProperty("declared") { toolTipText }
-            assertEquals(listOf("name=b", "tip=declared"), writes)
-        }
-
-    @ParameterizedTest(name = "writerFirst: {0}")
-    @ValueSource(booleans = [false, true])
-    fun aLaterOverwriterOfAResetPropertyWinsOverTheResetRewrite(writerFirst: Boolean) = runComposeSwingTest {
-        var tip by mutableStateOf("v1")
-        val clearingText =
-            ComponentPropertyDescriptor<JLabel, String?>(
-                name = "clearingText",
-                read = { it.text },
-                write = { label, value ->
-                    label.text = value
-                    label.name = null
-                },
-                resets = listOf(Name),
-            )
-        setContent {
-            val writer = SwingModifier.property(clearingText, tip)
-            val name = SwingModifier.property(Name, "200")
-            val both = SwingModifier.property(NameAndTip, "100")
-            SwingNode(
-                factory = { JLabel() },
-                modifier = if (writerFirst) writer then name then both else name then both then writer,
-            )
-        }
-        onNodeOfType<JLabel>().assertProperty("100") { name }
-
-        tip = "v2"
-        awaitIdle()
-        onNodeOfType<JLabel>().assertProperty("100") { name }
-    }
-
-    @Test
-    fun aRewrittenContenderOfAResetPropertyDoesNotOverrideALaterDeclarationItOverwrites() = runComposeSwingTest {
-        val tip =
-            ComponentPropertyDescriptor<JLabel, String?>(
-                name = "tip",
-                read = { it.toolTipText },
-                write = { label, value -> label.toolTipText = value },
-            )
-        val nameAndTip =
-            ComponentPropertyDescriptor<JLabel, String?>(
-                name = "nameAndTip",
-                read = { it.toolTipText },
-                write = { label, value ->
-                    label.name = value
-                    label.toolTipText = value
-                },
-                alsoOverwrites = listOf(Name, tip),
-            )
-        val clearingName =
-            ComponentPropertyDescriptor<JLabel, String?>(
-                name = "clearingName",
-                read = { it.text },
-                write = { label, value -> label.text = value },
-                resets = listOf(Name),
-            )
-        setContent {
-            SwingNode(
-                factory = { JLabel() },
-                modifier =
-                    SwingModifier.property(Name, "200") then
-                        SwingModifier.property(nameAndTip, "100") then
-                        SwingModifier.property(tip, "t") then
-                        SwingModifier.property(clearingName, "w"),
-            )
-        }
-        onNodeOfType<JLabel>().assertProperty("100") { name }
-        onNodeOfType<JLabel>().assertProperty("t") { toolTipText }
-    }
-
     @ParameterizedTest(name = "read: {0}")
     @ValueSource(booleans = [false, true])
     fun aDescriptorOfAnotherComponentTypeIsRefusedBeforeAnyAccessorRuns(read: Boolean) = runComposeSwingTest {
@@ -425,6 +313,44 @@ class ComponentPropertyTest {
         awaitIdle()
         onNodeOfType<JLabel>().assertProperty("own name") { name }.assertProperty("own tip") { toolTipText }
     }
+
+    @Test
+    fun aDeclarationForcedToRewriteIsRewrittenByTheResolveAfterAnEarlierWriteFailed() = runComposeSwingTest {
+        val failure = IllegalStateException("The write failed")
+        val failing =
+            ComponentPropertyDescriptor<JLabel, String?>(
+                name = "failing",
+                read = { it.text },
+                write = { label, value ->
+                    if (value == "bad") throw failure
+                    label.text = value
+                },
+            )
+        lateinit var overwriter: SlotContributorNode
+        lateinit var failer: SlotContributorNode
+        setContent {
+            SwingNode(
+                factory = { JLabel() },
+                modifier =
+                    SwingModifier then
+                        SlotContributor(NameAndTip, "a1") { overwriter = it } then
+                        SlotContributor(failing, "ok") { failer = it } then
+                        SlotContributor(Name, "b1") {},
+            )
+        }
+        onNodeOfType<JLabel>().assertProperty("b1") { name }
+
+        // The overwriter clobbers the name; the failure ends the resolve before the name declaration rewrites it.
+        overwriter.value = "a2"
+        failer.value = "bad"
+        overwriter.invalidateProperties()
+        assertSame(failure, assertFailsWith<IllegalStateException> { awaitIdle() })
+
+        failer.value = "ok"
+        failer.invalidateProperties()
+        awaitIdle()
+        onNodeOfType<JLabel>().assertProperty("b1") { name }.assertProperty("a2") { toolTipText }
+    }
 }
 
 private class MarkerBean : JLabel() {
@@ -444,7 +370,7 @@ private class LabelWithClientProperty(
     var clientProperty: String? = "bean"
 }
 
-private val Name =
+internal val Name =
     ComponentPropertyDescriptor<JLabel, String?>(
         "name",
         read = { it.name },
@@ -459,7 +385,7 @@ private val Text =
     )
 
 /** Writes the tool tip as its own value and the name as the setter's side effect. */
-private val NameAndTip =
+internal val NameAndTip =
     ComponentPropertyDescriptor<JLabel, String?>(
         name = "nameAndTip",
         read = { it.toolTipText },

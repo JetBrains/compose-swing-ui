@@ -4,8 +4,11 @@ package org.jetbrains.compose.swing.modifier
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.setValue
+import org.jetbrains.compose.swing.NestedContentHost
 import org.jetbrains.compose.swing.modifier.appearance.name
+import org.jetbrains.compose.swing.node.DelegatingNode
 import org.jetbrains.compose.swing.node.NodeAttachScope
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.TraversableNode
@@ -37,15 +40,19 @@ class NodeDemandTest {
     @AfterTest
     fun turnInspectionOff() = runSwingTest { isDebugInspectorInfoEnabled = false }
 
-    @Test
-    fun aDormantDeclarationStartsNoNodeAndLosingDemandDetachesTheNodeAtOnce() = runComposeSwingTest {
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun aDeclarationWithoutANodeStartsNoneAndLosingDemandDetachesItsNode(delegated: Boolean) = runComposeSwingTest {
         isDebugInspectorInfoEnabled = true
         val events = DemandEvents()
         val kept = SwingModifier.name("button")
         var needed by mutableStateOf(false)
         var value by mutableStateOf("initial")
         setContent {
-            SwingNode(factory = ::JButton, modifier = kept then DemandListener(needed, value, events))
+            SwingNode(
+                factory = ::JButton,
+                modifier = kept then DemandListener(needed, value, events, delegated = delegated),
+            )
         }
         val button = onNodeOfType<JButton>()
         button.assertProperty(kept) { composedNode()?.modifier }
@@ -63,7 +70,7 @@ class NodeDemandTest {
         button.assertProperty(0) { actionListeners.size }
         button.assertProperty(kept) { composedNode()?.modifier }
 
-        value = "while dormant"
+        value = "while it needs no node"
         awaitIdle()
         assertEquals(listOf("initial"), listener.updates)
         button.assertProperty(kept) { composedNode()?.modifier }
@@ -73,7 +80,7 @@ class NodeDemandTest {
         val returned = events.nodes.last()
         assertEquals(2, events.nodes.size)
         assertTrue(returned.isAttached)
-        assertEquals(listOf("while dormant"), returned.updates)
+        assertEquals(listOf("while it needs no node"), returned.updates)
         val swingButton = returned.component
         needed = false
         awaitIdle()
@@ -128,7 +135,7 @@ class NodeDemandTest {
 
     @ParameterizedTest(name = "removed declaration is outer: {0}")
     @ValueSource(booleans = [true, false])
-    fun removedAndDormantNodesDetachTogetherInReverseDeclarationOrder(removedIsOuter: Boolean) = runComposeSwingTest {
+    fun removedAndWithoutANodeDeclarationsDetachInReverseOrder(removedIsOuter: Boolean) = runComposeSwingTest {
         val detached = mutableListOf<Pair<String, List<Boolean>>>()
         val visited = mutableListOf<TraversableNode>()
         lateinit var events: DemandEvents
@@ -190,7 +197,7 @@ class NodeDemandTest {
         firstNeeded = false
         awaitIdle()
         assertFalse(first.isAttached)
-        firstValue = "changed while dormant"
+        firstValue = "changed while it needs no node"
         awaitIdle()
         assertEquals(listOf("first"), first.updates)
 
@@ -198,7 +205,7 @@ class NodeDemandTest {
         awaitIdle()
         val returned = firstNodes.last()
         assertEquals(2, firstNodes.size)
-        assertEquals(listOf("changed while dormant"), returned.updates)
+        assertEquals(listOf("changed while it needs no node"), returned.updates)
         firstNeeded = false
         awaitIdle()
         assertFalse(returned.isAttached)
@@ -209,7 +216,7 @@ class NodeDemandTest {
     }
 
     @Test
-    fun anEmptyStyleReleasesItsDormantDeclarationCapture() = runComposeSwingTest {
+    fun anEmptyStyleReleasesTheCaptureOfAnElementNeedingNoNode() = runComposeSwingTest {
         val property = stylePropertyOf<StyleDemand> { it }
         var present by mutableStateOf(true)
         lateinit var capture: WeakReference<MutableList<StyleDemand.Node>>
@@ -221,7 +228,7 @@ class NodeDemandTest {
                         if (present) {
                             val nodes = mutableListOf<StyleDemand.Node>()
                             capture = WeakReference(nodes)
-                            property.provide(StyleDemand(false, "dormant", nodes))
+                            property.provide(StyleDemand(false, "without a node", nodes))
                         }
                     },
             )
@@ -232,11 +239,11 @@ class NodeDemandTest {
         present = false
         awaitIdle()
 
-        assertTrue(isCollected(capture), "the empty style releases the dormant element's capture")
+        assertTrue(isCollected(capture), "the empty style releases the capture of the element needing no node")
     }
 
     @Test
-    fun aDormantPositionDoesNotTakeTheNodeFromAnEqualDeclarationAfterIt() = runComposeSwingTest {
+    fun aPositionNeedingNoNodeDoesNotTakeTheNodeFromAnEqualDeclarationAfterIt() = runComposeSwingTest {
         val events = DemandEvents()
         var firstNeeded by mutableStateOf(false)
         var lastPresent by mutableStateOf(true)
@@ -270,13 +277,13 @@ class NodeDemandTest {
     }
 
     @Test
-    fun aDormantDeclarationStillChecksItsTargetAndTheReplacedListenerDetaches() = runComposeSwingTest {
+    fun aDeclarationNeedingNoNodeStillChecksItsTargetAndTheReplacedListenerDetaches() = runComposeSwingTest {
         val events = DemandEvents()
         var replace by mutableStateOf(false)
         setContent {
             SwingNode(
                 factory = ::JButton,
-                modifier = if (replace) DormantPanelElement else DemandListener(true, "live", events),
+                modifier = if (replace) PanelWithoutANode else DemandListener(true, "live", events),
             )
         }
         val listener = events.nodes.single()
@@ -284,7 +291,7 @@ class NodeDemandTest {
         val failure = assertFailsWith<IllegalStateException> { awaitIdle() }
 
         assertEquals(
-            "Modifier element DormantPanelElement requires a javax.swing.JPanel target, " +
+            "Modifier element PanelWithoutANode requires a javax.swing.JPanel target, " +
                 "but the component is a javax.swing.JButton",
             failure.message,
         )
@@ -293,15 +300,15 @@ class NodeDemandTest {
     }
 
     @Test
-    fun aDormantDeclarationOnTheWrongComponentFailsWithTheTargetTypeMessage() = runComposeSwingTest {
+    fun aDeclarationWithoutANodeOnTheWrongComponentFailsWithTheTargetTypeMessage() = runComposeSwingTest {
         val failure =
             assertFailsWith<IllegalStateException> {
-                setContent { SwingNode(factory = ::JButton, modifier = DormantPanelElement) }
+                setContent { SwingNode(factory = ::JButton, modifier = PanelWithoutANode) }
                 awaitIdle()
             }
 
         assertEquals(
-            "Modifier element DormantPanelElement requires a javax.swing.JPanel target, " +
+            "Modifier element PanelWithoutANode requires a javax.swing.JPanel target, " +
                 "but the component is a javax.swing.JButton",
             failure.message,
         )
@@ -328,7 +335,7 @@ class NodeDemandTest {
     }
 
     @Test
-    fun aMoveToAnAncestorThatProvidesTheAskedKeyAttachesTheDormantDeclaration() = runComposeSwingTest {
+    fun aMoveToAnAncestorThatProvidesTheAskedKeyAttachesTheDeclarationWithoutANode() = runComposeSwingTest {
         var inside by mutableStateOf(false)
         val attached = mutableListOf<AncestorDemand.Node>()
         val moved = movableContentOf { SwingNode(factory = ::JButton, modifier = AncestorDemand("ctx", attached)) }
@@ -342,6 +349,41 @@ class NodeDemandTest {
         awaitIdle()
 
         assertTrue(attached.single().isAttached)
+    }
+
+    @Test
+    fun aMoveKeepsADemandlessNodeDetachedBeforeALaterDeclarationWithoutANode() = runComposeSwingTest {
+        isDebugInspectorInfoEnabled = true
+        val events = DemandEvents()
+        var first by mutableStateOf(true)
+        var needed by mutableStateOf(true)
+        val kept = DemandListener(true, "kept", events)
+        val moved =
+            movableContentOf {
+                SwingNode(
+                    factory = ::JButton,
+                    modifier =
+                        kept then DemandListener(needed, "leaving", events) then
+                            DemandListener(false, "without a node", events),
+                )
+            }
+        setContent {
+            val context = rememberCompositionContext()
+            SwingNode(factory = ::JPanel) { if (first) moved() }
+            NestedContentHost(parent = context) { if (!first) moved() }
+        }
+        val button = onNodeOfType<JButton>()
+        val leaving = events.nodes.last()
+        needed = false
+        awaitIdle()
+        assertFalse(leaving.isAttached)
+
+        first = false
+        awaitIdle()
+
+        assertFalse(leaving.isAttached)
+        button.assertProperty(1) { actionListeners.size }
+        button.assertProperty(kept) { composedNode()?.modifier }
     }
 }
 
@@ -360,7 +402,7 @@ private data class AlwaysNeededListener(
     override val declaredValues get() = mapOf("value" to value)
 
     override fun create(): DemandListener.Node =
-        DemandListener.Node(detached = events.onDetach).also { events.nodes += it }
+        DemandListener.Node(delegated = false, detached = events.onDetach).also { events.nodes += it }
 
     override fun update(node: DemandListener.Node) {
         node.updates += value
@@ -372,6 +414,7 @@ private data class DemandListener(
     val value: String,
     val events: DemandEvents,
     val probe: (() -> Unit)? = null,
+    val delegated: Boolean = false,
 ) : SwingModifier.NodeElement<JButton, DemandListener.Node>() {
     override val targetType: Class<JButton> get() = JButton::class.java
 
@@ -382,25 +425,40 @@ private data class DemandListener(
         return needed
     }
 
-    override fun create(): Node = Node(events.onDetach).also { events.nodes += it }
+    override fun create(): Node = Node(delegated, events.onDetach).also { events.nodes += it }
 
     override fun update(node: Node) {
         node.updates += value
     }
 
     class Node(
+        private val delegated: Boolean,
         private val detached: (Node) -> Unit,
-    ) : SwingModifier.ComponentNode<JButton>(),
+    ) : DelegatingNode<JButton>(),
         TraversableNode {
         val updates = mutableListOf<String>()
         private val listener = ActionListener { component.text = updates.last() }
 
         override val traverseKey: String get() = "demand-listener"
 
-        override fun onAttach() = component.addActionListener(listener)
+        init {
+            if (delegated) {
+                delegate(
+                    object : SwingModifier.ComponentNode<JButton>() {
+                        override fun onAttach() = component.addActionListener(listener)
+
+                        override fun onDetach() = component.removeActionListener(listener)
+                    },
+                )
+            }
+        }
+
+        override fun onAttach() {
+            if (!delegated) component.addActionListener(listener)
+        }
 
         override fun onDetach() {
-            component.removeActionListener(listener)
+            if (!delegated) component.removeActionListener(listener)
             detached(this)
         }
     }
@@ -428,12 +486,12 @@ private data class StyleDemand(
     }
 }
 
-private data object DormantPanelElement : SwingModifier.NodeElement<JPanel, SwingModifier.ComponentNode<JPanel>>() {
+private data object PanelWithoutANode : SwingModifier.NodeElement<JPanel, SwingModifier.ComponentNode<JPanel>>() {
     override val targetType: Class<JPanel> get() = JPanel::class.java
 
     override fun NodeAttachScope.needsNode(): Boolean = false
 
-    override fun create(): SwingModifier.ComponentNode<JPanel> = error("A dormant declaration cannot create a node")
+    override fun create(): SwingModifier.ComponentNode<JPanel> = error("A declaration without a node creates none")
 
     override fun update(node: SwingModifier.ComponentNode<JPanel>) = Unit
 }

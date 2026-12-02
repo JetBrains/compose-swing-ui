@@ -15,7 +15,6 @@ import org.jetbrains.compose.swing.layout.ParentSlotElement
 import org.jetbrains.compose.swing.layout.SlotAttachment
 import org.jetbrains.compose.swing.layout.acceptedHost
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.modifier.SwingModifier.NodeElement
 import org.jetbrains.compose.swing.modifier.SwingModifierState
 import org.jetbrains.compose.swing.modifier.attachNodes
 import org.jetbrains.compose.swing.modifier.detachNodes
@@ -263,30 +262,7 @@ internal sealed class SwingNodeHolder<T : Component> :
     override val modifier: SwingModifier
         get() {
             val state = modifierState ?: return SwingModifier
-            val declared = state.declared
-            val positions = state.records?.positions
-            val trailingDormantStyle = state.records?.trailingDormantStyle
-            return when {
-                positions != null -> {
-                    declared.visibleDeclarations(positions)
-                }
-
-                trailingDormantStyle != null -> {
-                    declared.foldIn<SwingModifier>(SwingModifier) { visible, element ->
-                        if (element === trailingDormantStyle) visible else visible then element
-                    }
-                }
-
-                state.positionalCount != 0 -> {
-                    declared
-                }
-
-                else -> {
-                    declared.foldIn<SwingModifier>(SwingModifier) { visible, element ->
-                        if (element is NodeElement<*, *>) visible else visible then element
-                    }
-                }
-            }
+            return state.declared.visibleDeclarations(state.current)
         }
 
     /**
@@ -468,7 +444,7 @@ internal sealed class SwingNodeHolder<T : Component> :
                 {
                     if (!deactivated) {
                         tellComponentDetached()
-                        if (forGood) resetModifierState() else modifierState?.detachNodes(this, previous.diagnostics)
+                        if (forGood) resetModifierState() else modifierState?.detachNodes(this)
                     }
                 },
                 { previous.snapshotObserver.clear(this) },
@@ -481,7 +457,7 @@ internal sealed class SwingNodeHolder<T : Component> :
             this.owner = owner
             if (!deactivated) {
                 tellComponentAttached()
-                modifierState?.attachNodes(this, owner.diagnostics)
+                modifierState?.attachNodes(this)
             }
             moveChildrenTo(owner, forGood)
         }
@@ -934,9 +910,9 @@ internal class ExistingNodeHolder<P : Component, T : Component>
  * @param element the layout element whose declaring call is named.
  */
 internal fun SwingNodeHolder<*>.declaredCall(element: ParentElement): String {
-    val declared =
-        modifierState?.records?.fastFirstOrNull { it.key == null && it.node === element }?.element as? ParentElement
-            ?: element
+    val node = element as? SwingModifier.Node
+    val held = node?.takeIf { it.isAttached }?.let { modifierState?.current?.elementOf(it) }
+    val declared = held as? ParentElement ?: element
     return "SwingModifier.${declared.name}()"
 }
 

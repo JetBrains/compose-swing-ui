@@ -27,7 +27,7 @@ To style a composable that does not take a `style` parameter, put `SwingModifier
 
 Multiple `styleable` declarations are allowed in a modifier and apply in modifier order. Each declaration applies its kind's default, then its own style. A later declaration wins when it sets the same property; removing it reveals the earlier declaration's value. Removing the final declaration gives each property what its descriptor says a property gets back (see [Restore](#restore)). Ordinary modifier elements between style declarations keep their place between them.
 
-A component's `style` parameter is applied after its modifier declarations. Each declaration provides its nested styles and locals to descendants, not to sibling declarations on the same component. Providers declared at the same component are applied in declaration order; later providers win for overlapping nested properties and locals. A parent-layout declaration from a style follows the component's modifier parent-layout declarations; other keyed modifier elements keep their declared order.
+A component's `style` parameter is applied after its modifier declarations. Each declaration provides its nested styles and locals to descendants, not to sibling declarations on the same component. Providers declared at the same component are applied in declaration order; later providers win for overlapping nested properties and locals. A parent-layout declaration from a style takes effect at that style's position in the modifier.
 
 A style runs when the component is applied, on the event dispatch thread, and never in composition. It sets properties and reads state. It does not call composables or start work, and it must not throw: an exception there stops the composition (see [Failure](MODIFIERS.md#failure)).
 
@@ -161,11 +161,11 @@ A local a component sets applies to that component, and it also reaches the styl
 
 ### A property written by an element
 
-A property that is more than a read and a write, such as a border, a caret or a listener-backed value, is written by a `NodeElement`. `stylePropertyOf { value -> element }` takes a function that builds the element for a value. The element decides the property's key, equality and target type, as it does in a modifier. An element that only sets one descriptor needs no node: use `stylePropertyOf(descriptor)`.
+A property that is more than a read and a write, such as a border, a caret or a listener-backed value, is written by a `NodeElement`. `stylePropertyOf { value -> element }` takes a function that builds the element for a value. The element decides the property's equality and target type, as it does in a modifier, and a style matches it by position and class. An element that only sets one descriptor needs no node: use `stylePropertyOf(descriptor)`.
 
 Write a `NodeElement` and `ComponentNode` pair when you need a wider target type, several components written from one element, or a registration that is not a property:
 
-- `NodeElement<T : Component, N : ComponentNode<T>>` is the immutable description: the value to write and the component type it targets. Each element states its own `equals` and `hashCode` over what it declares; see [Equality and skipping](MODIFIERS.md#equality-and-skipping).
+- `NodeElement<T : Component, N : ComponentNode<T>>` is the immutable description: the value to write and the component type it targets. Each element states its own `equals` and `hashCode` over what it declares. A declaration that keeps its position and element class keeps its node and its state across recompositions. See [Equality and skipping](MODIFIERS.md#equality-and-skipping).
 - `ComponentNode<T : Component>` holds the per-component state. It exposes the already-typed `component`.
 
 An element must be a `NodeElement` or a parent declaration, and not both; an element of your own that is neither is refused when it is applied.

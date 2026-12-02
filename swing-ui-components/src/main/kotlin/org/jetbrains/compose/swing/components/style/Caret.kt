@@ -101,6 +101,8 @@ private val CaretDescriptor =
         read = { it.caret },
         write = { component, value -> component.installCaret(value) },
         resets = listOf(CaretBlinkRateDescriptor, CaretUpdatePolicyDescriptor),
+        // The caret installs itself on the component, resetting the position and selection it keeps.
+        restores = RestorePolicy.DeclaredPropertyOnly,
     )
 
 // Zeroed first: a caret given a rate before it has an editable component stashes it, and a later nonzero write

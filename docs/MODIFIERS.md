@@ -60,7 +60,7 @@ Between the `update` block of `SwingNode` and a declaration, the latest write st
 
 ## Updating on recomposition
 
-A matched declaration keeps its node and its state. Inserting or removing a listener before a style leaves the style's node in place. Matching uses the element's class and `key`. Unmatched nodes detach, and unmatched declarations create nodes. An element's `key` defaults to its class. Override it when `create()` captures a target that `update()` cannot change.
+A matched declaration keeps its node and its state. Inserting or removing a listener before a style leaves the style's node in place. A modifier matches its elements by position and class. A style matches its elements by key instead: a node element by its class, a parent-layout element by its `key`, and a property by its slot. Unmatched nodes detach, and unmatched declarations create nodes. Declare an element of another class for each target that `create()` captures and `update()` cannot change.
 
 ### Equality and skipping
 
@@ -78,7 +78,7 @@ Each new element creates its node with `create()`. The new nodes are attached be
 
 When the composition parks a component for reuse or deactivation, it runs `onReset()` before detaching its nodes.
 
-A reused component creates every node again from the next modifier applied to it; a component moved to another parent with `movableContent` keeps its nodes. A move within one composition runs no callback. Moved into another composition, such as out of content set with `setContent` into the composition around it, the nodes of every component in the moved content detach as a whole from the one and attach as a whole to the other: each runs `onDetach()`, then `onAttach()` and its element's `update(node)` again. A node keeps its fields across the move, so a node that skips a write equal to the last one it made must forget that write in `onDetach()`, or the `update(node)` after the move skips it. Detaching drops the reads a node observed and the work it requested there, so a node observes again from `onAttach()`, as on its first attach. The nodes of a deactivated component are already detached and run nothing.
+A reused component creates every node again from the next modifier applied to it; a component moved to another parent with `movableContent` keeps its nodes. A move within one composition runs no callback, except that a declaration the new position needs a node for attaches one. Moved into another composition, such as out of content set with `setContent` into the composition around it, the nodes of every component in the moved content detach as a whole from the one and attach as a whole to the other: each runs `onDetach()`, then `onAttach()` and its element's `update(node)` again. A node keeps its fields across the move, so a node that skips a write equal to the last one it made must forget that write in `onDetach()`, or the `update(node)` after the move skips it. Detaching drops the reads a node observed and the work it requested there, so a node observes again from `onAttach()`, as on its first attach. The nodes of a deactivated component are already detached and run nothing.
 
 ### Rebuilding with `key`
 
@@ -106,11 +106,26 @@ A [`VirtualSwingNode`](CUSTOM-CONTAINERS.md#grouping-children-without-a-componen
 - A node implementing `CompositionLocalConsumerModifierNode` reads locals in scope where its component was declared through `currentValueOf(local)`. Read the local in `applyProperties`, in layout or paint, or inside `observeReads`. Changes to a node's local providers invalidate its property, layout and paint outputs. A local read only in `onAttach` or `update` is read again the next time that callback runs for its own reason.
 - Implement `TraversableNode` to let other nodes find yours by `traverseKey`. Keep the key constant while attached. On the Event Dispatch Thread, an attached node can call `findNearestAncestor(key)` for the nearest match or `traverseAncestors(key) { ... }` to visit matches until the visitor returns `false`. Both start with earlier attached nodes on the same component, in reverse declaration order, then visit ancestor components in the same composition through virtual groups. A null key matches no node. Read a matched node's snapshot state inside `observeReads` to observe it. Moving a node alone triggers no snapshot notification.
 
-`visitDeclaredNodes { ... }` visits the attached `ComponentNode`s and `ParentLayoutNode`s of the modifier in declaration order, including nodes declared by styles. A component that implements `DeclaredNodesListener` receives its `SwingComponentNode` and that list after an update attaches, detaches, or moves a node, or updates a node whose `shouldAutoInvalidate` is `true`. A provider change also hands over attached paint consumers that opt into automatic invalidation. A property resolution that receives a contribution or restores a property notifies the listener after the property writes, even when resolution throws. The component can use these nodes to paint or lay itself out. `ComponentNode.shouldAutoInvalidate` is `false` by default because component nodes write or repaint their own component. Override it when the component's `DeclaredNodesListener` must reread this node's state. A `ParentLayoutNode` defaults to `true`, so its parent measures the component again after an update; return `false` when the node requests its own layout invalidation. Structural changes always hand over the node list. Call the extension `SwingComponentNode.invalidateLayout()` when such a node changes the component's measured size. It invalidates immediately; revalidation runs at once, or on the next event-queue turn when the component tree lock is held. `swing-ui-foundation` paints a component through such nodes; see [Writing a decorator or draw node](FOUNDATION.md#writing-a-decorator-or-draw-node).
+`visitDeclaredNodes { ... }` visits the attached `ComponentNode`s and `ParentLayoutNode`s of the modifier in declaration order, including delegates immediately after their delegator. A component that implements `DeclaredNodesListener` receives its `SwingComponentNode` and that list after an update attaches, detaches, or moves a node, or updates a node whose `shouldAutoInvalidate` is `true`. A provider change also hands over attached paint consumers that opt into automatic invalidation. A property resolution that receives a contribution or restores a property notifies the listener after the property writes, even when resolution throws. The component can use these nodes to paint or lay itself out. `ComponentNode.shouldAutoInvalidate` is `false` by default because component nodes write or repaint their own component. Override it when the component's `DeclaredNodesListener` must reread this node's state. A `ParentLayoutNode` defaults to `true`, so its parent measures the component again after an update; return `false` when the node requests its own layout invalidation. Structural changes always hand over the node list. Call the extension `SwingComponentNode.invalidateLayout()` when such a node changes the component's measured size. It invalidates immediately; revalidation runs at once, or on the next event-queue turn when the component tree lock is held. `swing-ui-foundation` paints a component through such nodes; see [Writing a decorator or draw node](FOUNDATION.md#writing-a-decorator-or-draw-node).
 
 A component that implements `SwingComponentNodeListener` is told each `SwingComponentNode` holding it as the node attaches and detaches. Two kinds of node hold it: the node a composition declares for it, and the root node of the content `setContent` mounts on it. A `SwingComponentNode` is typed by its component, and the listener types the node it is told with `node.asNodeOf(this)`. On an attached node, the extensions `observeReads(onChanged) { ... }` and `requestAfterValidation(action)` work as the node capabilities above do, so a component can follow state without a modifier node; both throw on a node that is not attached. The extension `invalidateLayout()` does nothing on such a node.
 
 A listener that throws from `onAttached` has the throw reported to the thread's uncaught-exception handler, and the node stays attached, as if the call had returned. A listener that throws from `onDetached` has the throw reported the same way, and the node detaches as if the call had returned: the reads and pending requests recorded under the node are dropped. A node that moves to another composition, or is reused, after such a throw is still told it attached again.
+
+### Delegating to another node
+
+Extend `DelegatingNode<T>` when a modifier node should own other node instances. Call `delegate(node)`
+to add a node. Use an instance that can target the same component. One node can belong to one delegator.
+
+Delegates installed before attachment attach before their delegator's `onAttach()`. Call `delegate(node)`
+on the Event Dispatch Thread once the delegator is attached. The delegate attaches immediately. A delegate
+added in `onAttach()` is visible to later nodes' attachment callbacks.
+
+Delegates contribute properties and parent layout data immediately after their delegator, in the order added.
+`visitDeclaredNodes` follows that order, and ancestor traversal uses its reverse. Removing a delegate with
+`undelegate(node)` detaches it immediately when attached and withdraws its contributions. When a delegator
+detaches, its `onDetach()` runs before its remaining delegates' callbacks, which run in reverse delegation order.
+Parking a component resets its delegates along with their delegator.
 
 ### Attaching nodes
 
@@ -126,7 +141,7 @@ Call `withdrawImplicitElement(key)` on the Event Dispatch Thread to withdraw a d
 
 A throw out of an element's `needsNode()`, `create()` or `update(node)`, or a node's `onAttach()`, ends the recomposer that drives the content, as any throw while changes are applied does. A throw out of a node's `onReset()` or `onDetach()` does not: it is reported to the thread's uncaught-exception handler, and the node resets or detaches as if the callback had returned. A style or property contribution can also throw during apply. When it throws in response to an observed change outside apply, the thread's uncaught-exception handler receives the failure. A later valid declaration can update the component.
 
-- A node whose `onAttach()` threw is detached at once: its `onDetach()` runs, its `coroutineScope` is cancelled and its observed reads are cleared. `onDetach()` must therefore tolerate an `onAttach()` that did not finish. A throw from that `onDetach()` is suppressed on the `onAttach()` failure, not reported.
+- A node whose `onAttach()` threw is detached at once: its `onDetach()` runs, its `coroutineScope` is cancelled and its observed reads are cleared. `onDetach()` must therefore tolerate an `onAttach()` that did not finish. For a node the modifier declares, a throw from that `onDetach()` is reported to the thread's uncaught-exception handler and the `onAttach()` failure propagates; for a delegate it is suppressed on the `onAttach()` failure.
 - A node whose `onAttach()` returned runs `onDetach()` exactly once when it detaches, even where its element's `update` then threw.
 - A property setter that throws leaves the property unwritten as far as the modifier is concerned: the next update writes the value again, and [Restore](STYLES.md#restore) still applies when its last declaration leaves. What the setter changed before it threw stays changed.
 
@@ -222,7 +237,7 @@ private class AccentNode(var accent: Color) : SwingModifier.ComponentNode<JCompo
 }
 ```
 
-See [Node capabilities](#node-capabilities) for what `applyProperties()` may do. For a property that a style sets, see [Declaring a property](STYLES.md#declaring-a-property) and [A property several components share](STYLES.md#a-property-several-components-share). A property that a component declares through one of its own parameters stays `SwingModifier.property`: see [A property the look and feel decides](CUSTOM-COMPONENTS.md#a-property-the-look-and-feel-decides).
+See [Node capabilities](#node-capabilities) for what `applyProperties()` may do and [Delegating to another node](#delegating-to-another-node) to reuse an existing node implementation. For a property that a style sets, see [Declaring a property](STYLES.md#declaring-a-property) and [A property several components share](STYLES.md#a-property-several-components-share). A property that a component declares through one of its own parameters stays `SwingModifier.property`: see [A property the look and feel decides](CUSTOM-COMPONENTS.md#a-property-the-look-and-feel-decides).
 
 ## Attaching a listener
 

@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.Layer
@@ -20,6 +21,7 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.name
 import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.node.SwingNode
+import org.jetbrains.compose.swing.node.reconcileWithChildren
 import org.jetbrains.compose.swing.setContent
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
@@ -38,6 +40,7 @@ import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.UIManager
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
 /**
  * A nested style reaches what is composed inside the component that provides it. A style that reads a state reaches
@@ -75,6 +78,72 @@ class StylePropagationTest {
             assertProperty("updated") { name }
             assertProperty(Color.RED) { background }
         }
+    }
+
+    @Test
+    fun aProvidersChangedStyleReachesADescendantBeforeTheParentSettles() = runComposeSwingTest {
+        val local = staticCompositionLocalOf { "default" }
+        var value by mutableStateOf("first")
+        val seen = ArrayList<String?>()
+        setContent {
+            CompositionLocalProvider(local provides value) {
+                SwingNode(
+                    factory = { JPanel() },
+                    modifier =
+                        SwingModifier.styleable(PlainProbeContainer) {
+                            provideNestedStyle(Probes) { ProbeFirst.provide(local.currentValue) }
+                        },
+                    update = {
+                        reconcileWithChildren {
+                            seen +=
+                                component.components
+                                    .filterIsInstance<StyleProbe>()
+                                    .single()
+                                    .first
+                        }
+                    },
+                ) {
+                    SwingNode(
+                        factory = { StyleProbe() },
+                        modifier = SwingModifier.styleable(NestedProbe, SwingStyle),
+                    )
+                }
+            }
+        }
+        assertEquals(listOf<String?>("first"), seen)
+        seen.clear()
+
+        value = "next"
+        awaitIdle()
+
+        assertEquals(listOf<String?>("next"), seen)
+    }
+
+    @Test
+    fun aProvidersStateChangeReachesADescendantInsideTheEventThatMadeIt() = runComposeSwingTest {
+        var value by mutableStateOf("first")
+        setContent {
+            SwingNode(
+                factory = { JPanel() },
+                modifier =
+                    SwingModifier.styleable(PlainProbeContainer) {
+                        val provided = value
+                        provideNestedStyle(Probes) { ProbeFirst.provide(provided) }
+                    },
+            ) {
+                SwingNode(
+                    factory = { StyleProbe("child") },
+                    modifier = SwingModifier.styleable(NestedProbe, SwingStyle),
+                )
+            }
+        }
+        awaitIdle()
+        onProbe("child").assertProperty("first") { first }
+
+        value = "next"
+        Snapshot.sendApplyNotifications()
+
+        onProbe("child").assertProperty("next", "the descendant resolves in the event that changed it") { first }
     }
 
     @ParameterizedTest

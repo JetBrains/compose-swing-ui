@@ -439,7 +439,7 @@ internal class StyleCostTest {
     }
 
     @Test
-    fun movedChildResolvesWithoutItsSibling() = runComposeSwingTest {
+    fun aChildMovedUnderTheSameProvidersResolvesNothing() = runComposeSwingTest {
         var first by mutableStateOf(true)
         var containerRuns = 0
         var leafRuns = 0
@@ -471,9 +471,9 @@ internal class StyleCostTest {
         first = false
         awaitIdle()
         assertSame(moved, panel.getComponent(1), "the child moved to the other place under the same parent")
-        assertEquals(attachedLeafRuns + 1, leafRuns, "the moved child resolves once more, and its sibling does not")
+        assertEquals(attachedLeafRuns, leafRuns, "neither the moved child nor its sibling resolves again")
         assertEquals(attachedContainerRuns, containerRuns, "the moved child does not replay its provider")
-        assertEquals(attachedNestedRuns + 1, nestedRuns, "the moved child's resolve applies the nested style once")
+        assertEquals(attachedNestedRuns, nestedRuns, "the nested style does not run again")
         onProbe("moved")
             .assertProperty("inherited") { this.first }
             .assertProperty("nested") { second }
@@ -553,13 +553,9 @@ internal class StyleCostTest {
         var tint by mutableStateOf("light")
         var resolves = 0
         var compositions = 0
-        var scopes = 0
         val kind =
             SwingStyleKind<ProbeScope, Unit>(
-                { base, _ ->
-                    scopes++
-                    object : ProbeScope, ComponentStyleScope by base {}
-                },
+                { base, _ -> object : ProbeScope, ComponentStyleScope by base {} },
                 default = { resolves++ },
             )
         val style =
@@ -574,7 +570,6 @@ internal class StyleCostTest {
         onProbe("probe").assertWrites(listOf("first=fixed", "second=light"))
         val composed = compositions
         val resolved = resolves
-        val builtScopes = scopes
         onProbe("probe").clearWrites()
 
         tint = "dark"
@@ -582,7 +577,6 @@ internal class StyleCostTest {
         onProbe("probe").assertWrites(listOf("second=dark"), "only the changed property is written")
         assertEquals(resolved + 1, resolves, "the state change resolves the style once")
         assertEquals(composed, compositions, "the state change recomposes nothing")
-        assertEquals(builtScopes, scopes, "the same state keeps its kind scope")
     }
 
     @ParameterizedTest

@@ -24,12 +24,13 @@ import kotlin.test.assertTrue
 class ModifierNodeReattachTest {
     @Test
     fun aMovedNodeReattachesInLifecycleOrderAndVisitsInDeclaredOrder() = runComposeSwingTest {
+        val declaredOrder = listOf("property", "delegate", "visitor", "layout")
         val events = mutableListOf<String>()
         val sightings = mutableListOf<List<String>>()
         val visiting = VisitingNode(sightings)
         val modifier =
             SwingModifier
-                .then(EventElement("property", events))
+                .then(EventElement("property", events, delegated = true))
                 .then(VisitingElement(visiting))
                 .then(RecordingLayoutNodeElement("layout", events))
         val nested =
@@ -39,15 +40,18 @@ class ModifierNodeReattachTest {
                 }
             }
         assertEquals(
-            listOf("create(layout)", "onAttach property", "update property", "onAttach", "update(layout)"),
+            listOf(
+                "create(layout)",
+                "onAttach delegate",
+                "onAttach property",
+                "update property",
+                "onAttach",
+                "update(layout)",
+            ),
             events,
             "attachment callbacks follow declaration order",
         )
-        assertEquals(
-            listOf(listOf("property", "visitor", "layout")),
-            sightings,
-            "the initial attachment visits all nodes",
-        )
+        assertEquals(listOf(declaredOrder), sightings, "the initial attachment visits all nodes")
         events.clear()
         sightings.clear()
 
@@ -59,6 +63,8 @@ class ModifierNodeReattachTest {
             listOf(
                 "onDetach",
                 "onDetach property",
+                "onDetach delegate",
+                "onAttach delegate",
                 "onAttach property",
                 "update property",
                 "onAttach",
@@ -67,9 +73,9 @@ class ModifierNodeReattachTest {
             events,
             "the move detaches in reverse order and reattaches in declaration order",
         )
-        assertEquals(listOf(listOf("property", "visitor", "layout")), sightings, "reattachment visits all nodes")
+        assertEquals(listOf(declaredOrder), sightings, "reattachment visits all nodes")
         assertEquals(
-            listOf("property", "visitor", "layout"),
+            declaredOrder,
             buildList { visiting.visitDeclaredNodes { add(it.label) } },
             "after the move the public visit still follows declaration order",
         )
@@ -196,31 +202,49 @@ class ModifierNodeReattachTest {
     private class EventElement(
         override val name: String,
         private val events: MutableList<String>,
+        private val delegated: Boolean = false,
     ) : SwingModifier.NodeElement<JComponent, EventNode>() {
         override val targetType: Class<JComponent> get() = JComponent::class.java
 
-        override fun create(): EventNode = EventNode(name, events)
+        override fun create(): EventNode = EventNode(name, events, delegated)
 
         override fun update(node: EventNode) {
             events += "update $name"
         }
 
         override fun equals(other: Any?): Boolean =
-            other is EventElement && name == other.name && events === other.events
+            other is EventElement && name == other.name && events === other.events && delegated == other.delegated
 
-        override fun hashCode(): Int = 31 * name.hashCode() + System.identityHashCode(events)
+        override fun hashCode(): Int =
+            31 * (31 * name.hashCode() + System.identityHashCode(events)) + delegated.hashCode()
     }
 
     private class EventNode(
         private val name: String,
         private val events: MutableList<String>,
-    ) : SwingModifier.ComponentNode<JComponent>() {
+        delegated: Boolean,
+    ) : DelegatingNode<JComponent>() {
+        private val contribution = if (delegated) EventDelegate(events) else null
+
         override fun onAttach() {
+            contribution?.let { delegate(it) }
             events += "onAttach $name"
         }
 
         override fun onDetach() {
             events += "onDetach $name"
+        }
+    }
+
+    private class EventDelegate(
+        private val events: MutableList<String>,
+    ) : SwingModifier.ComponentNode<JComponent>() {
+        override fun onAttach() {
+            events += "onAttach delegate"
+        }
+
+        override fun onDetach() {
+            events += "onDetach delegate"
         }
     }
 
@@ -255,6 +279,7 @@ class ModifierNodeReattachTest {
                 when (this) {
                     is ParentLayoutNode -> "layout"
                     is VisitingNode -> "visitor"
+                    is EventDelegate -> "delegate"
                     else -> "property"
                 }
     }

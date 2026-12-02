@@ -134,7 +134,7 @@ class ModifierPartitionTest {
         assertEquals(listOf<ParentLayoutElement>(node), partition.parentLayoutElements)
         assertEquals(
             listOf<SwingModifier.Element>(AdditiveComponentElement("first"), node, AdditiveComponentElement("second")),
-            partition.positional,
+            partition.elements,
         )
     }
 
@@ -157,7 +157,7 @@ class ModifierPartitionTest {
         assertEquals(listOf<ParentLayoutElement>(additive, other, last), partition.parentLayoutElements)
         assertEquals(
             listOf<SwingModifier.Element>(additive, AdditiveComponentElement("between"), last),
-            partition.positional,
+            partition.elements,
             "an additive node-backed element, and one of another key, keep their places",
         )
     }

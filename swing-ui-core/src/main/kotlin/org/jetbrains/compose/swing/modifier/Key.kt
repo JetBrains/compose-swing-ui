@@ -9,8 +9,7 @@ package org.jetbrains.compose.swing.modifier
  * that does not compare equal to the one applied last rebuilds from scratch what the modifier writes onto
  * the component.
  *
- * This is `androidx.compose.runtime.key` for a modifier - the identity of the modifier's application. It
- * is not the slot key an element is matched by ([SwingModifier.NodeElement.key]).
+ * This is `androidx.compose.runtime.key` for a modifier - the identity of the modifier's application.
  *
  * Declare it where a look and feel works a property out from a write of yours and has to work it out
  * again: the theme it derives from has changed, while the declarations describing the component have

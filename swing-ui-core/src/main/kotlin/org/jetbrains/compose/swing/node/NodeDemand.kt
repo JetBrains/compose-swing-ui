@@ -8,8 +8,7 @@ package org.jetbrains.compose.swing.node
 import androidx.compose.runtime.snapshots.Snapshot
 import org.jetbrains.compose.swing.core.checkEventDispatchThread
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.style.StyleElement
-import org.jetbrains.compose.swing.style.hasStylePublisher
+import org.jetbrains.compose.swing.modifier.visitDeclaredNodes
 import org.jetbrains.compose.swing.util.fastForEach
 import java.awt.Component
 
@@ -59,12 +58,8 @@ internal class DemandScope(
 ) : NodeAttachScope {
     val component: Component get() = holder.component
 
-    // A style element needs no node of its own where nothing above provides it styles to pass on, and what a
-    // publisher above provides is the holder's to say.
     fun ask(element: SwingModifier.NodeElement<*, *>): Boolean =
-        Snapshot.withoutReadObservation {
-            with(element) { needsNode() } || (element is StyleElement<*, *> && holder.hasStylePublisher())
-        }
+        Snapshot.withoutReadObservation { with(element) { needsNode() } }
 
     override fun findNearestAncestor(key: Any?): TraversableNode? {
         var nearest: TraversableNode? = null
@@ -98,7 +93,7 @@ internal fun NodeHolder.invalidateDemandSubtree(batch: ComponentUpdateBatch) {
 
 internal fun SwingNodeHolder<*>.requestDemandUpdate() {
     val state = modifierState ?: return
-    state.demandInvalidated = true
-    state.forEachStyle(this) { it.markDirty() }
+    state.markDemandInvalidated()
+    visitDeclaredNodes { it.markPropertyChange() }
     owner?.onRequestDemandUpdate(this)
 }

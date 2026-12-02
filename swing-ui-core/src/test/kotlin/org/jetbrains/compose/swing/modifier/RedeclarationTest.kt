@@ -199,8 +199,6 @@ class RedeclarationTest {
     ) : SwingModifier.NodeElement<JLabel, Value.Node>() {
         override val targetType: Class<JLabel> get() = JLabel::class.java
 
-        override val key: Any get() = slot
-
         override val name: String get() = KEY
 
         override val allowsRedeclaration: Boolean get() = false

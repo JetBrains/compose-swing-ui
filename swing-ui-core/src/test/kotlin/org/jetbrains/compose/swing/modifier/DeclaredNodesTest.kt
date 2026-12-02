@@ -364,29 +364,37 @@ class DeclaredNodesTest {
     }
 
     @Test
-    fun nodesNeverHandedOverAreNotTakenBackOnRelease() {
+    fun aFailedAttachHandsOverTheNodesThatAttachedAndReleaseTakesThemBack() {
         val owner = TestCompositionOwner()
         val child = attachedChild(owner, ListeningPanel())
         assertFailsWith<IllegalStateException> {
             child.applyModifierDiff(SwingModifier.then(Additive("a")).then(FailingToAttach()))
         }
 
+        assertEquals(listOf(listOf("a")), child.component.received, "the node that attached is passed over")
+
         child.onRelease()
 
-        assertEquals(emptyList(), child.component.received, "a component handed no nodes is handed no empty list")
+        assertEquals(listOf(listOf("a"), emptyList()), child.component.received)
         owner.dispose()
     }
 
     @Test
-    fun theNextUpdateHandsOverNodesThatAttachedBeforeAFailure() {
+    fun aDeclarationAfterAFailedUpdateReusesTheNodeWhenEqualAndUpdatesItWhenChanged() {
         val owner = TestCompositionOwner()
         val child = attachedChild(owner, ListeningPanel())
-        val failing = Additive("a", failsOnce = true)
-        assertFailsWith<IllegalStateException> { child.applyModifierDiff(SwingModifier.then(failing)) }
+        assertFailsWith<IllegalStateException> {
+            child.applyModifierDiff(SwingModifier.then(Additive("a", failsOnce = true)))
+        }
+        assertEquals(listOf(listOf("")), child.component.received, "the node that attached before the failure")
 
-        child.applyModifierDiff(SwingModifier.then(failing))
+        child.applyModifierDiff(SwingModifier.then(Additive("a")))
 
-        assertEquals(listOf(listOf("a")), child.component.received)
+        assertEquals(listOf(listOf("")), child.component.received, "an equal declaration reuses the node")
+
+        child.applyModifierDiff(SwingModifier.then(Additive("b")))
+
+        assertEquals(listOf(listOf(""), listOf("b")), child.component.received)
         owner.dispose()
     }
 

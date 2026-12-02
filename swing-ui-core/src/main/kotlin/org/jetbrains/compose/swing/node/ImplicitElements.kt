@@ -36,10 +36,15 @@ internal fun SwingNodeHolder<*>.implicitDeclarations(
     var ancestor = parent
     while (ancestor != null && ancestor.owner === owner) {
         if (ancestor is SwingNodeHolder<*>) {
-            ancestor.modifierState?.records?.fastForEachReversed { record ->
-                if (record.isStanding && record.isAttached && record.node.implicitKeys.isNotEmpty()) {
-                    val declarations = nearest ?: NearestImplicitDeclarations(explicit).also { nearest = it }
-                    declarations.take(record.node)
+            ancestor.modifierState?.current?.forEachNodeReversed { _, held ->
+                if (held.isAttached) {
+                    held.visitInReverse { node ->
+                        if (node.implicitKeys.isNotEmpty()) {
+                            val declarations = nearest ?: NearestImplicitDeclarations(explicit).also { nearest = it }
+                            declarations.take(node)
+                        }
+                        true
+                    }
                 }
             }
         }
@@ -63,3 +68,5 @@ private class NearestImplicitDeclarations(
 
     fun inProviderOrder(): List<ImplicitDeclaration> = nearest.values.reversed()
 }
+
+internal fun SwingModifier.Node.providesImplicitElements(): Boolean = !visitInReverse { it.implicitKeys.isEmpty() }

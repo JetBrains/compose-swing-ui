@@ -10,7 +10,6 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.requireSingleElementRole
 import org.jetbrains.compose.swing.modifier.sameStyleTarget
 import org.jetbrains.compose.swing.node.currentValueOf
-import org.jetbrains.compose.swing.node.traverseAncestors
 import org.jetbrains.compose.swing.util.fastFirstOrNull
 import org.jetbrains.compose.swing.util.fastForEach
 import org.jetbrains.compose.swing.util.fastForEachReversed
@@ -34,9 +33,6 @@ internal class StyleCollector : NestedStyleProviderScope {
     /** What the running collect writes into; `null` between collects. */
     private var collected: Collected? = null
 
-    /** A cleared collection a collect takes, so one owner allocates one for the collects that do not overlap. */
-    private var spare: Collected? = null
-
     private val inherited = InheritedStyles()
 
     /** Whether the collected node is the component's first style declaration, so [AllComponents] styles apply. */
@@ -51,29 +47,30 @@ internal class StyleCollector : NestedStyleProviderScope {
      *
      * @param node the consumer whose style is resolved.
      * @param element the declaration to collect for this resolve.
+     * @param publishers the ancestors that provide styles, nearest first.
+     * @param isFirstOfComponent whether no style of the component precedes [node].
      */
     fun collect(
         node: StyleNode,
         element: StyleElement<*, *>,
+        publishers: List<StyleNode>,
+        isFirstOfComponent: Boolean,
     ): StyleCollection {
         check(this.node == null) {
             "A style collect started while the collect of another style node is running. " +
                 "A style must not resolve another component's style."
         }
-        val result = spare ?: Collected()
-        spare = null
+        val result = Collected()
         this.node = node
         collected = result
         try {
-            isFirstOfComponent = inherited.collect(node)
+            this.isFirstOfComponent = isFirstOfComponent
+            inherited.publishers = publishers
             val scope =
-                element.execute(
-                    node.reusableScope(element),
-                    this,
-                ) { scopeFor(node) }
+                element.execute(this) { scopeFor(node) }
             // A component that declares no style keeps inheriting through Swing; it takes only AllComponents.
             if (element !== UnstyledComponent.element) {
-                inherited.applyLocals(checkNotNull(node.holder).component.javaClass, result, result::write)
+                inherited.applyLocals(checkNotNull(node.holder).component.javaClass, result, result::declare)
             }
             result.scope = scope
             return result
@@ -170,8 +167,8 @@ internal class StyleCollector : NestedStyleProviderScope {
             .add(provided)
     }
 
-    /** The collection a collect of this collector writes into, recycled through [spare] once released. */
-    private inner class Collected : StyleCollection {
+    /** The collection a collect of this collector writes into. */
+    private class Collected : StyleCollection {
         override val properties: List<SwingModifier.NodeElement<*, *>> get() = propertyElements
 
         /** Property declarations mutated only by this collection. */
@@ -189,7 +186,8 @@ internal class StyleCollector : NestedStyleProviderScope {
         override var scope: ComponentStyleScope? = null
 
         /** The leading entries of [propertyElements] written through [declare]. */
-        private var declaredCount = 0
+        override var declaredCount = 0
+            private set
 
         /** Records [element] as the last descriptor-backed value of its property, ahead of every custom element. */
         fun declare(element: PropertyElement<*>) {
@@ -239,35 +237,20 @@ internal class StyleCollector : NestedStyleProviderScope {
             locals.clear()
             nested.clear()
             scope = null
-            spare = this
         }
     }
 }
 
 /** The ancestor inputs and the nested blocks currently being applied during one style resolution. */
 private class InheritedStyles {
-    private val publishers = ArrayList<StyleNode>()
+    /** The ancestors that provide styles, nearest first. */
+    var publishers: List<StyleNode> = emptyList()
     private val blockKeys = ArrayList<NestedStyleKey<*>>()
 
     val applyingBlock: Boolean get() = blockKeys.isNotEmpty()
 
     var localProvider: StyleNode? = null
         private set
-
-    fun collect(node: StyleNode): Boolean {
-        var isFirstOfComponent = true
-        node.traverseAncestors(StyleNode::class.java) { ancestor ->
-            if (ancestor is StyleNode) {
-                if (ancestor.holder === node.holder) {
-                    isFirstOfComponent = false
-                } else if (ancestor.providedStyles !== ProvidedStyles.Empty) {
-                    publishers.add(ancestor)
-                }
-            }
-            true
-        }
-        return isFirstOfComponent
-    }
 
     /**
      * Writes each local the nearest styled ancestor that set it provided, where the component's own style did not
@@ -322,7 +305,7 @@ private class InheritedStyles {
     }
 
     fun clear() {
-        publishers.clear()
+        publishers = emptyList()
         blockKeys.clear()
         localProvider = null
     }
@@ -331,10 +314,16 @@ private class InheritedStyles {
 /** What a collect wrote, which its caller reads until it [releases][release] it. */
 internal interface StyleCollection {
     /**
-     * The elements, by element key, the last write of a property winning: descriptor-backed properties first, then
-     * custom elements, each group in write order.
+     * The elements, keyed by property slot, binding kind, or element class, the last write winning: descriptor-backed
+     * properties first, then custom elements, each group in write order.
      */
     val properties: List<SwingModifier.NodeElement<*, *>>
+
+    /**
+     * How many leading entries of [properties] are descriptor-backed values written through a style property. The
+     * entries after them are in write order, and a node keeps them in it.
+     */
+    val declaredCount: Int
 
     /** The parent-layout elements, by element key, in write order. */
     val layoutElements: List<ParentLayoutElement>

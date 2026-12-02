@@ -30,13 +30,74 @@ import javax.swing.JButton
 import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JPanel
+import kotlin.reflect.KMutableProperty1
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class StyleTeardownFailureTest {
+    @Test
+    fun aResolveFailureEndsTheResolveBeforeALaterWriteOfIt() = runComposeSwingTest {
+        val label = JLabel()
+        val styleFailure = IllegalStateException("The style failed")
+        var writes = 0
+        val failingWrite =
+            ComponentPropertyDescriptor<JLabel, String?>(
+                name = "failingWrite",
+                read = { it.toolTipText },
+                write = { _, _ ->
+                    writes++
+                    error("The write failed")
+                },
+            )
+        val owner = TestCompositionOwner()
+        val holder = CreatedNodeHolder(label).attachedTo(owner)
+        try {
+            val thrown =
+                failureOf {
+                    holder.applyModifierDiff(
+                        SwingModifier.styleable(PlainProbe) { throw styleFailure }.property(failingWrite, "x"),
+                    )
+                }
+
+            assertSame(styleFailure, thrown, "the first failure reaches the caller")
+            assertEquals(0, writes, "the resolve ends at the first failure")
+            assertTrue(thrown.suppressed.isEmpty(), "no later failure is chained onto it")
+        } finally {
+            runCatching { holder.resetModifierState() }
+            owner.dispose()
+        }
+    }
+
+    @Test
+    fun aResolveFailureEndsTheResolveBeforeALaterContributorOfIt() = runComposeSwingTest {
+        val styleFailure = IllegalStateException("The style failed")
+        val contributorFailure = IllegalStateException("The contributor failed")
+        val contributorRuns = mutableListOf<String>()
+        val owner = TestCompositionOwner()
+        val holder = CreatedNodeHolder(JLabel()).attachedTo(owner)
+        try {
+            val thrown =
+                failureOf {
+                    holder.applyModifierDiff(
+                        SwingModifier
+                            .styleable(PlainProbe) { throw styleFailure }
+                            .then(ThrowingContributor(contributorFailure, contributorRuns)),
+                    )
+                }
+
+            assertSame(styleFailure, thrown, "the first failure reaches the caller")
+            assertTrue(thrown.suppressed.isEmpty(), "no later failure is chained onto it")
+            assertEquals(emptyList<String>(), contributorRuns, "the later contributor never ran")
+        } finally {
+            runCatching { holder.resetModifierState() }
+            owner.dispose()
+        }
+    }
+
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = ["original"])
@@ -71,6 +132,39 @@ class StyleTeardownFailureTest {
             holder.resetModifierState()
             owner.dispose()
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun everySlotIsReleasedInCaptureOrderAndTheFirstFailureIsReported(removeNode: Boolean) = runComposeSwingTest {
+        val earlier = object : IllegalStateException() {}
+        val later = object : IllegalStateException() {}
+        val restored = ArrayList<String>()
+        val first = stylePropertyOf(restoreFailingDescriptor(StyleProbe::first, "first", earlier, restored))
+        val second = stylePropertyOf(restoreFailingDescriptor(StyleProbe::second, "second", later, restored))
+        var styled by mutableStateOf(true)
+        setContent {
+            if (styled || !removeNode) {
+                SwingNode(
+                    factory = { StyleProbe("probe") },
+                    modifier =
+                        SwingModifier.styleable(PlainProbeContainer) {
+                            if (styled || removeNode) {
+                                first.provide("styled")
+                                second.provide("styled")
+                            }
+                        },
+                ) {}
+            }
+        }
+        awaitIdle()
+
+        styled = false
+        val raised = assertFailsWith<IllegalStateException> { awaitIdle() }
+        // One restore per slot, in the order the slots captured their originals.
+        assertSame(earlier, raised, "the slot released first reports first")
+        assertEquals(emptyList(), raised.suppressed.toList(), "the later failure is not chained onto it")
+        assertEquals(listOf("first", "second"), restored, "slots are released in capture order")
     }
 
     @ParameterizedTest
@@ -122,15 +216,19 @@ class StyleTeardownFailureTest {
     }
 
     @Test
-    fun failedRestoreIsSuppressedOnTheDetachFailure() = runComposeSwingTest {
+    fun aFailedRestoreStillRunsAfterTheDetachFailureWhichIsTheOneThrown() = runComposeSwingTest {
         val detachFailure = IllegalStateException("The detach failed")
         val restoreFailure = IllegalStateException("The restore failed")
+        var restores = 0
         val unrestorable =
             ComponentPropertyDescriptor<JComponent, String?>(
                 "name",
                 { it.name },
                 { component, value ->
-                    if (value == null) throw restoreFailure
+                    if (value == null) {
+                        restores++
+                        throw restoreFailure
+                    }
                     component.name = value
                 },
             )
@@ -150,7 +248,8 @@ class StyleTeardownFailureTest {
             val thrown = failureOf { holder.applyModifierDiff(SwingModifier.styleable(PlainProbe) { }) }
 
             assertSame(detachFailure, thrown)
-            assertSame(restoreFailure, thrown.suppressed.single())
+            assertEquals(1, restores, "the restore still runs after the detach failure")
+            assertTrue(thrown.suppressed.isEmpty(), "the failed restore is not chained onto it")
         } finally {
             holder.resetModifierState()
             owner.dispose()
@@ -370,6 +469,24 @@ private fun failureOf(block: () -> Unit): Throwable {
     }
 }
 
+/** A descriptor over [property] whose setter throws [failure] when it restores the original value. */
+private fun restoreFailingDescriptor(
+    property: KMutableProperty1<StyleProbe, String?>,
+    name: String,
+    failure: Throwable,
+    restored: MutableList<String>,
+) = ComponentPropertyDescriptor<StyleProbe, String?>(
+    name,
+    { property.get(it) },
+    { probe, value ->
+        property.set(probe, value)
+        if (value == PROBE_OWN_VALUE) {
+            restored += name
+            throw failure
+        }
+    },
+)
+
 /** Declares two probe properties and a [ToolTip] contribution whose detach throws [failure], while [declared]. */
 private fun declaringStyle(
     events: MutableList<String>,
@@ -486,5 +603,34 @@ private class UpdateFailingLayout(
 
     class Node : ParentLayoutNode() {
         override val parentProtocol: ParentProtocol<*> get() = MeasuringParent
+    }
+}
+
+/** Throws [failure] from the contribution of its node. */
+private class ThrowingContributor(
+    private val failure: Throwable,
+    private val runs: MutableList<String>,
+) : SwingModifier.NodeElement<JComponent, ThrowingContributor.Node>() {
+    override val targetType: Class<JComponent> get() = JComponent::class.java
+
+    override val name: String get() = "throwingContributor"
+
+    override fun create(): Node = Node(failure, runs)
+
+    override fun update(node: Node) = Unit
+
+    override fun equals(other: Any?): Boolean = other is ThrowingContributor && failure === other.failure
+
+    override fun hashCode(): Int = System.identityHashCode(failure)
+
+    class Node(
+        private val failure: Throwable,
+        private val runs: MutableList<String>,
+    ) : SwingModifier.ComponentNode<JComponent>(),
+        PropertyModifierNode {
+        override fun ComponentPropertyScope.applyProperties() {
+            runs += "applyProperties"
+            throw failure
+        }
     }
 }

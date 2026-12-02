@@ -23,8 +23,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertSame
 
 /**
- * A component node whose element fails to update it once its `onAttach` has run comes apart once, and is updated
- * again when declared again.
+ * A component node whose element fails to update it once its `onAttach` has run comes apart once, is reused by an
+ * equal declaration, and is updated by the next declaration that differs.
  */
 class ModifierNodeUpdateFailureTest {
     @Test
@@ -102,7 +102,7 @@ class ModifierNodeUpdateFailureTest {
     }
 
     @Test
-    fun aSubscriptionNodeWhoseUpdateThrewIsUpdatedAgainWhenDeclaredAgain() {
+    fun aSubscriptionNodeWhoseUpdateThrewIsReusedWhenDeclaredAgainAndUpdatedByTheNextChangedDeclaration() {
         val events = ArrayList<String>()
         val holder = CreatedNodeHolder(JButton("Save")).attachedTo(TestCompositionOwner())
         val element = FailingOnceElement("once", events)
@@ -110,8 +110,13 @@ class ModifierNodeUpdateFailureTest {
 
         holder.applyModifierDiff(SwingModifier.then(element))
 
-        assertEquals(listOf("onAttach once", "update once"), events, "the node whose update threw is updated again")
-        assertSame(element.created.single(), element.updated.single())
+        assertEquals(listOf("onAttach once"), events, "an equal declaration reuses the node whose update threw")
+
+        val next = FailingOnceElement("once", events, failsFirstUpdate = false)
+        holder.applyModifierDiff(SwingModifier.then(next))
+
+        assertEquals(listOf("onAttach once", "update once"), events, "the next changed declaration updates it")
+        assertSame(element.created.single(), next.updated.single())
         events.clear()
 
         holder.resetModifierState()
@@ -120,7 +125,7 @@ class ModifierNodeUpdateFailureTest {
     }
 
     @Test
-    fun anAdditiveNodeWhoseInPlaceUpdateThrewIsUpdatedAgainWhenDeclaredAgain() {
+    fun anAdditiveNodeWhoseInPlaceUpdateThrewIsReusedWhenDeclaredAgainAndUpdatedByTheNextChangedDeclaration() {
         val events = ArrayList<String>()
         val holder = CreatedNodeHolder(JButton("Save")).attachedTo(TestCompositionOwner())
         val first = FailingOnceElement("once", events)
@@ -133,11 +138,16 @@ class ModifierNodeUpdateFailureTest {
 
         holder.applyModifierDiff(SwingModifier.then(second))
 
-        assertEquals(listOf("update once"), events, "the node whose in-place update threw is updated again")
+        assertEquals(emptyList(), events, "an equal declaration reuses the node whose in-place update threw")
+
+        val third = FailingOnceElement("once", events, failsFirstUpdate = false)
+        holder.applyModifierDiff(SwingModifier.then(third))
+
+        assertEquals(listOf("update once"), events, "the next changed declaration updates it")
         assertSame(
             first.created.single(),
-            second.updated.single(),
-            "the node created on the first, failed apply is the one updated when declared again",
+            third.updated.single(),
+            "the node created on the first, failed apply is the one updated by the next changed declaration",
         )
         events.clear()
 
@@ -147,7 +157,7 @@ class ModifierNodeUpdateFailureTest {
     }
 
     @Test
-    fun aRetainedNodeWhoseSiblingUpdateThrewIsUpdatedAgainWhenDeclaredAgainWithEqualElements() {
+    fun aRetainedNodeWhoseSiblingUpdateThrewIsReusedWhenDeclaredAgainWithEqualElements() {
         val updates = ArrayList<String>()
         val failing = UpdateSwitch()
         val holder = CreatedNodeHolder(JButton("Save")).attachedTo(TestCompositionOwner())
@@ -169,14 +179,20 @@ class ModifierNodeUpdateFailureTest {
         )
 
         assertEquals(
-            listOf("steady", "second"),
+            emptyList(),
             updates,
-            "every retained node is updated again, though its element equals the one it was last given",
+            "every retained node is reused, as its element equals the one it was last given",
         )
+
+        holder.applyModifierDiff(
+            SwingModifier.then(SteadyElement("steady", updates)).then(ValuedElement("third", updates, failing)),
+        )
+
+        assertEquals(listOf("third"), updates, "the next changed declaration updates the node whose element differs")
     }
 
     @Test
-    fun aKeyedReplacementWhoseUpdateThrewIsUpdatedAgainWhenDeclaredAgain() {
+    fun aKeyedReplacementWhoseUpdateThrewIsReusedWhenDeclaredAgainAndUpdatedByTheNextChangedDeclaration() {
         val events = ArrayList<String>()
         val holder = CreatedNodeHolder(JButton("Save")).attachedTo(TestCompositionOwner())
         holder.applyModifierDiff(SwingModifier.then(LifecycleElement("key", events)))
@@ -186,8 +202,13 @@ class ModifierNodeUpdateFailureTest {
 
         holder.applyModifierDiff(SwingModifier.then(element))
 
-        assertEquals(listOf("update key"), events, "the node whose update threw is updated again")
-        assertSame(element.created.single(), element.updated.single())
+        assertEquals(emptyList(), events, "an equal declaration reuses the node whose update threw")
+
+        val next = FailingOnceElement("key", events, failsFirstUpdate = false)
+        holder.applyModifierDiff(SwingModifier.then(next))
+
+        assertEquals(listOf("update key"), events, "the next changed declaration updates it")
+        assertSame(element.created.single(), next.updated.single())
         events.clear()
 
         holder.resetModifierState()
@@ -199,19 +220,22 @@ class ModifierNodeUpdateFailureTest {
     fun aPropertyNodeWhoseUpdateThrewTakesBackTheModifierDeclaredBeforeIt() {
         val events = ArrayList<String>()
         val holder = CreatedNodeHolder(JButton("Save")).attachedTo(TestCompositionOwner())
-        val standing = SwingModifier.then(SlotValueElement("a", events))
-        holder.applyModifierDiff(standing)
-        assertFailsWith<IllegalStateException> {
-            holder.applyModifierDiff(SwingModifier.then(SlotValueElement("failing", events)))
-        }
+        val declaredBefore = SwingModifier.then(SlotValueElement("a", events))
+        holder.applyModifierDiff(declaredBefore)
+        val failing = SwingModifier.then(SlotValueElement("failing", events))
+        assertFailsWith<IllegalStateException> { holder.applyModifierDiff(failing) }
         events.clear()
 
-        holder.applyModifierDiff(standing)
+        holder.applyModifierDiff(failing)
+
+        assertEquals(emptyList(), events, "an equal declaration reuses the node whose update threw")
+
+        holder.applyModifierDiff(declaredBefore)
 
         assertEquals(
             listOf("update a"),
             events,
-            "the node whose update threw is updated with the modifier declared again",
+            "the node whose update threw is updated with the modifier declared before it",
         )
         events.clear()
 
@@ -340,10 +364,14 @@ class ModifierNodeUpdateFailureTest {
         }
     }
 
-    /** An element under [key] whose update fails the first time only, recording its node's lifecycle. */
+    /**
+     * An element under [key] whose update fails the first time only unless [failsFirstUpdate] is `false`, recording
+     * its node's lifecycle.
+     */
     private class FailingOnceElement(
-        override val key: String,
+        val key: String,
         private val events: MutableList<String>,
+        failsFirstUpdate: Boolean = true,
     ) : SwingModifier.NodeElement<JComponent, LifecycleNode>() {
         override val declaredValues: Map<String, Any?> get() =
             mapOf(
@@ -353,7 +381,7 @@ class ModifierNodeUpdateFailureTest {
 
         val created = ArrayList<LifecycleNode>()
         val updated = ArrayList<LifecycleNode>()
-        private var failed = false
+        private var failed = !failsFirstUpdate
 
         override val targetType: Class<JComponent> get() = JComponent::class.java
 
@@ -380,7 +408,7 @@ class ModifierNodeUpdateFailureTest {
 
     /** An element whose node records its updates in [updates] and whose equality ignores nothing it declares. */
     private class SteadyElement(
-        override val key: String,
+        val key: String,
         private val updates: MutableList<String>,
     ) : SwingModifier.NodeElement<JComponent, LifecycleNode>() {
         override val declaredValues: Map<String, Any?> get() = mapOf("key" to key, "updates" to updates)
@@ -409,8 +437,6 @@ class ModifierNodeUpdateFailureTest {
 
         override val targetType: Class<JComponent> get() = JComponent::class.java
 
-        override val key: Any get() = "valued"
-
         override fun create(): LifecycleNode = LifecycleNode("valued", ArrayList())
 
         override fun update(node: LifecycleNode) {
@@ -432,8 +458,6 @@ class ModifierNodeUpdateFailureTest {
         override val declaredValues: Map<String, Any?> get() = mapOf("value" to value, "events" to events)
 
         override val targetType: Class<JComponent> get() = JComponent::class.java
-
-        override val key: Any get() = "slot"
 
         override fun create(): LifecycleNode = LifecycleNode("slot", events)
 
@@ -459,8 +483,6 @@ class ModifierNodeUpdateFailureTest {
         val created = ArrayList<LifecycleNode>()
 
         override val targetType: Class<JComponent> get() = JComponent::class.java
-
-        override val key: Any get() = name
 
         override fun create(): LifecycleNode = LifecycleNode(name, events).also { created += it }
 

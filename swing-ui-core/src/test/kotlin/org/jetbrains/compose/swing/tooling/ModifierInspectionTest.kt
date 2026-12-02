@@ -516,14 +516,22 @@ class ModifierInspectionTest {
     }
 
     @Test
-    fun aStylePropertyRebuildingAnEqualElementIsRestoredUnderTheLatestOne() = runSwingTest {
+    fun anElementBackedStylePropertyIsWrittenAndRestoredUnderItsStyleableDeclaration() = runSwingTest {
         val diagnostics = RecordingDiagnostics()
         val built = mutableListOf<NameElement>()
         val property = stylePropertyOf<Int> { NameElement("styled").also { element -> built += element } }
         var phase by mutableIntStateOf(0)
-        mounted(diagnostics, { Label("label", style = { if (phase < 2) property.provide(phase) }) }) {
-            val label = diagnostics.declared.first { it.modifier is NameElement }.component
+        val style = SwingStyle<LabelStyleScope> { if (phase < 2) property.provide(phase) }
+        mounted(diagnostics, { Label("label", style = style) }) {
+            val write = diagnostics.declaredProperties.single()
+            assertSame(NameProperty, write.descriptor)
+            val label = write.info.component
             assertEquals("styled", label.name)
+            val declaration = diagnostics.writtenElements.single()
+            val inspection = assertIs<SwingModifier.InspectableElement>(declaration)
+            assertEquals("styleable", inspection.name)
+            assertSame(style, inspection.declaredValues["style"])
+
             val first = built.last()
             val initialCount = built.size
             phase = 1
@@ -531,12 +539,14 @@ class ModifierInspectionTest {
             val second = built.last()
             assertEquals(first, second)
             assertNotSame(first, second)
+            assertSame(declaration, diagnostics.writtenElements.single())
 
             phase = 2
-            awaitUntil("the custom style element is restored") { diagnostics.restoredElements.isNotEmpty() }
+            awaitUntil("the name is restored") { diagnostics.restoredElements.isNotEmpty() }
 
-            assertSame(second, diagnostics.restoredElements.single(), "the restore reports the latest equal element")
-            assertNotEquals("styled", label.name)
+            assertSame(declaration, diagnostics.restoredElements.single())
+            assertSame(write.info, diagnostics.restored.single())
+            assertNull(label.name)
         }
     }
 
@@ -560,11 +570,11 @@ class ModifierInspectionTest {
             assertEquals(1, diagnostics.writtenComponents.toSet().size)
             val names = diagnostics.writtenElements.map { assertIs<SwingModifier.InspectableElement>(it).name }
             assertEquals(
-                setOf("name", "background"),
+                setOf("name", "styleable"),
                 names.toSet(),
-                "the style's winning write is reported under the property it sets",
+                "the style's winning write is reported under its declaration",
             )
-            val background = diagnostics.declared[names.indexOf("background")]
+            val background = diagnostics.declared[names.indexOf("styleable")]
             color = Color.BLUE
             awaitUntil("the style writes its updated background") { diagnostics.declared.size == 3 }
             assertSame(background, diagnostics.declared.last(), "the style property keeps its identity on update")

@@ -193,6 +193,69 @@ class OwnerSnapshotObserverTest {
     }
 
     @Test
+    fun aDelegateRemovedAndAddedAgainDuringDeliveryStopsHearingItsOldReads() = runComposeSwingTest {
+        val owner = TestCompositionOwner()
+        val trigger = mutableIntStateOf(0)
+        val oldRead = mutableIntStateOf(0)
+        val heard = mutableListOf<String>()
+        val holder = CreatedNodeHolder(JLabel()).attachedTo(owner)
+        lateinit var host: SwappingHostNode
+        try {
+            holder.applyModifierDiff(SwingModifier then SwappingHostElement { host = it })
+            val delegate = host.addDelegate()
+            delegate.observeReads(onChanged = { heard += "delegate" }) { oldRead.intValue }
+            host.observeReads(onChanged = { host.replaceDelegate(delegate) }) { trigger.intValue }
+
+            trigger.intValue = 1
+            awaitIdle()
+            assertEquals(true, delegate.isAttached)
+
+            oldRead.intValue = 1
+            awaitIdle()
+
+            assertEquals(emptyList(), heard, "the old attachment's reads are dropped")
+        } finally {
+            holder.attachedTo(null)
+            owner.dispose()
+        }
+    }
+
+    @Test
+    fun aDelegateRemovedAddedAndObservingAgainDuringDeliveryHearsOnlyItsNewReads() = runComposeSwingTest {
+        val owner = TestCompositionOwner()
+        val trigger = mutableIntStateOf(0)
+        val oldRead = mutableIntStateOf(0)
+        val newRead = mutableIntStateOf(0)
+        val heard = mutableListOf<String>()
+        val holder = CreatedNodeHolder(JLabel()).attachedTo(owner)
+        lateinit var host: SwappingHostNode
+        try {
+            holder.applyModifierDiff(SwingModifier then SwappingHostElement { host = it })
+            val delegate = host.addDelegate()
+            delegate.observeReads(onChanged = { heard += "old" }) { oldRead.intValue }
+            host.observeReads(
+                onChanged = {
+                    host.replaceDelegate(delegate)
+                    delegate.observeReads(onChanged = { heard += "new" }) { newRead.intValue }
+                },
+            ) { trigger.intValue }
+
+            trigger.intValue = 1
+            awaitIdle()
+            oldRead.intValue = 1
+            awaitIdle()
+            assertEquals(emptyList(), heard, "the old attachment's reads are dropped")
+
+            newRead.intValue = 1
+            awaitIdle()
+            assertEquals(listOf("new"), heard, "the new attachment's reads are kept")
+        } finally {
+            holder.attachedTo(null)
+            owner.dispose()
+        }
+    }
+
+    @Test
     fun anIndependentStateInvalidationResolvesOnlyItsConsumersComponent() = runComposeSwingTest {
         val owner = TestCompositionOwner()
         val firstState = mutableStateOf<String?>("first 0")
@@ -512,3 +575,28 @@ private class UpdateTriggerElement(
 }
 
 private class UpdateTriggerNode : SwingModifier.ComponentNode<Component>()
+
+private class SwappingHostElement(
+    private val created: (SwappingHostNode) -> Unit,
+) : SwingModifier.NodeElement<JLabel, SwappingHostNode>() {
+    override val targetType: Class<JLabel> get() = JLabel::class.java
+
+    override fun create(): SwappingHostNode = SwappingHostNode().also(created)
+
+    override fun update(node: SwappingHostNode) = Unit
+
+    override fun equals(other: Any?): Boolean = other is SwappingHostElement
+
+    override fun hashCode(): Int = SwappingHostElement::class.hashCode()
+}
+
+private class SwappingHostNode : DelegatingNode<JLabel>() {
+    fun addDelegate(): DelegateNode = delegate(DelegateNode())
+
+    fun replaceDelegate(node: DelegateNode) {
+        undelegate(node)
+        delegate(node)
+    }
+}
+
+private class DelegateNode : SwingModifier.ComponentNode<JLabel>()

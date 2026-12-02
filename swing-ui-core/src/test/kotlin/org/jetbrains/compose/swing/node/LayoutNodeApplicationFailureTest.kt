@@ -18,8 +18,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * A layout node application that throws partway leaves every recorded node to detach once, and the next one writes
- * every standing node again.
+ * A layout node application that throws partway leaves every recorded node to detach once. A declaration equal to the
+ * one a failed update recorded reuses its nodes, and a changed one updates them (androidx, plain failure).
  */
 class LayoutNodeApplicationFailureTest {
     @Test
@@ -54,7 +54,7 @@ class LayoutNodeApplicationFailureTest {
     }
 
     @Test
-    fun aDeclarationWhoseApplicationThrewIsAppliedWhenDeclaredAgain() {
+    fun aLayoutNodeWhoseCreationThrewIsCreatedWhenDeclaredAgain() {
         val owner = TestCompositionOwner()
         val child = attachedChild(owner, JButton("child"))
         val events = mutableListOf<String>()
@@ -68,7 +68,11 @@ class LayoutNodeApplicationFailureTest {
 
         child.declare(declared)
 
-        assertEquals(listOf("create(retried)", "update(a)", "onAttach", "update(retried)"), events)
+        assertEquals(
+            listOf("create(retried)", "onAttach", "update(retried)"),
+            events,
+            "the node attached before the failure is reused, and only the one whose creation threw is created",
+        )
         val nodes = child.layoutNodes()
         assertEquals(2, nodes.size)
         assertEquals(nodes, child.declaration.parentLayoutElements, "the declaration names the node its retry created")
@@ -76,7 +80,7 @@ class LayoutNodeApplicationFailureTest {
     }
 
     @Test
-    fun theDeclarationStandingBeforeAFailedApplicationIsAppliedWhenDeclaredAgain() {
+    fun aLayoutNodeDepartedBeforeAFailedApplicationIsCreatedWhenDeclaredAgain() {
         val owner = TestCompositionOwner()
         val child = attachedChild(owner, JButton("child"))
         val events = mutableListOf<String>()
@@ -89,7 +93,11 @@ class LayoutNodeApplicationFailureTest {
 
         child.declare(standing)
 
-        assertEquals(listOf("create(a)", "create(b)", "onAttach", "update(a)", "onAttach", "update(b)"), events)
+        assertEquals(
+            listOf("create(b)", "onAttach", "update(b)"),
+            events,
+            "the node the failed application kept is reused, and the one it detached is created again",
+        )
         owner.dispose()
     }
 
@@ -216,7 +224,7 @@ class LayoutNodeApplicationFailureTest {
     }
 
     @Test
-    fun aWholeChainLayoutNodeWhoseUpdateThrewIsUpdatedAgainWhenDeclaredAgain() {
+    fun aWholeChainLayoutNodeWhoseUpdateThrewIsReusedWhenDeclaredAgain() {
         val owner = TestCompositionOwner()
         val child = attachedChild(owner, JButton("child"))
         val events = mutableListOf<String>()
@@ -229,11 +237,7 @@ class LayoutNodeApplicationFailureTest {
 
         child.declare(declared)
 
-        assertEquals(
-            listOf("update(a)", "update(retried)"),
-            events,
-            "the node whose update threw is updated with the one before it, not created again",
-        )
+        assertEquals(emptyList(), events, "an equal declaration after a failed update reuses the node, not updating it")
         assertEquals(nodes, child.layoutNodes())
         events.clear()
 
@@ -244,7 +248,7 @@ class LayoutNodeApplicationFailureTest {
     }
 
     @Test
-    fun aLayoutNodeEnteringAStandingChainWhoseUpdateThrewIsUpdatedAgainWhenDeclaredAgain() {
+    fun aLayoutNodeEnteringAnAttachedChainWhoseUpdateThrewIsReusedWhenDeclaredAgain() {
         val owner = TestCompositionOwner()
         val child = attachedChild(owner, JButton("child"))
         val events = mutableListOf<String>()
@@ -259,11 +263,7 @@ class LayoutNodeApplicationFailureTest {
 
         child.declare(declared)
 
-        assertEquals(
-            listOf("update(a)", "update(retried)"),
-            events,
-            "the node whose update threw is updated with the one before it, not created again",
-        )
+        assertEquals(emptyList(), events, "an equal declaration after a failed update reuses the node, not updating it")
         assertEquals(nodes, child.layoutNodes())
         events.clear()
 

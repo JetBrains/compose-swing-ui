@@ -84,14 +84,11 @@ internal class RedeclarationCheck(
     private fun SwingModifier.NodeElement<*, *>.conflictsWith(other: SwingModifier.NodeElement<*, *>): Boolean =
         (!allowsRedeclaration || !other.allowsRedeclaration) && this != other
 
-    /**
-     * An installed declaration's element, and the key it was declared under, read once so a settled pass does
-     * not ask an element for its key again.
-     */
+    /** An installed declaration's element, and the class it conflicts under. */
     private class Declared(
         val element: SwingModifier.NodeElement<*, *>,
     ) {
-        val key = element.key
+        val key: Class<*> = element.javaClass
     }
 
     /**

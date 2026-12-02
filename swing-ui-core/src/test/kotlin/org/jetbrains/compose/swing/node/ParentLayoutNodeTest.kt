@@ -79,10 +79,15 @@ class ParentLayoutNodeTest {
         setContent {
             SwingNode(factory = { JPanel(layout) }) {
                 val modifier = if (replacing) SwingModifier.then(ReadParentDeclaration) else SwingModifier
-                val name = if (replacing) "replacement" else "initial"
+                val layoutNode =
+                    if (replacing) {
+                        ReplacementLayoutNodeElement(events)
+                    } else {
+                        RecordingLayoutNodeElement("initial", events)
+                    }
                 SwingNode(
                     factory = { LayoutReadingButton() },
-                    modifier = modifier.then(RecordingLayoutNodeElement(name, events)),
+                    modifier = modifier.then(layoutNode),
                 )
             }
         }
@@ -94,6 +99,24 @@ class ParentLayoutNodeTest {
 
         button.assertProperty(emptyList()) { layoutsSeenOnAttach }
         button.assertProperty(listOf(true)) { layout.elementsOf(this).map { (it as ParentLayoutNode).isAttached } }
+    }
+
+    /** Another class than [RecordingLayoutNodeElement], which a node of the modifier applied before cannot serve. */
+    private class ReplacementLayoutNodeElement(
+        private val events: MutableList<String>,
+        private val onAttach: (RecordingLayoutNode) -> Unit = {},
+    ) : ParentLayoutNodeElement<RecordingLayoutNode>() {
+        override val declaredValues: Map<String, Any?> get() = mapOf("events" to events)
+
+        override val parentProtocol: ParentProtocol<*> get() = TestMeasurementParentProtocol
+
+        override fun create(): RecordingLayoutNode = RecordingLayoutNode(events, onAttach)
+
+        override fun update(node: RecordingLayoutNode) = Unit
+
+        override fun equals(other: Any?): Boolean = other is ReplacementLayoutNodeElement
+
+        override fun hashCode(): Int = javaClass.hashCode()
     }
 
     private class LayoutReadingButton : JButton() {
@@ -204,6 +227,30 @@ class ParentLayoutNodeTest {
         assertTrue(declaresAgain(SwingModifier then RecordingLayoutNodeElement("b", events) then padding), "reorder")
         assertTrue(declaresAgain(SwingModifier then padding), "detach")
         assertFalse(declaresAgain(SwingModifier then padding), "unchanged")
+        owner.dispose()
+    }
+
+    @Test
+    fun aLayoutNodeWhoseAttachFailedLeavesTheOrderOfTheDeclarationsAfterItUntouched() {
+        val owner = TestCompositionOwner()
+        val layout = RecordingMeasurementLayout()
+        val root = JPanel(layout)
+        val child = CreatedNodeHolder(JButton("child")).attachedTo(owner)
+        root.add(child.component)
+        child.declaration.attachedUnder(root, child.declaration.checkAttachableUnder(root))
+        val events = mutableListOf<String>()
+        val padding = TestParentLayoutElement("padding")
+        val retained = RecordingLayoutNodeElement("retained", events)
+        child.applyModifierDiff(SwingModifier then retained)
+        val node = child.declaration.parentLayoutElements.single()
+
+        assertFailsWith<IllegalStateException> {
+            child.applyModifierDiff(
+                SwingModifier then ReplacementLayoutNodeElement(events) { error("attach") } then padding then retained,
+            )
+        }
+
+        assertEquals(listOf(padding, node), layout.declarations.last().elements)
         owner.dispose()
     }
 

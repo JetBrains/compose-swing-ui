@@ -5,6 +5,7 @@ import androidx.compose.runtime.ReusableContentHost
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
@@ -32,7 +33,6 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -93,25 +93,65 @@ class PropertyModifierNodeTest {
         }
     }
 
+    // component-property-slots.md:95 ("Core marks those nodes and resolves them after the outer resolution ends"):
+    // an invalidation raised while contributing reruns the resolution instead of being refused.
     @Test
-    fun aContributorCannotInvalidateItsPropertiesWhileContributing() = runComposeSwingTest {
+    fun aContributorInvalidatingItsPropertiesWhileContributingRerunsTheResolution() = runComposeSwingTest {
         val contribution = SettableContribution {}
         var applications = 0
-        var rejection: Throwable? = null
         contribution.contribute = {
             set(LabelName, "contributed")
-            if (++applications == 1) {
-                rejection = runCatching { contribution.node.invalidateProperties() }.exceptionOrNull()
-            }
+            if (++applications == 1) contribution.node.invalidateProperties()
         }
 
         setContent { SwingNode(factory = ::JLabel, modifier = contribution) }
         awaitIdle()
 
-        val failure = assertIs<IllegalStateException>(rejection)
-        assertContains(checkNotNull(failure.message), "Call invalidateProperties after applyProperties returns")
-        assertEquals(1, applications)
+        assertEquals(2, applications)
         onNodeOfType<JLabel>().assertProperty("contributed") { name }
+    }
+
+    @Test
+    fun anInvalidationDoesNotDeliverUnrelatedSnapshotWrites() = runComposeSwingTest {
+        val probe = NodeProbe()
+        val other = NodeProbe()
+        var name by mutableStateOf("first")
+        setContent {
+            Panel(PanelLayout.Box()) {
+                Label("target", modifier = ProbedContribution(probe) { name })
+                Label("other", modifier = ProbedContribution(other) { "other" })
+            }
+        }
+        awaitIdle()
+
+        name = "intermediate"
+        other.node.invalidateProperties()
+        name = "final"
+        awaitIdle()
+
+        assertEquals(listOf<String?>("first", "final"), probe.writes, "only the final write is delivered")
+    }
+
+    @Test
+    fun aRequestRaisedDuringAResolutionThatThrowsIsAskedAgainWhenTheUpdateEnds() = runComposeSwingTest {
+        var name by mutableStateOf("first")
+        val reading = SettableContribution { set(LabelName, name) }
+        val failing = SettableContribution {}
+        setContent { SwingNode(factory = ::JLabel, modifier = reading.then(failing)) }
+        awaitIdle()
+        val failure = IllegalStateException("contribution failed")
+        failing.contribute = {
+            name = "second"
+            Snapshot.sendApplyNotifications()
+            failing.contribute = {}
+            throw failure
+        }
+
+        failing.node.invalidateProperties()
+        assertSame(failure, assertFailsWith<IllegalStateException> { awaitEventsDelivered() })
+        awaitIdle()
+
+        onNodeOfType<JLabel>().assertProperty("second", "the failed resolution's state shows") { this.name }
     }
 
     @Test

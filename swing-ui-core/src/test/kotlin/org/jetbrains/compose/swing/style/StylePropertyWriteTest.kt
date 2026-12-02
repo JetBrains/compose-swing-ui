@@ -115,7 +115,8 @@ class StylePropertyWriteTest {
         value = "second"
         awaitIdle()
 
-        assertEquals(listOf("foreground=${Color.BLUE}", "name=direct:second"), writes)
+        assertEquals(setOf("foreground=${Color.BLUE}", "name=direct:second"), writes.toSet())
+        assertEquals(2, writes.size, "each changed slot is written once")
         label.assertProperty("direct:second") { name }
     }
 

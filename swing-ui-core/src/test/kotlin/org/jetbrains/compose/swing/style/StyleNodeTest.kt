@@ -20,6 +20,8 @@ import org.jetbrains.compose.swing.layout.parentProtocolOf
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.modifier.applyModifierDiff
+import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
+import org.jetbrains.compose.swing.modifier.listener.mouseListener
 import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.modifier.resetModifierState
 import org.jetbrains.compose.swing.node.CreatedNodeHolder
@@ -38,18 +40,24 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.awt.BorderLayout
 import java.awt.Canvas
 import java.awt.Color
 import java.awt.Component
 import java.awt.Container
 import java.awt.FlowLayout
+import java.awt.event.MouseAdapter
 import javax.swing.JButton
 import javax.swing.JLabel
 import javax.swing.JPanel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 internal class StyleNodeTest {
     @Test
@@ -210,6 +218,33 @@ internal class StyleNodeTest {
         assertEquals(Color.RED, target?.background)
     }
 
+    // Re-expected per modifier-node-capabilities.md:25 "No target pre-check, staged write or partial-apply rule exists"
+    // and quality/issues/kindless-styleable-on-non-jcomponent-fails-late.md: the style is refused when its node
+    // updates, so it needs a node; the refused declaration still replaces the departed one, so the layout follows it.
+    @Test
+    fun incompatibleStyleTargetDetachesTheListenerAndTheLayoutFollowsTheReplacement() = runComposeSwingTest {
+        val listener = object : MouseAdapter() {}
+        val listening = SwingModifier.mouseListener(listener).layoutConstraint(BorderLayout.NORTH)
+        val styled = SwingModifier.styleable { background(Color.RED) }
+        val layout = BorderLayout()
+        var replace by mutableStateOf(false)
+        setContent {
+            SwingNode(factory = { JPanel(layout) }) {
+                SwingNode(factory = ::AwtOnlyComponent, modifier = if (replace) styled else listening)
+            }
+        }
+        val canvas = checkNotNull(layout.getLayoutComponent(BorderLayout.NORTH))
+        onNodeOfType<AwtOnlyComponent>().assertProperty(true) { this === canvas }
+        assertTrue(listener in canvas.mouseListeners)
+
+        replace = true
+        assertFailsWith<IllegalStateException> { awaitIdle() }
+
+        assertFalse(listener in canvas.mouseListeners)
+        assertNull(layout.getLayoutComponent(BorderLayout.NORTH))
+        assertSame(canvas, layout.getLayoutComponent(BorderLayout.CENTER))
+    }
+
     @Test
     fun styleableModifiersKeepOrderAndRestoreEarlierProperties() = runComposeSwingTest {
         var includeFirst by mutableStateOf(true)
@@ -359,6 +394,33 @@ internal class StyleNodeTest {
             .assertProperty("second only") { second }
             .assertProperty("first only", "AllComponents runs before the first declaration only") { third }
             .assertProperty("all", "a kind that applies no key receives AllComponents") { fourth }
+    }
+
+    private fun SwingModifier.insertedStyle(inserted: Boolean): SwingModifier =
+        if (inserted) styleable(PlainProbe) { ProbeThird.provide("own") } else this
+
+    @Test
+    fun aStyleInsertedBeforeTheFirstOneTakesOverAllComponents() = runComposeSwingTest {
+        var inserted by mutableStateOf(false)
+        setContent {
+            ProbeContainer(null, { provideNestedStyle(AllComponents) { ProbeThird.provide("all") } }) {
+                SwingNode(
+                    factory = { StyleProbe("leaf") },
+                    modifier =
+                        SwingModifier
+                            .insertedStyle(inserted)
+                            .testTag("marker")
+                            .styleable(PlainProbe) { ProbeFirst.provide("later") },
+                )
+            }
+        }
+        onProbe("leaf").assertProperty("all") { third }
+
+        inserted = true
+        awaitIdle()
+        onProbe("leaf")
+            .assertProperty("own", "AllComponents applies before the new first style, so its own value wins") { third }
+            .assertProperty("later") { first }
     }
 
     @ParameterizedTest(name = "removes declaration {0}")
@@ -558,6 +620,68 @@ internal class StyleNodeTest {
         )
     }
 
+    // Re-expected per component-property-slots.md "Latest write stands": nothing replays a style over a direct write.
+    @Test
+    fun aReplayWritesOnlyLaterEntriesThatHoldWhatTheElementHolds() = runComposeSwingTest {
+        var tone by mutableStateOf("a")
+        setContent {
+            SwingNode(
+                factory = { StyleProbe("target") },
+                modifier =
+                    SwingModifier.styleable(PlainProbe) {
+                        ProbeFirst.provide("first $tone")
+                        ProbeSecond.provide("second")
+                    },
+            )
+        }
+        val probe = onProbe("target")
+        probe.assertProperty("first a") { first }.assertProperty("second") { second }
+        probe.assertProperty(Unit) { second = "direct" }
+        probe.clearWrites()
+
+        probe.assertProperty(Unit) {
+            putClientProperty("shared", "changed")
+            isEnabled = false
+        }
+        awaitIdle()
+        probe.assertProperty("direct", "an unrelated change replays no style over a direct write") { second }
+        probe.assertWrites(emptyList())
+
+        tone = "b"
+        awaitIdle()
+        probe.assertProperty("first b") { first }
+        probe.assertProperty("direct", "the style writes only the slot whose value changed") { second }
+        probe.assertWrites(listOf("first=first b"))
+    }
+
+    @Test
+    fun aReplayedStyleAddsItsHeldPropertiesAndOverwritesToTheSharedFootprint() = runComposeSwingTest {
+        setContent {
+            SwingNode(
+                factory = { StyleProbe("target") },
+                modifier =
+                    SwingModifier
+                        .styleable(PlainProbe) {
+                            ProbeFirst.provide("styled")
+                            ProbeSecond.provide("styled second")
+                        }.property(SecondDescriptor, "later"),
+            )
+        }
+        val probe = onProbe("target")
+        probe
+            .assertProperty("styled") { first }
+            .assertProperty("later") { second }
+        probe.clearWrites()
+
+        probe.assertProperty(Unit) { isEnabled = false }
+        awaitIdle()
+
+        probe
+            .assertProperty("styled") { first }
+            .assertProperty("later") { second }
+        probe.assertWrites(emptyList(), "a state change outside the slots rewrites none of them")
+    }
+
     @TestFactory
     fun styleableRawSwing() = StyleableFixture.rawSwingTests()
 
@@ -586,6 +710,9 @@ private object DualRoleElement :
 
     override fun hashCode(): Int = 1
 }
+
+/** A lightweight AWT component, which no Swing style can target. */
+private class AwtOnlyComponent : Component()
 
 private data class ObserveUpdate(
     private val label: String,

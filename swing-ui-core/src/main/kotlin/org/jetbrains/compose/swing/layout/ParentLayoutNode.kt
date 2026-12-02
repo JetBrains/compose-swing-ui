@@ -37,4 +37,12 @@ public abstract class ParentLayoutNode :
     ParentLayoutElement {
     /** The component whose modifier declares this node. Reading it while the node is not attached fails. */
     public val component: Component get() = checkNotNull(holder) { "Node is not attached" }.component
+
+    /**
+     * The declaration contributed while this node is attached as a delegate.
+     * Defaults to this node, which is retained by position. A delegate that
+     * publishes a plain element returns that element with its own key and
+     * additivity. The node's parent protocol and inheritability agree with it.
+     */
+    public open val parentLayoutElement: ParentLayoutElement get() = this
 }

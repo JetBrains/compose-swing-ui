@@ -19,6 +19,7 @@ import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.awt.Component
+import java.lang.ref.WeakReference
 import javax.swing.JLabel
 import javax.swing.JPanel
 import kotlin.test.Test
@@ -28,6 +29,24 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ImplicitElementTest {
+    @Test
+    fun editingAnAttachedDelegateUpdatesTheInheritedNameImmediately() = runComposeSwingTest {
+        val key = ImplicitElementKey(ImplicitName("inherited", {}))
+        val host = LiveImplicitProvider.Node(key)
+        setContent {
+            SwingNode(factory = ::JPanel, modifier = LiveImplicitProvider(host)) {
+                SwingNode(factory = { JLabel().apply { name = "original" } })
+            }
+        }
+        val label = onNodeOfType<JLabel>().fetch()
+        assertEquals("original", label.name)
+
+        host.installProvider()
+        assertEquals("inherited", label.name)
+        host.removeProvider()
+        assertEquals("original", label.name)
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
     fun aProviderChangeKeepsTheNodeUntilTheLastProviderWithdraws(replace: Boolean) = runComposeSwingTest {
@@ -71,7 +90,7 @@ class ImplicitElementTest {
     }
 
     @Test
-    fun anExplicitDormantElementMasksAnInheritedElementOfItsClass() = runComposeSwingTest {
+    fun anExplicitElementWithoutANodeMasksAnInheritedElementOfItsClass() = runComposeSwingTest {
         val nodes = mutableListOf<ImplicitName.Node>()
         val key = ImplicitElementKey(ImplicitName("inherited", nodes::add))
         var masked by mutableStateOf(true)
@@ -79,7 +98,8 @@ class ImplicitElementTest {
             SwingNode(factory = ::JPanel, modifier = PublishImplicit(key)) {
                 SwingNode(
                     factory = { JLabel().apply { name = "original" } },
-                    modifier = if (masked) ImplicitName("dormant", nodes::add, needed = false) else SwingModifier,
+                    modifier =
+                        if (masked) ImplicitName("without a node", nodes::add, needed = false) else SwingModifier,
                 )
             }
         }
@@ -163,26 +183,31 @@ class ImplicitElementTest {
     }
 
     @Test
-    fun aWithdrawingEarlierKeyKeepsTheLaterProvidersValue() = runComposeSwingTest {
+    fun aWithdrawingEarlierKeyKeepsTheLaterProvidersValueWhileItDetaches() = runComposeSwingTest {
         val earlierNodes = mutableListOf<ImplicitName.Node>()
+        val providers = mutableListOf<SwingModifier.Node>()
         val first = ImplicitElementKey(ImplicitName("first", earlierNodes::add))
         val second = ImplicitElementKey(ImplicitName("second", {}))
         var publishFirst by mutableStateOf(true)
         setContent {
             SwingNode(
                 factory = ::JPanel,
-                modifier = PublishImplicit(first, publishFirst) then PublishImplicit(second),
+                modifier = PublishImplicit(first, publishFirst, providers::add) then PublishImplicit(second),
             ) {
                 SwingNode(factory = ::JLabel)
             }
         }
         val label = onNodeOfType<JLabel>()
         label.assertProperty("second") { name }
+        val provider = providers.single()
 
         publishFirst = false
         awaitIdle()
+        assertTrue(provider.isAttached)
         val departing = earlierNodes.single()
         assertFalse(departing.isAttached)
+        assertTrue(provider.isAttached)
+        assertSame(provider, providers.single())
         label.assertProperty("second") { name }
     }
 
@@ -251,29 +276,106 @@ class ImplicitElementTest {
         assertEquals(listOf("original"), writes)
         assertFalse(node.isAttached)
     }
+
+    @Test
+    fun aMoveToAnotherCompositionReleasesTheDeclarationOfTheOldProvider() = runComposeSwingTest {
+        val key = ImplicitElementKey(ImplicitName("inherited", {}))
+        var inside by mutableStateOf(true)
+        var providerPresent by mutableStateOf(true)
+        lateinit var provider: WeakReference<SwingModifier.Node>
+        val moved =
+            movableContentOf {
+                SwingNode(factory = ::JLabel)
+            }
+        setContent {
+            val context = rememberCompositionContext()
+            if (providerPresent) {
+                SwingNode(
+                    factory = ::JPanel,
+                    modifier = PublishImplicit(key, onProviderAttached = { provider = WeakReference(it) }),
+                ) {
+                    if (inside) moved()
+                }
+            }
+            NestedContentHost(parent = context) {
+                if (!inside) moved()
+            }
+        }
+        onNodeOfType<JLabel>().assertProperty("inherited") { name }
+
+        inside = false
+        awaitIdle()
+        providerPresent = false
+        awaitIdle()
+
+        assertTrue(isCollected(provider), "a component left with no records keeps no reference to the old provider")
+    }
+}
+
+private data class LiveImplicitProvider(
+    private val node: Node,
+) : SwingModifier.NodeElement<JPanel, LiveImplicitProvider.Node>() {
+    override val targetType: Class<JPanel> get() = JPanel::class.java
+
+    override fun create(): Node = node
+
+    override fun update(node: Node) = Unit
+
+    override val declaredValues: Map<String, Any?> get() = mapOf("node" to node)
+
+    class Node(
+        key: ImplicitElementKey,
+    ) : DelegatingNode<JPanel>() {
+        private val provider =
+            object : SwingModifier.ComponentNode<JPanel>() {
+                override fun onAttach() = provideImplicitElement(key)
+            }
+
+        fun installProvider() {
+            delegate(provider)
+        }
+
+        fun removeProvider() = undelegate(provider)
+    }
 }
 
 private data class PublishImplicit(
     val implicitKey: ImplicitElementKey,
     val active: Boolean = true,
+    val onProviderAttached: (SwingModifier.Node) -> Unit = {},
 ) : SwingModifier.NodeElement<Component, PublishImplicit.Node>() {
     override val targetType: Class<Component> get() = Component::class.java
 
     override val declaredValues get() = mapOf("key" to implicitKey, "active" to active)
 
-    override fun create(): Node = Node()
+    override fun create(): Node = Node(onProviderAttached)
 
     override fun update(node: Node) = node.publish(if (active) implicitKey else null)
 
-    class Node : SwingModifier.ComponentNode<Component>() {
-        private var current: ImplicitElementKey? = null
+    class Node(
+        onProviderAttached: (SwingModifier.Node) -> Unit,
+    ) : DelegatingNode<Component>() {
+        private val publisher = ImplicitElementPublisher(onProviderAttached)
 
         fun publish(key: ImplicitElementKey?) {
-            if (current !== key) {
-                current?.let { withdrawImplicitElement(it) }
-                current = key
+            if (key != null) delegate(publisher)
+            if (publisher.isAttached) publisher.publish(key)
+        }
+
+        private class ImplicitElementPublisher(
+            private val onProviderAttached: (SwingModifier.Node) -> Unit,
+        ) : SwingModifier.ComponentNode<Component>() {
+            private var current: ImplicitElementKey? = null
+
+            override fun onAttach() = onProviderAttached(this)
+
+            fun publish(key: ImplicitElementKey?) {
+                if (current !== key) {
+                    current?.let { withdrawImplicitElement(it) }
+                    current = key
+                }
+                key?.let { provideImplicitElement(it) }
             }
-            key?.let { provideImplicitElement(it) }
         }
     }
 }
