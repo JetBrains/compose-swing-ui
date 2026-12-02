@@ -242,7 +242,8 @@ internal class MSSIMMatcher(
                 sumXy += (currentX - meanX) * (currentY - meanY)
             }
         }
-        val n = (window.windowWidth * window.windowHeight).toDouble() - 1.0
+        // A one-pixel window has zero variance and covariance.
+        val n = (window.windowWidth * window.windowHeight - 1).coerceAtLeast(1).toDouble()
         return doubleArrayOf(sumX / n, sumY / n, sumXy / n)
     }
 

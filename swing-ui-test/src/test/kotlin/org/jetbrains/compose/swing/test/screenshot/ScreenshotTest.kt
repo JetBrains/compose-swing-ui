@@ -108,6 +108,16 @@ class ScreenshotTest {
     }
 
     @Test
+    fun identicalImagesMatchWithASinglePixelCornerWindow() = runComposeSwingTest {
+        val expected = BufferedImage(11, 11, BufferedImage.TYPE_INT_RGB)
+        val actual = BufferedImage(11, 11, BufferedImage.TYPE_INT_RGB)
+        expected.setRGB(10, 10, Color.RED.rgb)
+        actual.setRGB(10, 10, Color.RED.rgb)
+
+        assertImageMatches(expected = expected, image = actual, threshold = 1.0)
+    }
+
+    @Test
     fun clearlyDifferentImageFails() = runComposeSwingTest {
         setContent { Button(text = "Click me", onClick = {}) }
 
