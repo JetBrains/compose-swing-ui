@@ -15,6 +15,7 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.WriteMode
 import org.jetbrains.compose.swing.modifier.isStandingFor
 import org.jetbrains.compose.swing.modifier.notifyDeclaredNodes
+import org.jetbrains.compose.swing.modifier.refreshOrReplay
 import org.jetbrains.compose.swing.style.StyleNode
 import org.jetbrains.compose.swing.util.fastAny
 import org.jetbrains.compose.swing.util.fastForEach
@@ -79,10 +80,10 @@ internal fun SwingNodeHolder<*>.refreshLocalConsumers(refreshLocalMap: Boolean =
 
 private class LocalConsumerRefresh(
     private val holder: SwingNodeHolder<*>,
-    private val owner: SwingCompositionOwner,
+    owner: SwingCompositionOwner,
     private val refreshLocalMap: Boolean,
 ) {
-    private val diagnostics get() = owner.diagnostics
+    private val diagnostics = owner.diagnostics
     private val records get() = holder.modifierState?.records
     private var rewriting = false
     var needsDeclaredNodes = false
@@ -119,22 +120,24 @@ private class LocalConsumerRefresh(
         record: ComponentNodeRecord<*, *>,
         style: StyleNode,
     ) {
-        val resolves = style.isStale || (refreshLocalMap && style.readsLocal)
+        val resolves = style.isStale || (refreshLocalMap && style.refreshesOnLocalMap)
         if (resolves) {
-            val replay =
-                rewriting || records?.standing(ComponentNodeType, style)?.fastAny {
-                    it is ComponentNodeRecord<*, *> && it.writesProperties && needsRefresh(it.node)
-                } == true
+            val replay = rewriting || hasAffectedPropertyWriter(style)
             val mode = if (replay) WriteMode.RewriteEqual else WriteMode.ReuseEqual
             if (record.refresh(holder.component, diagnostics, mode)) needsDeclaredNodes = true
             rewriting = true
         } else if (rewriting) {
-            style.properties?.refresh(WriteMode.RewriteEqual)
+            style.propertyDeclarations?.refresh(WriteMode.RewriteEqual)
         }
 
         refreshNested(style, resolves)
         if (refreshLocalMap && style.layoutRefreshesOnLocalMap) laidOut = true
     }
+
+    private fun hasAffectedPropertyWriter(style: StyleNode): Boolean =
+        records?.standing(ComponentNodeType, style)?.fastAny {
+            it is ComponentNodeRecord<*, *> && it.writesProperties && needsRefresh(it.node)
+        } == true
 
     private fun refreshNested(
         style: StyleNode,
@@ -150,9 +153,16 @@ private class LocalConsumerRefresh(
     private fun refresh(record: ComponentNodeRecord<*, *>) {
         if (!record.isStanding || !record.isAttached) return
         val writes = record.writesProperties
-        if (!needsRefresh(record.node) && !(rewriting && writes)) return
+        val affected = needsRefresh(record.node)
+        if (!affected && !(rewriting && writes)) return
         val mode = if (rewriting && writes) WriteMode.RewriteEqual else WriteMode.ReuseEqual
-        if (record.refresh(holder.component, diagnostics, mode)) needsDeclaredNodes = true
+        val invalidates =
+            if (affected) {
+                record.refresh(holder.component, diagnostics, mode)
+            } else {
+                record.refreshOrReplay(holder.component, diagnostics, mode)
+            }
+        if (invalidates) needsDeclaredNodes = true
         if (writes) rewriting = true
     }
 

@@ -4,8 +4,7 @@
 
 package org.jetbrains.compose.swing.style
 
-import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
-import java.awt.Component
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import java.awt.Point
 import java.awt.Rectangle
 
@@ -82,47 +81,19 @@ public fun ComponentStyleScope.x(value: Int): Unit = XProperty.provide(value)
  */
 public fun ComponentStyleScope.y(value: Int): Unit = YProperty.provide(value)
 
-/**
- * The horizontal axis's own accessors, so the [x] declaration and every coarser write that covers the
- * axis - a whole location, a whole geometry - name one property.
- */
-internal val XDescriptor =
-    ComponentPropertyDescriptor<Component, Int>(
-        name = "x",
-        read = { it.x },
-        write = { component, value -> component.setLocation(value, component.y) },
-    )
-
-/** The vertical axis's own accessors, as [XDescriptor] is the horizontal one's. */
-internal val YDescriptor =
-    ComponentPropertyDescriptor<Component, Int>(
-        name = "y",
-        read = { it.y },
-        write = { component, value -> component.setLocation(component.x, value) },
-    )
-
-internal val BoundsDescriptor =
-    ComponentPropertyDescriptor<Component, Rectangle>(
-        name = "bounds",
-        read = { it.bounds },
-        write = { component, value -> component.bounds = value },
-    )
-
-internal val LocationDescriptor =
-    ComponentPropertyDescriptor<Component, Point>(
-        name = "location",
-        read = { it.location },
-        write = { component, value -> component.location = value },
-    )
-
 private val BoundsProperty =
     stylePropertyOf(
-        BoundsDescriptor,
-        alsoOverwrites = listOf(XDescriptor, YDescriptor, WidthDescriptor, HeightDescriptor),
+        ComponentProperties.bounds,
+        alsoOverwrites =
+            listOf(ComponentProperties.x, ComponentProperties.y, ComponentProperties.width, ComponentProperties.height),
     )
 
-private val LocationProperty = stylePropertyOf(LocationDescriptor, alsoOverwrites = listOf(XDescriptor, YDescriptor))
+private val LocationProperty =
+    stylePropertyOf(
+        ComponentProperties.location,
+        alsoOverwrites = listOf(ComponentProperties.x, ComponentProperties.y),
+    )
 
-private val XProperty = stylePropertyOf(XDescriptor)
+private val XProperty = stylePropertyOf(ComponentProperties.x)
 
-private val YProperty = stylePropertyOf(YDescriptor)
+private val YProperty = stylePropertyOf(ComponentProperties.y)

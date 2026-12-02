@@ -271,7 +271,9 @@ private fun SwingNodeHolder<*>.canWriteInPlace(
 ): Boolean =
     when (next) {
         is SwingModifier.NodeElement<*, *> -> {
-            !record.writesProperties && !next.writesComponentProperties
+            // An empty list can start writing when its element changes.
+            val canDeclareList = record is ComponentNodeRecord<*, *> && record.managesPropertyList
+            !record.writesProperties && !next.writesComponentProperties && !canDeclareList
         }
 
         is ParentLayoutNodeElement<*> -> {

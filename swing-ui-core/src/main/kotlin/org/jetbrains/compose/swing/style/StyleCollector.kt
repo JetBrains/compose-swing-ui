@@ -116,7 +116,7 @@ internal class StyleCollector : NestedStyleProviderScope {
                     if (local.element == null) {
                         stopped = stopped.orEmpty() + key
                     } else if (local.element.handles(componentClass)) {
-                        declare(local.element)
+                        checkNotNull(collected).declare(local.element)
                     }
                 }
             }
@@ -153,7 +153,7 @@ internal class StyleCollector : NestedStyleProviderScope {
 
     fun writeElement(element: SwingModifier.Element) = checkNotNull(collected).write(element)
 
-    fun declare(element: PropertyElement<*, *>) = checkNotNull(collected).declare(element)
+    fun declare(property: PropertyElement<*, *>) = checkNotNull(collected).declare(property)
 
     /**
      * Declares [element] on this component and provides [local] to descendants.
@@ -173,8 +173,8 @@ internal class StyleCollector : NestedStyleProviderScope {
         get() {
             val reading = checkNotNull(node) { "A composition local was read outside a collect" }
             val provider = localProvider
-            if (provider == null) reading.readLocal()
             return if (provider == null) {
+                reading.readsCompositionLocals = true
                 checkNotNull(reading.holder) { "Node is not attached" }.compositionLocalMap[this]
             } else {
                 provider.localMap[this]

@@ -4,8 +4,7 @@
 
 package org.jetbrains.compose.swing.style
 
-import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
-import java.awt.Component
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 
 /**
  * Sets `isFocusable`, declaring whether this component can receive keyboard focus.
@@ -28,20 +27,6 @@ public fun ComponentStyleScope.focusable(focusable: Boolean): Unit = FocusablePr
  */
 public fun ComponentStyleScope.enabled(enabled: Boolean): Unit = EnabledProperty.provide(enabled)
 
-internal val FocusableDescriptor =
-    ComponentPropertyDescriptor<Component, Boolean>(
-        name = "focusable",
-        read = { it.isFocusable },
-        write = { component, value -> component.isFocusable = value },
-    )
+private val FocusableProperty = stylePropertyOf(ComponentProperties.focusable)
 
-internal val EnabledDescriptor =
-    ComponentPropertyDescriptor<Component, Boolean>(
-        name = "enabled",
-        read = { it.isEnabled },
-        write = { component, value -> component.isEnabled = value },
-    )
-
-private val FocusableProperty = stylePropertyOf(FocusableDescriptor)
-
-private val EnabledProperty = stylePropertyOf(EnabledDescriptor)
+private val EnabledProperty = stylePropertyOf(ComponentProperties.enabled)

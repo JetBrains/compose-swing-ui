@@ -1,6 +1,7 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.modifier
 
+import org.jetbrains.compose.swing.annotations.InternalSwingUiApi
 import java.awt.Component
 
 /**
@@ -56,6 +57,24 @@ public class ComponentPropertyDescriptor<in T : Component, V>(
     internal val write: (component: T, value: V) -> Unit,
     internal val handles: (componentClass: Class<*>) -> Boolean,
 ) {
+    /** Whether this descriptor can write [component]. */
+    public fun handles(component: Component): Boolean =
+        targetType.isInstance(component) && handles.invoke(component.javaClass)
+
+    internal fun captureOn(
+        captures: PropertyCaptures,
+        component: Component,
+    ): PropertyCaptures.Capture<*, *> = capture(captures, target(component))
+
+    /** Reads the current property value on the event dispatch thread. [component] must satisfy [handles]. */
+    @InternalSwingUiApi
+    public fun readFrom(component: Component): V = read(target(component))
+
+    private fun target(component: Component): T {
+        require(handles(component)) { "Property $name cannot write ${component.javaClass.name}" }
+        return typedTargetType().cast(component)
+    }
+
     /**
      * Takes a capture of this property for [component], reading the value it holds where none exists
      * yet. A member of this class, rather than a top-level function taking the accessors apart, so

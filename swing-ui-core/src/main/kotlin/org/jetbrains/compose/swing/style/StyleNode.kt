@@ -18,6 +18,7 @@ import org.jetbrains.compose.swing.modifier.ParentLayoutNodeType
 import org.jetbrains.compose.swing.modifier.PropertyFootprint
 import org.jetbrains.compose.swing.modifier.RestorePolicy
 import org.jetbrains.compose.swing.modifier.RewriteScope
+import org.jetbrains.compose.swing.modifier.StyleableProperties
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.SwingModifierState
 import org.jetbrains.compose.swing.modifier.WriteMode
@@ -26,6 +27,7 @@ import org.jetbrains.compose.swing.modifier.detachAndRemove
 import org.jetbrains.compose.swing.modifier.diffComponentElements
 import org.jetbrains.compose.swing.modifier.handDeclaredNodes
 import org.jetbrains.compose.swing.modifier.isStandingFor
+import org.jetbrains.compose.swing.modifier.refreshOrReplay
 import org.jetbrains.compose.swing.modifier.rewriteRecordsFrom
 import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.node.checkParentElementsAccepted
@@ -164,8 +166,11 @@ internal class StyleNode(
     internal var previousStyle: StyleNode? = null
     internal var nextStyle: StyleNode? = null
 
-    internal var properties: StyleableProperties? = null
-        private set
+    /** Incoming component declarations while their callbacks run. */
+    internal var applyingComponentRecords: List<NodeRecord<*, *>?>? = null
+
+    /** Whether an attached style property holds one of [names]. */
+    internal fun holdsAny(names: Set<String>): Boolean = propertyDeclarations?.holdsAny(names) == true
 
     override fun diagnosticsFor(given: SwingCompositionDiagnostics?): SwingCompositionDiagnostics? = null
 
@@ -173,13 +178,12 @@ internal class StyleNode(
      * Whether the last resolve read a composition local through the style. A replaced local map refreshes only
      * such a node: a change of a dynamic local the node reads already resolves it again through its observed reads.
      */
-    internal var readsLocal = false
-        private set
+    internal var readsCompositionLocals = false
 
-    override val refreshesOnLocalMap: Boolean get() = readsLocal
+    override val refreshesOnLocalMap: Boolean get() = readsCompositionLocals
 
     override val holdsLocalConsumers: Boolean
-        get() = readsLocal || componentReadsLocals || layoutRefreshesOnLocalMap
+        get() = readsCompositionLocals || componentReadsLocals || layoutRefreshesOnLocalMap
 
     private val componentReadsLocals: Boolean
         get() {
@@ -192,11 +196,6 @@ internal class StyleNode(
     /** Whether a change to an observed input invalidated the last resolution. */
     internal var isStale = false
         private set
-
-    /** Records that the style reads a composition local on the resolve running. */
-    fun readLocal() {
-        readsLocal = true
-    }
 
     /** Whether the last resolve ran under observed reads, so a resolve that reads nothing clears them once. */
     private var observed = false
@@ -330,12 +329,12 @@ internal class StyleNode(
         kind = element.kind
         requireKindTarget(kind, holder.component)
         val owner = checkNotNull(holder.owner) { "Node is not attached to a composition" }
-        if (!isStale && !readsLocal && element == ownStyle) {
-            properties?.refresh(mode, within)
+        if (!isStale && !readsCompositionLocals && element == ownStyle) {
+            propertyDeclarations?.refresh(mode, within)
             return ComponentNodeType.refresh(holder.modifierState?.records, holder, this, mode, within)
         }
         val collector = owner.styleCollector
-        readsLocal = false
+        readsCompositionLocals = false
         val collected =
             if (element.collectsNothingUnder(holder)) {
                 // Nothing is collected, so no scope or observer is built and an earlier observer is dropped.
@@ -361,8 +360,8 @@ internal class StyleNode(
         return try {
             // Only the style's own reads run it again; what a write reads while it lands on the component does not.
             Snapshot.withoutReadObservation {
-                if (properties == null && collected?.declarations?.isNotEmpty() == true) {
-                    properties = StyleableProperties()
+                if (propertyDeclarations == null && collected?.declarations?.isNotEmpty() == true) {
+                    propertyDeclarations = StyleableProperties(this)
                 }
                 val invalidates =
                     applyCollected(element, collected, updating, publication?.value ?: ProvidedStyles.Empty, within)
@@ -443,7 +442,7 @@ internal class StyleNode(
             if (it.isStandingFor(ParentLayoutNodeType, this) && it.node.isAttached) departingLayout.add(it)
         }
         departingLayout.fastForEach { failure = collectFailure(failure) { it.runDetachLifecycle(diagnostics) } }
-        failure = collectFailure(failure) { properties?.detach() }
+        failure = collectFailure(failure) { propertyDeclarations?.detach() }
         records?.asReversed()?.fastForEach {
             if (it.isStandingFor(ComponentNodeType, this) && it.node.isAttached) {
                 failure = collectFailure(failure) { it.node.detach() }
@@ -557,11 +556,6 @@ private fun layoutAfterReconciliation(
     }
 }
 
-/** Adds the properties held by the descriptor entries this style has attached to [names]. */
-internal fun StyleNode.collectDescriptorProperties(names: MutableSet<String>) {
-    properties?.collectHeldProperties(names)
-}
-
 /**
  * Runs the `update` of the first slot [from] picks again, and then of every slot declared after it, in declared
  * order, followed by modifier declarations after this style. Returns whether [from] picked a slot. A slot's node
@@ -569,12 +563,13 @@ internal fun StyleNode.collectDescriptorProperties(names: MutableSet<String>) {
  *
  * @param onInvalidates called when a rewritten node requires consumer invalidation.
  * @param footprint the property names written so far, or `null` to rewrite every later declaration.
- * @param from selects the first declaration to rewrite; later declarations are rewritten unconditionally, or only
- *   where they overlap [footprint].
+ * @param updateSource whether the selected declaration still needs to write.
+ * @param from selects the source of the rewrite; later declarations write again where they overlap [footprint].
  */
 internal fun StyleNode.rewriteSlotsFrom(
     onInvalidates: () -> Unit = {},
     footprint: PropertyFootprint? = null,
+    updateSource: Boolean = true,
     from: (ComponentNodeRecord<*, *>) -> Boolean,
 ): Boolean {
     val holder = holder
@@ -582,14 +577,16 @@ internal fun StyleNode.rewriteSlotsFrom(
     if (holder == null || records == null) return false
     val diagnostics = holder.owner?.diagnostics
     val rewritten =
-        rewriteRecordsFrom(records, this, { record, mode ->
-            if (record.refresh(holder.component, diagnostics, mode)) onInvalidates()
-        }, from, RewriteScope(footprint))
+        rewriteRecordsFrom(records, this, { record, mode, replayFootprint ->
+            if (record.refreshOrReplay(holder.component, diagnostics, mode, replayFootprint)) onInvalidates()
+        }, from, RewriteScope(footprint, updateSource = updateSource))
     if (rewritten) {
         val batch = holder.owner?.updateBatch
         val ordered = batch?.takeIf { it.diffingState === holder.modifierState }?.diffingRecords
-        rewriteRecordsFrom(records, null, { record, mode ->
-            if (record.node !== this && record.refresh(holder.component, diagnostics, mode)) onInvalidates()
+        rewriteRecordsFrom(records, null, { record, mode, replayFootprint ->
+            if (record.node !== this && record.refreshOrReplay(holder.component, diagnostics, mode, replayFootprint)) {
+                onInvalidates()
+            }
         }, { it.node === this }, RewriteScope(footprint, ordered))
     }
     return rewritten
@@ -689,17 +686,18 @@ private fun StyleNode.applyCollected(
     val holder = checkNotNull(holder)
     val declarations = collected?.declarations.orEmpty()
     val state = checkNotNull(holder.modifierState)
-    val table = properties
+    val table = propertyDeclarations
     val elements = collected?.properties.orEmpty()
     val layoutElements = collected?.layoutElements.orEmpty()
     val detached = ComponentNodeType.hasDetached(state.records, this)
     var invalidates =
         if (detached) {
-            table?.resolve(declarations, mode, this, within)
+            table?.resolve(declarations, mode, within)
             attachNodes(holder, elements, holder.owner?.diagnostics)
         } else {
-            holder.diffComponentElements(elements, this, within, { table?.rewriteReleased(it) }) {
-                if (table?.resolve(declarations, mode, this, within) == true) WriteMode.RewriteEqual else mode
+            holder.diffComponentElements(elements, this, within) { replayBeforeElements ->
+                val propertyMode = if (replayBeforeElements) WriteMode.RewriteEqual else mode
+                if (table?.resolve(declarations, propertyMode, within) == true) WriteMode.RewriteEqual else propertyMode
             }
         }
     val declaresLayout =

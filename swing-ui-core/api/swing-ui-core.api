@@ -234,11 +234,23 @@ public abstract interface class org/jetbrains/compose/swing/layout/SlotAttachmen
 	public abstract fun install (Ljava/awt/Container;Ljava/awt/Component;I)Lkotlin/jvm/functions/Function0;
 }
 
+public final class org/jetbrains/compose/swing/modifier/ComponentProperty {
+	public static final field $stable I
+	public synthetic fun <init> (Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor;Ljava/lang/Object;ILjava/lang/String;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor;Ljava/lang/Object;ILjava/lang/String;Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAlsoOverwrites ()Ljava/util/List;
+	public final fun getDescriptor ()Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor;
+	public final fun getRestores-sp8GJzU ()I
+	public final fun getRewriteOn ()Ljava/lang/String;
+	public final fun getValue ()Ljava/lang/Object;
+}
+
 public final class org/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor {
 	public static final field $stable I
 	public static final field Companion Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor$Companion;
 	public fun <init> (Ljava/lang/String;Ljava/lang/Class;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;)V
 	public final fun getName ()Ljava/lang/String;
+	public final fun handles (Ljava/awt/Component;)Z
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -291,8 +303,10 @@ public final class org/jetbrains/compose/swing/modifier/SwingModifier$Companion 
 public class org/jetbrains/compose/swing/modifier/SwingModifier$ComponentNode : org/jetbrains/compose/swing/modifier/SwingModifier$Node {
 	public static final field $stable I
 	public fun <init> ()V
+	protected final fun declareProperties (Ljava/util/List;)V
 	public final fun getComponent ()Ljava/awt/Component;
 	public fun getShouldAutoInvalidate ()Z
+	protected final fun propertyValueBelow (Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor;)Ljava/lang/Object;
 	protected final fun report (Lkotlin/jvm/functions/Function0;)V
 	public fun shouldRewrite (Ljava/beans/PropertyChangeEvent;)Z
 }

@@ -4,8 +4,7 @@
 
 package org.jetbrains.compose.swing.style
 
-import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
-import java.awt.Component
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import java.awt.Dimension
 
 /**
@@ -122,70 +121,18 @@ public fun ComponentStyleScope.width(width: Int): Unit = WidthProperty.provide(w
  */
 public fun ComponentStyleScope.height(height: Int): Unit = HeightProperty.provide(height)
 
-/**
- * The width axis's own accessors, so the width declaration and every coarser write that covers the
- * axis - a whole size, a whole geometry - name one property.
- */
-internal val WidthDescriptor =
-    ComponentPropertyDescriptor<Component, Int>(
-        name = "width",
-        read = { it.width },
-        write = { component, value -> component.setSize(value, component.height) },
+private val PreferredSizeProperty = stylePropertyOf(ComponentProperties.preferredSize)
+
+private val MinimumSizeProperty = stylePropertyOf(ComponentProperties.minimumSize)
+
+private val MaximumSizeProperty = stylePropertyOf(ComponentProperties.maximumSize)
+
+private val SizeProperty =
+    stylePropertyOf(
+        ComponentProperties.size,
+        alsoOverwrites = listOf(ComponentProperties.width, ComponentProperties.height),
     )
 
-/** The height axis's own accessors, as [WidthDescriptor] is the width's. */
-internal val HeightDescriptor =
-    ComponentPropertyDescriptor<Component, Int>(
-        name = "height",
-        read = { it.height },
-        write = { component, value -> component.setSize(component.width, value) },
-    )
+private val WidthProperty = stylePropertyOf(ComponentProperties.width)
 
-internal val PreferredSizeDescriptor =
-    ComponentPropertyDescriptor<Component, Dimension?>(
-        name = "preferredSize",
-        read = { if (it.isPreferredSizeSet) it.preferredSize else null },
-        write = { component, value ->
-            component.preferredSize = value
-            component.revalidate()
-        },
-    )
-
-internal val MinimumSizeDescriptor =
-    ComponentPropertyDescriptor<Component, Dimension?>(
-        name = "minimumSize",
-        read = { if (it.isMinimumSizeSet) it.minimumSize else null },
-        write = { component, value ->
-            component.minimumSize = value
-            component.revalidate()
-        },
-    )
-
-internal val MaximumSizeDescriptor =
-    ComponentPropertyDescriptor<Component, Dimension?>(
-        name = "maximumSize",
-        read = { if (it.isMaximumSizeSet) it.maximumSize else null },
-        write = { component, value ->
-            component.maximumSize = value
-            component.revalidate()
-        },
-    )
-
-internal val SizeDescriptor =
-    ComponentPropertyDescriptor<Component, Dimension>(
-        name = "size",
-        read = { it.size },
-        write = { component, value -> component.size = value },
-    )
-
-private val PreferredSizeProperty = stylePropertyOf(PreferredSizeDescriptor)
-
-private val MinimumSizeProperty = stylePropertyOf(MinimumSizeDescriptor)
-
-private val MaximumSizeProperty = stylePropertyOf(MaximumSizeDescriptor)
-
-private val SizeProperty = stylePropertyOf(SizeDescriptor, alsoOverwrites = listOf(WidthDescriptor, HeightDescriptor))
-
-private val WidthProperty = stylePropertyOf(WidthDescriptor)
-
-private val HeightProperty = stylePropertyOf(HeightDescriptor)
+private val HeightProperty = stylePropertyOf(ComponentProperties.height)

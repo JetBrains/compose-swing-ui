@@ -5,9 +5,9 @@
 package org.jetbrains.compose.swing.style
 
 import org.jetbrains.annotations.Nls
-import org.jetbrains.compose.swing.modifier.PropertyCaptures
+import org.jetbrains.compose.swing.modifier.ComponentProperty
+import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.node.runReportingUncaught
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import javax.swing.JComponent
@@ -86,7 +86,7 @@ internal class ToolTipElement(
      */
     class Node : SwingModifier.ComponentNode<JComponent>() {
         private var textAt: ((event: MouseEvent) -> @Nls String?)? = null
-        private var captured: PropertyCaptures.Capture<*, *>? = null
+        private var declaration: ComponentProperty<@Nls String?>? = null
         private var following = false
         private var pointerText: @Nls String? = null
 
@@ -106,21 +106,9 @@ internal class ToolTipElement(
                     // A place carrying the tooltip already on the component leaves it alone: the pointer
                     // travels a place far more often than it leaves it.
                     if (text == component.toolTipText) return
-                    holder?.modifierState?.refreshLocalConsumer(this@Node)
+                    declareToolTip(text)
                 }
             }
-
-        override fun onAttach() {
-            captured =
-                checkNotNull(checkNotNull(holder) { "holder is set before onAttach" }.modifierState) {
-                    "modifierState is set while the node is attached"
-                }.captures().capture(
-                    "toolTipText",
-                    component,
-                    { it.toolTipText },
-                    { component, value -> component.toolTipText = value },
-                )
-        }
 
         /** Applies the declared form, constant or per location. */
         fun apply(
@@ -129,25 +117,54 @@ internal class ToolTipElement(
         ) {
             this.textAt = textAt
             if (textAt == null) {
+                if (following && text == null && component.toolTipText == null) {
+                    // Clearing the per-location form still unregisters the manager when the text already matches.
+                    ToolTipManager.sharedInstance().unregisterComponent(component)
+                }
                 stopFollowing()
-                runReportingUncaught { component.toolTipText = text }
+                declareToolTip(text)
             } else if (!following) {
                 // Arriving over a tooltip this declaration did not write - a constant one it takes over
                 // from, or one the component came with. The tooltip of the place under the pointer is
                 // published as soon as the pointer reports where that is.
-                runReportingUncaught { component.toolTipText = null }
+                declareToolTip(null)
                 follow()
             } else {
-                runReportingUncaught { component.toolTipText = pointerText }
-                ToolTipManager.sharedInstance().registerComponent(component)
+                declareToolTip(pointerText)
             }
         }
 
         override fun onDetach() {
             stopFollowing()
-            captured?.release()
-            captured = null
+            declaration = null
         }
+
+        private fun declareToolTip(text: @Nls String?) {
+            val held = declaration
+            val descriptor =
+                if (held != null && (held.value != text || component.toolTipText == text)) {
+                    held.descriptor
+                } else {
+                    // The pointer can reassert equal text after a write from outside the declaration.
+                    toolTipDescriptor()
+                }
+            val property = ComponentProperty(descriptor, text)
+            declaration = property
+            declareProperties(listOf(property))
+        }
+
+        private fun toolTipDescriptor(): ComponentPropertyDescriptor<JComponent, @Nls String?> =
+            ComponentPropertyDescriptor(
+                name = "toolTipText",
+                read = { it.toolTipText },
+                write = { target, value: @Nls String? ->
+                    report { target.toolTipText = value }
+                    if (following && isAttached && target === component) {
+                        // Swing unregisters the manager when the pointer enters a place with no tooltip.
+                        ToolTipManager.sharedInstance().registerComponent(target)
+                    }
+                },
+            )
 
         private fun follow() {
             following = true

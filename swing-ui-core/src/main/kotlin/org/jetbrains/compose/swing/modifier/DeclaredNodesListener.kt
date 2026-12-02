@@ -42,15 +42,15 @@ internal fun SwingNodeHolder<*>.visitDeclaredNodes(
     block: (SwingModifier.Node) -> Unit,
 ) {
     val state = modifierState ?: return
-    val includeEntering = includeLifecycleNodes && state.inNodeLifecycleCallback
+    val includeEnteringOrLeaving = includeLifecycleNodes && state.inNodeLifecycleCallback
     val batch = owner?.updateBatch
-    val declaring = if (batch != null && batch.diffingState === state) batch.diffingRecords else null
-    (declaring ?: state.records)?.fastForEach { record ->
-        if (record == null || !record.isAttached) return@fastForEach
-        if (includeEntering || record.isStandingFor(null, null)) {
-            val node = record.node
-            if (record.key == null) block(node)
-            if (node is StyleNode) node.layoutNodes.fastForEach(block)
+    val applying = batch?.takeIf { it.diffingState === state }?.diffingRecords
+    (applying ?: state.records)?.fastForEach { record ->
+        if (record != null && record.declaringNode == null && record.isAttached) {
+            if (record.isStanding || includeEnteringOrLeaving) {
+                if (record.key == null) block(record.node)
+                (record.node as? StyleNode)?.layoutNodes?.fastForEach(block)
+            }
         }
     }
 }

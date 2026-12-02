@@ -4,8 +4,7 @@
 
 package org.jetbrains.compose.swing.style
 
-import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
-import java.awt.Component
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import java.awt.ComponentOrientation
 
 /**
@@ -23,19 +22,4 @@ import java.awt.ComponentOrientation
 public fun ComponentStyleScope.componentOrientation(orientation: ComponentOrientation): Unit =
     ComponentOrientationProperty.provide(orientation)
 
-internal val ComponentOrientationDescriptor =
-    ComponentPropertyDescriptor<Component, ComponentOrientation>(
-        name = "componentOrientation",
-        read = { it.componentOrientation },
-        // Honest Swing semantics: set on this component only; do not recurse to children.
-        // Setting the property only invalidates. Orientation flips leading and trailing layout positions,
-        // which needs a relayout, and moves what the component paints leading-aligned inside bounds that
-        // stay the same, which needs a repaint.
-        write = { component, value ->
-            component.componentOrientation = value
-            component.revalidate()
-            component.repaint()
-        },
-    )
-
-private val ComponentOrientationProperty = styleLocalOf(ComponentOrientationDescriptor)
+private val ComponentOrientationProperty = styleLocalOf(ComponentProperties.componentOrientation)

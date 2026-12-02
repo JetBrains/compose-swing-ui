@@ -36,6 +36,10 @@ internal class DeclaredOverwrites<T : Component>(
     /** Whether a replay is running, which keeps [sequence] where the last apply put it. */
     private var replaying = false
 
+    fun positionRewrite(ordering: PropertyRewrites) {
+        if (sequence != 0L) sequence = ordering.next()
+    }
+
     /** Captures the overwritten properties, sharing each original with every declaration of the same name. */
     fun capture() {
         val captures = state.captures()
@@ -57,7 +61,7 @@ internal class DeclaredOverwrites<T : Component>(
      */
     fun <R> ordered(block: () -> R): R {
         val ordering = ordering ?: return block()
-        if (!replaying) sequence = ordering.next()
+        if (!replaying) sequence = ordering.sequenceForWrite(sequence)
         return inOrder(ordering, block)
     }
 

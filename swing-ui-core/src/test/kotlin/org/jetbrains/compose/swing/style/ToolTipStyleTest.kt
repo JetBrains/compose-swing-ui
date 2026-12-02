@@ -199,6 +199,24 @@ class ToolTipStyleTest {
     }
 
     @Test
+    fun switchingFromAnEmptyPerLocationToolTipToConstantNullUnregistersTheManager() = runComposeSwingTest {
+        var perLocation by mutableStateOf(true)
+        setContent {
+            Label("X", style = { if (perLocation) toolTip { null } else toolTip(null) })
+        }
+        val label = onNodeOfType<JLabel>()
+        label.fetch().toolTipText = "written outside"
+        label.assertProperty(null) { tooltipAt(0, 0) }
+        label.assertProperty(true) { isUnderToolTipManager() }
+
+        perLocation = false
+        awaitIdle()
+
+        label.assertProperty(null) { toolTipText }
+        label.assertProperty(false) { isUnderToolTipManager() }
+    }
+
+    @Test
     fun droppingThePerLocationFormRestoresTheComponent() = runComposeSwingTest {
         var hinted by mutableStateOf(true)
         setContent {

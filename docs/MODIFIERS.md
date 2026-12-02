@@ -130,12 +130,20 @@ A component that implements `SwingComponentNodeListener` is told each `SwingComp
 
 A listener that throws from `onAttached` has the throw reported to the thread's uncaught-exception handler, and the node stays attached, as if the call had returned. A listener that throws from `onDetached` has the throw reported the same way, and the node detaches as if the call had returned: the reads and pending requests recorded under the node are dropped. A node that moves to another composition, or is reused, after such a throw is still told it attached again.
 
+### Declaring component properties
+
+Use `ComponentNode.declareProperties` to write descriptor-backed properties in list order at the node's position. Pass an empty list to release the node's previous property declarations. Released properties can reveal values written by earlier declarations.
+
+Use the element's `heldProperties` for direct writes. When the list accounts for all writes, return an empty `heldProperties`.
+
+For a direct writer, supply the value under the property name in the element's `declaredValues`.
+
 ## Failure
 
 A throw out of an element's `create()` or `update(node)`, or a node's `onAttach()`, ends the recomposer that drives the content, as any throw while changes are applied does. A throw out of a node's `onReset()` or `onDetach()` does not: it is reported to the thread's uncaught-exception handler, and the node resets or detaches as if the callback had returned. What it leaves the modifier's nodes in is fixed:
 
 - A node whose `onAttach()` threw is detached at once: its `onDetach()` runs, its `coroutineScope` is cancelled and its observed reads are cleared. `onDetach()` must therefore tolerate an `onAttach()` that did not finish. A throw from that `onDetach()` is suppressed on the `onAttach()` failure, not reported.
-- If a target is incompatible or `create()` throws, the pass applies no incoming declarations. Departing nodes still detach, and retained writers reapply values restored by those departures. If `onAttach()` or `update(node)` throws, earlier declarations stay applied and nodes that already departed stay detached.
+- Core checks targets and creates new nodes before applying incoming declarations. If `onAttach()` or `update(node)` throws, earlier declarations stay applied. Departures stay detached in either case.
 
 ## Styling with a `style` parameter
 

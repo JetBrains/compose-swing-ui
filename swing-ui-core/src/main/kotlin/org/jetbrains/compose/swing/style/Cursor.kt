@@ -4,8 +4,7 @@
 
 package org.jetbrains.compose.swing.style
 
-import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
-import java.awt.Component
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import java.awt.Cursor
 
 /**
@@ -18,11 +17,4 @@ import java.awt.Cursor
  */
 public fun ComponentStyleScope.cursor(cursor: Cursor?): Unit = CursorProperty.provide(cursor)
 
-internal val CursorDescriptor =
-    ComponentPropertyDescriptor<Component, Cursor?>(
-        name = "cursor",
-        read = { if (it.isCursorSet) it.cursor else null },
-        write = { component, value -> component.cursor = value },
-    )
-
-private val CursorProperty = stylePropertyOf(CursorDescriptor)
+private val CursorProperty = stylePropertyOf(ComponentProperties.cursor)

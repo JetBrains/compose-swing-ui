@@ -1,11 +1,20 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.modifier
 
+import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
 import org.jetbrains.compose.swing.core.collectFailure
+import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.node.runReportingUncaught
+import org.jetbrains.compose.swing.style.StyleNode
+import org.jetbrains.compose.swing.util.fastAny
 import org.jetbrains.compose.swing.util.fastFirstOrNull
 import org.jetbrains.compose.swing.util.fastForEach
+import org.jetbrains.compose.swing.util.fastForEachIndexed
+import org.jetbrains.compose.swing.util.fastForEachReversed
 import java.awt.Component
+import java.awt.Dimension
+import java.awt.Point
+import java.awt.Rectangle
 import java.beans.PropertyChangeEvent
 import java.beans.PropertyChangeListener
 
@@ -40,7 +49,7 @@ internal class PropertyNode<T : Component, V>(
     private var read: (component: T) -> V,
     private var write: (component: T, value: V) -> Unit,
     private val rewriteOn: String? = null,
-    private val alsoOverwrites: List<ComponentPropertyDescriptor<T, *>> = emptyList(),
+    private val alsoOverwrites: List<ComponentPropertyDescriptor<*, *>> = emptyList(),
 ) : SwingModifier.ComponentNode<T>(),
     PropertyChangeListener {
     /** This declaration's shared original value. */
@@ -79,7 +88,7 @@ internal class PropertyNode<T : Component, V>(
                 null
             } else {
                 ArrayList<PropertyCaptures.Capture<*, *>>(alsoOverwrites.size).also { taken ->
-                    alsoOverwrites.fastForEach { taken.add(it.capture(captures, component)) }
+                    alsoOverwrites.fastForEach { taken.add(it.captureOn(captures, component)) }
                 }
             }
         rewriteOn?.let {
@@ -102,7 +111,7 @@ internal class PropertyNode<T : Component, V>(
             runReportingUncaught { write(component, value) }
             return
         }
-        sequence = rewrites.next()
+        sequence = rewrites.sequenceForWrite(sequence)
         val written = {
             rewrites.enter(sequence)
             try {
@@ -113,6 +122,10 @@ internal class PropertyNode<T : Component, V>(
         }
         reapply = written
         written()
+    }
+
+    fun positionRewrite(ordering: PropertyRewrites) {
+        if (sequence != 0L) sequence = ordering.next()
     }
 
     override fun propertyChange(event: PropertyChangeEvent) {
@@ -138,12 +151,8 @@ internal class PropertyNode<T : Component, V>(
  * it were the value the component came with.
  *
  * A property is named the way its record is keyed - a [ComponentPropertyDescriptor]'s
- * [ComponentPropertyDescriptor.name] for a declaration made through [SwingModifier.property], and a client property's
- * own key for one made through `clientProperty`. An [SwingModifier.property] `alsoOverwrites` entry is captured under
- * the second
- * property's own name too, the same name the handle declaring that property is keyed under, since a capture
- * is named the way the property it captures is, whichever record asks for it first. Held on the modifier's
- * own state, so it covers one component and lives as long as the modifier applied to it.
+ * [ComponentPropertyDescriptor.name] for a bean property, including one declared through `alsoOverwrites`.
+ * Client-property captures have a separate key type. The modifier's state holds the captures for one component.
  */
 internal class PropertyCaptures {
     /** Captures shared by property key across all records of this component. */
@@ -168,9 +177,70 @@ internal class PropertyCaptures {
             shared.share()
             return shared
         }
-        val original = read(component)
+        val live = read(component)
+        val original = if (name is String) withHeldAxes(name, live) else live
         return Capture(this, name, component, original, write).also { held.add(it) }
     }
+
+    fun find(name: String): Capture<*, *>? = held.fastFirstOrNull { it.name == name }
+
+    /**
+     * Takes each axis of a geometry composite - `size`, `location` or `bounds` - from the first capture of that
+     * axis (`width`, `height`, `x`, `y`) where one is held, and from [live] otherwise. A composite read while
+     * an axis declaration holds that axis's original would otherwise carry the value a sibling already wrote
+     * there. Returns [live] itself when no axis changes, and any other property as it is.
+     */
+    fun <V> withHeldAxes(
+        name: String,
+        live: V,
+    ): V =
+        when {
+            name == "size" && live is Dimension -> heldSize(live)
+            name == "location" && live is Point -> heldLocation(live)
+            name == "bounds" && live is Rectangle -> heldBounds(live)
+            else -> live
+        }
+
+    private fun <S : Dimension> heldSize(live: S): S {
+        val width = heldAxis("width", live.width)
+        val height = heldAxis("height", live.height)
+        if (width == live.width && height == live.height) return live
+        return live.javaClass.cast(live.clone()).apply {
+            this.width = width
+            this.height = height
+        }
+    }
+
+    private fun <P : Point> heldLocation(live: P): P {
+        val x = heldAxis("x", live.x)
+        val y = heldAxis("y", live.y)
+        if (x == live.x && y == live.y) return live
+        return live.javaClass.cast(live.clone()).apply {
+            this.x = x
+            this.y = y
+        }
+    }
+
+    private fun <R : Rectangle> heldBounds(live: R): R {
+        val x = heldAxis("x", live.x)
+        val y = heldAxis("y", live.y)
+        val width = heldAxis("width", live.width)
+        val height = heldAxis("height", live.height)
+        val moved = x != live.x || y != live.y
+        val resized = width != live.width || height != live.height
+        if (!moved && !resized) return live
+        return live.javaClass.cast(live.clone()).apply {
+            this.x = x
+            this.y = y
+            this.width = width
+            this.height = height
+        }
+    }
+
+    private fun heldAxis(
+        name: String,
+        live: Int,
+    ): Int = find(name)?.original as? Int ?: live
 
     /** Removes a capture before its final restore can capture the property again. */
     private fun remove(capture: Capture<*, *>) {
@@ -187,7 +257,7 @@ internal class PropertyCaptures {
         /** The component captured on first use. */
         private val component: T,
         /** The original value, including a legitimate null. */
-        private val original: V,
+        val original: V,
         /** The writer belonging to the first capture. */
         private val write: (T, V) -> Unit,
     ) {
@@ -199,9 +269,10 @@ internal class PropertyCaptures {
             users++
         }
 
-        /** Restores on every release and removes this capture before the final restore. */
+        /** Removes the capture and restores the original once its last declaration releases it. */
         fun release() {
-            if (--users == 0) captures.remove(this)
+            if (--users != 0) return
+            captures.remove(this)
             write(component, original)
         }
     }
@@ -224,6 +295,27 @@ internal class PropertyRewrites {
 
     /** The greatest declaration order written during active writes, or zero when no write is active. */
     private var latest = 0L
+
+    private var preservingOrder = false
+
+    /** Keeps installed positions during callback writes and their replays. */
+    fun preservingOrder(write: (reposition: Boolean) -> Unit) {
+        val previous = preservingOrder
+        preservingOrder = true
+        try {
+            write(!previous && depth == 0)
+        } finally {
+            preservingOrder = previous
+        }
+    }
+
+    fun sequenceForWrite(sequence: Long): Long = if (preservingOrder && sequence != 0L) sequence else next()
+
+    fun reserve(count: Int): Long {
+        val first = last + 1
+        last += count
+        return first
+    }
 
     /** Assigns the next order to a declaration being applied. */
     fun next(): Long = ++last
@@ -258,35 +350,270 @@ internal class PropertyRewrites {
     }
 }
 
-/** Restores values an earlier modifier declaration still owns after a style releases a property. */
+/** Applies a standalone list replacement at its position among the modifier's rewrite listeners. */
+internal class CallbackPropertyWrites(
+    private val state: SwingModifierState,
+    private val source: SwingModifier.ComponentNode<*>,
+) {
+    fun write(
+        table: StyleableProperties,
+        elements: List<PropertyElement<*, *>>,
+        mode: WriteMode,
+    ) {
+        val ordering =
+            state.existingRewrites ?: if (elements.fastAny { it.rewriteEvent != null }) state.rewrites() else null
+
+        fun apply(firstSequence: Long) {
+            val affected = mutableSetOf<String>()
+            if (table.resolve(elements, mode, affected = affected, firstSequence = firstSequence)) {
+                state.refreshLocalConsumer(source, affected, updateSource = false)
+            }
+        }
+        if (ordering == null) {
+            apply(0L)
+        } else {
+            ordering.preservingOrder { reposition ->
+                val records = state.records
+                val first = if (reposition && records != null) position(records, ordering, elements) else 0L
+                apply(first)
+            }
+        }
+    }
+
+    private fun position(
+        records: NodeRecords,
+        ordering: PropertyRewrites,
+        elements: List<PropertyElement<*, *>>,
+        style: StyleNode? = null,
+    ): Long {
+        var first = 0L
+        (style?.applyingComponentRecords ?: records).fastForEach { record ->
+            if (record is ComponentNodeRecord<*, *> && record.isAttached &&
+                record.isStandingFor(ComponentNodeType, style)
+            ) {
+                val node = record.node
+                node.declared?.positionRewrite(ordering)
+                (node as? PropertyNode<*, *>)?.positionRewrite(ordering)
+                val table = node.propertyDeclarations
+                if (node === source) {
+                    first = positionReplacement(checkNotNull(table), ordering, elements)
+                } else {
+                    table?.entries?.fastForEach { it.positionRewrite(ordering) }
+                }
+                if (node is StyleNode) {
+                    val nested = position(records, ordering, elements, node)
+                    if (nested != 0L) first = nested
+                }
+            }
+        }
+        return first
+    }
+
+    private fun positionReplacement(
+        table: StyleableProperties,
+        ordering: PropertyRewrites,
+        incoming: List<PropertyElement<*, *>>,
+    ): Long {
+        val first = ordering.reserve(incoming.size)
+        incoming.fastForEachIndexed { index, element ->
+            table.entries?.getOrNull(table.findEntry(0, element))?.sequence = first + index
+        }
+        return first
+    }
+}
+
+/** Resolves the value in effect immediately before a node's own property write. */
+internal class PropertyLookup<V>(
+    private val source: SwingModifier.ComponentNode<*>,
+    private val descriptor: ComponentPropertyDescriptor<*, V>,
+) {
+    private var writer: ComponentNodeRecord<*, *>? = null
+    private var listedWriter: PropertyElement<*, *>? = null
+
+    fun read(): V? {
+        val holder = checkNotNull(source.holder) { "Node is not attached" }
+        val state = checkNotNull(holder.modifierState)
+        state.visitComponentRecords(holder) { record ->
+            if (record.node === source) return@visitComponentRecords true
+            recordWriter(record)
+            false
+        }
+        val name = descriptor.name
+        val record = writer
+        val value =
+            when {
+                record != null -> {
+                    (listedWriter ?: record.element).declaredPropertyValue(name)
+                }
+
+                hasDirectWriterAtOrAfterSource(state, holder) -> {
+                    null
+                }
+
+                else -> {
+                    val captures = state.capturedProperties
+                    val capture = captures?.find(name)
+                    if (capture == null) {
+                        val live = descriptor.readFrom(holder.component)
+                        return captures?.withHeldAxes(name, live) ?: live
+                    }
+                    capture.original
+                }
+            }
+        // The writer or capture stores the value under the descriptor's name, which fixes its type.
+        @Suppress("UNCHECKED_CAST")
+        return value as V?
+    }
+
+    private fun hasDirectWriterAtOrAfterSource(state: SwingModifierState, holder: SwingNodeHolder<*>): Boolean {
+        var reachedSource = false
+        state.visitComponentRecords(holder) { record ->
+            if (record.node === source) reachedSource = true
+            if (!reachedSource || record.pendingAttach || record.element.isClientProperty) {
+                return@visitComponentRecords false
+            }
+            if (record.node !is PropertyNode<*, *> && descriptor.name in record.elementHeldProperties) return true
+            false
+        }
+        return false
+    }
+
+    private fun recordWriter(record: ComponentNodeRecord<*, *>) {
+        if (record.element.isClientProperty) return
+        val listed = lastWriter(record.node.propertyDeclarations)
+        if (listed != null || descriptor.name in record.elementHeldProperties) {
+            writer = record
+            listedWriter = listed?.element
+        }
+    }
+
+    /** Finds the last attached declaration holding the name, including declarations that hold it as a companion. */
+    private fun lastWriter(declarations: StyleableProperties?): PropertyEntry? {
+        declarations?.entries?.fastForEachReversed { entry ->
+            if (entry.attached && descriptor.name in entry.element.heldProperties) return entry
+        }
+        return null
+    }
+}
+
+internal fun SwingModifierState.isDiffing(holder: SwingNodeHolder<*>): Boolean =
+    holder.owner?.updateBatch?.diffingState === this
+
+internal val ComponentNodeRecord<*, *>.managesPropertyList: Boolean
+    get() = node !is StyleNode && node.propertyDeclarations != null
+
+private val ComponentNodeRecord<*, *>.replaysListOnly: Boolean
+    get() = managesPropertyList && !node.localReadChanged && elementHeldProperties.isEmpty()
+
+internal val NodeRecord<*, *>?.declaresPropertyList: Boolean
+    get() = this is ComponentNodeRecord<*, *> && node.propertyDeclarations?.hasEntries == true
+
+/** Whether [element] equals the one this record holds and [mode] only asks its declared list to write again. */
+internal fun NodeRecord<*, *>.replaysInPlace(
+    element: SwingModifier.Element,
+    mode: WriteMode,
+): Boolean {
+    val replays = mode.rewritesEqual && this is ComponentNodeRecord<*, *> && replaysListOnly
+    val unchanged = !needsUpdate && this.element == element
+    return replays && unchanged && reuse(element)
+}
+
+internal fun NodeRecord<*, *>.refreshOrReplay(
+    target: Component,
+    diagnostics: SwingCompositionDiagnostics?,
+    mode: WriteMode,
+    footprint: PropertyFootprint? = null,
+): Boolean {
+    if (mode.rewritesEqual && this is ComponentNodeRecord<*, *> && replaysListOnly) {
+        node.propertyDeclarations?.refresh(mode, footprint)
+        return false
+    }
+    return refresh(target, diagnostics, mode, footprint)
+}
+
+/** Replays the suffix before [source] starting at the first declaration holding a released name. */
 internal fun SwingModifierState.reassertPropertiesBefore(
-    style: SwingModifier.ComponentNode<*>,
+    source: SwingModifier.ComponentNode<*>,
     names: Set<String>,
-) = reassertProperties(style, names, following = false)
+    affected: MutableSet<String>? = null,
+    footprint: PropertyFootprint? = null,
+): Boolean {
+    val holder = source.holder
+    val standing = records?.fastFirstOrNull { it.isStanding && it.node === source }
+    if (holder == null || standing == null) return false
+    val diagnostics = holder.owner?.diagnostics
+    var replaying = false
+    visitComponentRecords(holder) { record ->
+        val node = record.node
+        if (node === source) return@visitComponentRecords true
+        if (!replaying) {
+            replaying =
+                record.elementHeldProperties.any { it in names } ||
+                node.propertyDeclarations?.holdsAny(names) == true
+        }
+        if (replaying && record.writesProperties) {
+            if (node is StyleNode) {
+                node.propertyDeclarations?.refresh(WriteMode.RewriteEqual)
+            } else {
+                record.refreshOrReplay(holder.component, diagnostics, WriteMode.RewriteEqual)
+            }
+            affected?.addAll(record.heldProperties)
+            footprint?.add(record.heldProperties)
+        }
+        false
+    }
+    return replaying
+}
 
-/** Restores values a later modifier declaration still owns after a style's release of a property failed. */
-internal fun SwingModifierState.reassertPropertiesAfter(
-    style: SwingModifier.ComponentNode<*>,
-    names: Set<String>,
-) = reassertProperties(style, names, following = true)
-
-private fun SwingModifierState.reassertProperties(
-    style: SwingModifier.ComponentNode<*>,
-    names: Set<String>,
-    following: Boolean,
+private fun SwingModifierState.visitComponentRecords(
+    holder: SwingNodeHolder<*>,
+    stopAt: (ComponentNodeRecord<*, *>) -> Boolean,
 ) {
     val records = records ?: return
-    val owner = style.holder?.owner
+    val batch = holder.owner?.updateBatch
+    val ordered = batch?.takeIf { it.diffingState === this }?.diffingRecords
+    records.visitComponentRecords(ordered ?: records, null, stopAt)
+}
+
+private fun NodeRecords.visitComponentRecords(
+    order: List<NodeRecord<*, *>?>,
+    declaringNode: StyleNode?,
+    stopAt: (ComponentNodeRecord<*, *>) -> Boolean,
+): Boolean {
+    order.fastForEach { record ->
+        if (record is ComponentNodeRecord<*, *> && record.isAttached &&
+            record.isStandingFor(ComponentNodeType, declaringNode)
+        ) {
+            val shouldStop =
+                stopAt(record) ||
+                    (record.node as? StyleNode)?.let { style ->
+                        visitComponentRecords(style.applyingComponentRecords ?: this, style, stopAt)
+                    } == true
+            if (shouldStop) return true
+        }
+    }
+    return false
+}
+
+/** Restores values a later modifier declaration still owns after a style's release of a property failed. */
+internal fun SwingModifierState.reassertPropertiesAfter(source: SwingModifier.ComponentNode<*>) {
+    val records = records ?: return
+    val owner = source.holder?.owner
     val batch = owner?.updateBatch
     val ordered = batch?.takeIf { it.diffingState === this }?.diffingRecords
-    val footprint = PropertyFootprint(names)
+    val sourceRecord = records.fastFirstOrNull { it.isStanding && it.node === source } ?: return
+    val declaringNode = sourceRecord.declaringNode
+    val style = declaringNode as? StyleNode
     var passed = false
-    (ordered ?: records.standing(ComponentNodeType, null)).fastForEach { record ->
-        if (record is ComponentNodeRecord<*, *> && record.isStandingFor(ComponentNodeType, null)) {
-            if (record.node === style) {
+    val order = if (style == null) ordered else style.applyingComponentRecords
+    (order ?: records).fastForEach { record ->
+        if (record is ComponentNodeRecord<*, *> && record.isAttached &&
+            record.isStandingFor(ComponentNodeType, declaringNode)
+        ) {
+            if (record === sourceRecord) {
                 passed = true
-            } else if (passed == following && footprint.overlaps(records, record)) {
-                record.refresh(style.component, owner?.diagnostics, WriteMode.RewriteEqual)
+            } else if (passed && record.writesProperties) {
+                record.refreshOrReplay(source.component, owner?.diagnostics, WriteMode.RewriteEqual)
             }
         }
     }

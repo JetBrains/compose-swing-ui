@@ -53,7 +53,7 @@ class StyleDeclarationOrderTest {
         changed = true
         awaitIdle()
 
-        assertEquals(listOf("name=initial", "name=style:default", "foreground=${Color.BLUE}"), writes)
+        assertEquals(listOf("name=style:default", "foreground=${Color.BLUE}"), writes)
         label.assertProperty("style:default") { name }
         label.assertProperty(Color.BLUE) { foreground }
     }
@@ -115,7 +115,7 @@ class StyleDeclarationOrderTest {
     fun aChangedStaticLocalResolvesTheStyleBeforeItsLocalConsumerAndLaterWriters() = runComposeSwingTest {
         var value by mutableStateOf("first")
         val writes = mutableListOf<String>()
-        val styledForeground = stylePropertyOf(TestForegroundDescriptor)
+        val styledForeground = stylePropertyOf(ForegroundDescriptor)
         val localName = stylePropertyOf<Unit> { LocalNameWriter("element") }
         val style =
             SwingStyle<ContainerStyleScope> {
@@ -181,7 +181,7 @@ private val LocalName = staticCompositionLocalOf { "default" }
 private val NameDescriptor =
     ComponentPropertyDescriptor<JLabel, String?>("name", { it.name }, { label, value -> label.name = value })
 
-private val TestForegroundDescriptor =
+private val ForegroundDescriptor =
     ComponentPropertyDescriptor<JLabel, Color?>(
         "foreground",
         { label -> if (label.isForegroundSet) label.foreground else null },
@@ -193,9 +193,9 @@ private data class StyledForeground(
 ) : SwingModifier.NodeElement<JLabel, SwingModifier.ComponentNode<JLabel>>() {
     override val targetType: Class<JLabel> get() = JLabel::class.java
 
-    override val name: String get() = TestForegroundDescriptor.name
+    override val name: String get() = ForegroundDescriptor.name
 
-    override val overwrites: List<ComponentPropertyDescriptor<JLabel, *>> get() = listOf(TestForegroundDescriptor)
+    override val overwrites: List<ComponentPropertyDescriptor<JLabel, *>> get() = listOf(ForegroundDescriptor)
 
     override fun create(): SwingModifier.ComponentNode<JLabel> = SwingModifier.ComponentNode()
 

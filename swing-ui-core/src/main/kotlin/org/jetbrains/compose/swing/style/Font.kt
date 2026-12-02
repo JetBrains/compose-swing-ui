@@ -4,10 +4,8 @@
 
 package org.jetbrains.compose.swing.style
 
-import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
-import java.awt.Component
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import java.awt.Font
-import javax.swing.JComponent
 
 /**
  * Sets `font`; `null` takes the font from the parent container.
@@ -21,20 +19,4 @@ import javax.swing.JComponent
  */
 public fun ComponentStyleScope.font(font: Font?): Unit = FontProperty.provide(font)
 
-internal val FontDescriptor =
-    ComponentPropertyDescriptor<Component, Font?>(
-        name = "font",
-        read = { if (it.isFontSet) it.font else null },
-        write = { component, value ->
-            component.font = value
-            // JComponent.setFont already revalidates and repaints. A plain AWT Component only
-            // invalidates, so request both here: a font changes the size, which needs a relayout,
-            // and the glyphs, which need a repaint even where the bounds stay the same.
-            if (component !is JComponent) {
-                component.revalidate()
-                component.repaint()
-            }
-        },
-    )
-
-private val FontProperty = styleLocalOf(FontDescriptor)
+private val FontProperty = styleLocalOf(ComponentProperties.font)

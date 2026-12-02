@@ -4,10 +4,8 @@
 
 package org.jetbrains.compose.swing.style
 
-import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import java.awt.Color
-import java.awt.Component
-import javax.swing.JComponent
 
 /**
  * Sets `foreground`; `null` takes the color from the parent container.
@@ -21,17 +19,4 @@ import javax.swing.JComponent
  */
 public fun ComponentStyleScope.foreground(color: Color?): Unit = ForegroundProperty.provide(color)
 
-internal val ForegroundDescriptor =
-    ComponentPropertyDescriptor<Component, Color?>(
-        name = "foreground",
-        read = { if (it.isForegroundSet) it.foreground else null },
-        write = { component, value ->
-            component.foreground = value
-            // JComponent.setForeground already repaints. A plain AWT Component does not, so the
-            // new color would not show until an unrelated repaint - request one here. A color is
-            // read at paint only, so it asks for no layout.
-            if (component !is JComponent) component.repaint()
-        },
-    )
-
-private val ForegroundProperty = styleLocalOf(ForegroundDescriptor)
+private val ForegroundProperty = styleLocalOf(ComponentProperties.foreground)

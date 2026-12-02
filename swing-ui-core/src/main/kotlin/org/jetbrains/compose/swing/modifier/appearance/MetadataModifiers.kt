@@ -85,15 +85,13 @@ public fun SwingModifier.clientProperty(
     this then
         ClientPropertyElement(key, value)
 
-/**
- * A client-property entry. The slot and the original value both use a client-property key,
- * so a bean property and a client property with the same name can coexist.
- */
-private class ClientPropertyElement(
+internal class ClientPropertyElement(
     private val propertyKey: Any,
     private val declared: Any?,
 ) : SwingModifier.NodeElement<JComponent, PropertyNode<JComponent, Any?>>() {
     override val targetType: Class<JComponent> get() = JComponent::class.java
+
+    override val isClientProperty: Boolean get() = true
 
     override val name: String get() = "clientProperty"
 

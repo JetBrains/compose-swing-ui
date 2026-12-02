@@ -2,12 +2,10 @@
 package org.jetbrains.compose.swing.modifier
 
 import org.jetbrains.compose.swing.core.collectFailure
-import org.jetbrains.compose.swing.core.disposingOnFailure
 import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.style.StyleElement
 import org.jetbrains.compose.swing.style.StyleNode
-import org.jetbrains.compose.swing.style.collectDescriptorProperties
 import org.jetbrains.compose.swing.util.fastAny
 import org.jetbrains.compose.swing.util.fastFirstOrNull
 import org.jetbrains.compose.swing.util.fastForEach
@@ -74,7 +72,7 @@ internal object ComponentNodeType : ModifierNodeType<ComponentNodeRecord<*, *>>(
         records?.fastForEach { record ->
             if (record.isStandingFor(this, declaringNode)) {
                 if ((within?.overlaps(records, typed(record)) ?: record.writesProperties) &&
-                    record.refresh(holder.component, holder.owner?.diagnostics, mode)
+                    typed(record).refreshOrReplay(holder.component, holder.owner?.diagnostics, mode, within)
                 ) {
                     invalidates = true
                 }
@@ -155,12 +153,12 @@ internal class RecordReconciliation(
     private var nextUnclaimed = 0
     private val current = elements.fastMapTo(ArrayList<NodeRecord<*, *>?>(elements.size), ::takeRecord)
     private val writerOrder = WriterOrder(previous, claimed)
-    private var changes: ModifierChanges = ModifierChanges.None
-
-    /** Whether a departure changes the nodes already handed to the listener. */
-    var departedDeclaredNodes: Boolean = false
+    var changes: ModifierChanges = ModifierChanges.None
         private set
 
+    /** What the departures changed. */
+    var departed: ModifierChanges = ModifierChanges.None
+        private set
     val previousOrder: List<NodeRecord<*, *>> get() = previous
     val declaredOrderChanged: Boolean =
         run {
@@ -202,14 +200,11 @@ internal class RecordReconciliation(
         return taken
     }
 
-    /** Unwinds departures before applying the incoming records. */
-    fun detachDeparted(
-        holder: SwingNodeHolder<*>,
-        rewriteReleased: (Set<String>) -> Unit = {},
-    ) {
+    /** Unwinds departures. Returns whether replay starts before this group's element declarations. */
+    fun detachDeparted(holder: SwingNodeHolder<*>): Boolean {
         val state = holder.modifierState
         val records = state?.records
-        if (state == null || records == null || claimed.all { it }) return
+        if (state == null || records == null || claimed.all { it }) return false
         val departing = ArrayList<NodeRecord<*, *>>()
         val released = HashSet<String>()
         var departureChanges = ModifierChanges.None
@@ -228,33 +223,33 @@ internal class RecordReconciliation(
         }
         val diagnostics = holder.owner?.diagnostics
         changes += departureChanges
-        departedDeclaredNodes = departureChanges.needsDeclaredNodes
+        departed = departureChanges
         departing.fastForEach { records.withdraw(it) }
         var failure = collectFailure(null) { departing.detachAll(diagnostics) }
         departing.fastForEach { record ->
             failure = collectFailure(failure) { records.detachAndRemove(record, diagnostics) }
         }
+        var replayBeforeElements = false
         if (released.isNotEmpty()) {
             writerOrder.includeReleased(records, released)
-            failure = collectFailure(failure) { rewriteReleased(released) }
-        }
-        if (failure != null) {
-            collectFailure(failure) { replaySurvivingWriters(holder) }
-            if (declaringNode != null && released.isNotEmpty()) {
-                collectFailure(failure) { state.reassertPropertiesAfter(declaringNode, released) }
+            if (declaringNode != null) {
+                failure =
+                    collectFailure(failure) {
+                        val replayedEarlier = state.reassertPropertiesBefore(declaringNode, released)
+                        replayBeforeElements =
+                            replayedEarlier || declaringNode.propertyDeclarations?.holdsAny(released) == true
+                    }
             }
-            throw failure
+            // The pass ends here, so no later declaration is written by it.
+            if (failure != null && declaringNode != null) {
+                failure = collectFailure(failure) { state.reassertPropertiesAfter(declaringNode) }
+            }
         }
+        failure?.let { throw it }
+        return replayBeforeElements
     }
 
-    fun prepare(holder: SwingNodeHolder<*>): MarkedChain =
-        disposingOnFailure({ replaySurvivingWriters(holder) }) {
-            MarkedChain.mark(holder, elements, current, declaringNode)
-        }
-
-    private fun replaySurvivingWriters(holder: SwingNodeHolder<*>) {
-        writerOrder.replayAfterDeparture(holder) { changes += it }
-    }
+    fun prepare(holder: SwingNodeHolder<*>): MarkedChain = MarkedChain.mark(holder, elements, current, declaringNode)
 
     fun layoutRecords(): List<ParentLayoutNodeRecord?> =
         buildList {
@@ -270,42 +265,48 @@ internal class RecordReconciliation(
         holder: SwingNodeHolder<*>,
         mode: WriteMode,
         marked: MarkedChain,
+        replayBeforeElements: Boolean,
     ): ModifierChanges {
-        writerOrder.replaying = mode.rewritesEqual
+        writerOrder.replaying = mode.rewritesEqual || replayBeforeElements
         elements.fastForEachIndexed { index, element ->
             val record = current[index]
             if (declaringNode == null) holder.declaration.modifierLayoutPass?.encounter(element, marked.records[index])
             if (element.isLayoutOnlyElement) return@fastForEachIndexed
             val wasWriter = record?.writesProperties == true
-            val isWriter = element.writesComponentProperties
+            val isWriter = element.writesComponentProperties || record.declaresPropertyList
             val orderedMode = writerOrder.modeFor(record, wasWriter, isWriter)
-            val writeMode = eventMode(holder, record, orderedMode)
+            val footprint = eventReplay(holder, record, orderedMode)
+            val writeMode = if (footprint == null) orderedMode else WriteMode.RewriteEqual
             val writerChanged = wasWriter != isWriter
             val rewrites = writerChanged || writeMode.rewritesEqual || record?.needsUpdate == true
             if (record == null || rewrites || !record.reuse(element)) {
                 val changed = writerChanged || record?.element != element
-                val attaching = if (record == null) checkNotNull(marked.records[index]) else null
-                if (attaching != null) current[index] = attaching
-                val written = writeRecord(holder, element, record, attaching, writeMode)
+                val existing = current[index]
+                val written =
+                    if (existing != null) {
+                        updateRecord(holder, existing, element, writeMode, footprint)
+                    } else {
+                        attachRecord(holder, marked, index)
+                    }
                 replayWritten(index, isWriter)
                 changes += written
-                writerOrder.wrote(changed, wasWriter || isWriter)
+                writerOrder.wrote(changed, wasWriter || current[index]?.writesProperties == true)
             }
         }
         return changes
     }
 
-    private fun eventMode(
+    private fun eventReplay(
         holder: SwingNodeHolder<*>,
         record: NodeRecord<*, *>?,
         orderedMode: WriteMode,
-    ): WriteMode {
-        val footprint = eventFootprint ?: return orderedMode
+    ): PropertyFootprint? {
+        val footprint = eventFootprint ?: return null
         val records = holder.modifierState?.records
         val matches =
             !orderedMode.rewritesEqual && records != null &&
                 record is ComponentNodeRecord<*, *> && footprint.overlaps(records, record)
-        return if (matches) WriteMode.RewriteEqual else orderedMode
+        return footprint.takeIf { matches }
     }
 
     private fun replayWritten(
@@ -315,18 +316,31 @@ internal class RecordReconciliation(
         if (eventFootprint != null && isWriter) eventFootprint.add(checkNotNull(current[index]).heldProperties)
     }
 
-    private fun writeRecord(
+    private fun updateRecord(
         holder: SwingNodeHolder<*>,
+        record: NodeRecord<*, *>,
         element: SwingModifier.Element,
-        record: NodeRecord<*, *>?,
-        attaching: NodeRecord<*, *>?,
         mode: WriteMode,
+        footprint: PropertyFootprint?,
     ): ModifierChanges {
         val diagnostics = holder.owner?.diagnostics
-        if (record != null) {
-            return record.updateChanges(holder, record.updateTo(element, holder.component, diagnostics, mode))
-        }
-        val added = checkNotNull(attaching)
+        val invalidates =
+            if (record.replaysInPlace(element, mode)) {
+                record.refreshOrReplay(holder.component, diagnostics, mode, footprint)
+            } else {
+                record.updateTo(element, holder.component, diagnostics, mode, footprint)
+            }
+        return record.updateChanges(holder, invalidates)
+    }
+
+    private fun attachRecord(
+        holder: SwingNodeHolder<*>,
+        marked: MarkedChain,
+        index: Int,
+    ): ModifierChanges {
+        val added = checkNotNull(marked.records[index])
+        current[index] = added
+        val diagnostics = holder.owner?.diagnostics
         val invalidates = added.runAttachLifecycle(checkNotNull(holder.modifierState), diagnostics)
         // Only a record without a key holds a place among the nodes declared to consumers.
         return if (added.key == null) ModifierChanges.NodesAddedOrRemoved else added.updateChanges(holder, invalidates)
@@ -358,7 +372,7 @@ private class WriterOrder(
         }
     }
 
-    /** A restore can affect a standing writer earlier than the first departure. */
+    /** Extends a departure's replay to the earliest retained writer holding a released name. */
     fun includeReleased(
         records: NodeRecords,
         names: Set<String>,
@@ -370,25 +384,6 @@ private class WriterOrder(
                 return
             }
         }
-    }
-
-    /** Replays retained writers in their standing order when no incoming declarations are applied. */
-    fun replayAfterDeparture(
-        holder: SwingNodeHolder<*>,
-        onChange: (ModifierChanges) -> Unit,
-    ) {
-        val diagnostics = holder.owner?.diagnostics
-        var failure: Throwable? = null
-        retained.fastForEachIndexed { index, record ->
-            if (index >= firstDeparture && record.isStanding && record.isAttached) {
-                failure =
-                    collectFailure(failure) {
-                        val invalidates = record.refresh(holder.component, diagnostics, WriteMode.RewriteEqual)
-                        onChange(record.updateChanges(holder, invalidates))
-                    }
-            }
-        }
-        failure?.let { throw it }
     }
 
     fun modeFor(
@@ -424,9 +419,8 @@ private fun NodeRecords.collectHeldProperties(
 ) {
     names.addAll(record.heldProperties)
     val style = record.node as? StyleNode ?: return
-    style.collectDescriptorProperties(names)
     fastForEach {
-        if (it.isStandingFor(ComponentNodeType, style)) names.addAll(it.heldProperties)
+        if (it.isStandingFor(ComponentNodeType, style)) collectHeldProperties(it, names)
     }
 }
 
@@ -434,11 +428,9 @@ private fun NodeRecords.holdsReleased(
     record: NodeRecord<*, *>,
     names: Set<String>,
 ): Boolean {
-    if (record.heldProperties.any { it in names }) return true
-    return (record.node as? StyleNode)?.let { style ->
-        style.properties?.holdsAny(names) == true ||
-            fastAny { it.isStandingFor(ComponentNodeType, style) && it.heldProperties.any { name -> name in names } }
-    } == true
+    val style = record.node as? StyleNode
+    return record.heldProperties.any { it in names } ||
+        (style != null && fastAny { it.isStandingFor(ComponentNodeType, style) && holdsReleased(it, names) })
 }
 
 /**
@@ -446,27 +438,26 @@ private fun NodeRecords.holdsReleased(
  *
  * @param incoming the style's element declarations.
  * @param declaringNode the style node declaring them.
- * @param within the footprint of an earlier write; an element overlapping it writes again at its declaration position.
- * @param rewriteReleased writes again the style's own entries holding a property a departure released.
+ * @param within the footprint of an earlier `rewriteOn` event.
  * @param reconcileProperties resolves the style's descriptor properties first and answers how the elements write.
  */
 internal inline fun SwingNodeHolder<*>.diffComponentElements(
     incoming: List<SwingModifier.NodeElement<*, *>>,
-    declaringNode: SwingModifier.ComponentNode<*>,
+    declaringNode: StyleNode,
     within: PropertyFootprint?,
-    crossinline rewriteReleased: (Set<String>) -> Unit,
-    reconcileProperties: () -> WriteMode,
+    reconcileProperties: (Boolean) -> WriteMode,
 ): Boolean {
     val state = checkNotNull(modifierState)
     val pass = RecordReconciliation(state.records, declaringNode, incoming, within)
-    pass.detachDeparted(this) { names ->
-        state.reassertPropertiesBefore(declaringNode, names)
-        rewriteReleased(names)
-    }
+    val replayBeforeElements = pass.detachDeparted(this)
     val marked = pass.prepare(this)
+    val previousOrder = declaringNode.applyingComponentRecords
+    declaringNode.applyingComponentRecords = marked.records
     try {
-        return pass.apply(this, reconcileProperties(), marked).needsDeclaredNodes
+        val mode = reconcileProperties(replayBeforeElements)
+        return pass.apply(this, mode, marked, replayBeforeElements).needsDeclaredNodes
     } finally {
+        declaringNode.applyingComponentRecords = previousOrder
         pass.commit(state.records)
         marked.detachOrphaned()
     }
@@ -507,11 +498,7 @@ internal fun NodeRecords.indexAfter(
     return if (index >= 0) index + 1 else minOf(from, size)
 }
 
-/**
- * The property names a rewrite has written so far; a later declaration is rewritten only where it holds one of them.
- *
- * @param names the property names the rewrite starts from.
- */
+/** The property names a `rewriteOn` event replay has written so far. */
 internal class PropertyFootprint(
     names: Set<String>,
 ) {
@@ -523,21 +510,31 @@ internal class PropertyFootprint(
     }
 
     /**
-     * Whether [record] writes a property of this footprint, adding the properties it writes when it does. A style's
-     * record holds none itself, so the component declarations of [records] that it declares stand for it, and so do the
-     * descriptor entries it retains: the style is handed this footprint so it writes again only the records and
-     * entries that overlap it, each adding its own.
+     * Determines whether the declaration must write again and adds the properties it writes to the footprint.
+     * A style receives the footprint so its component declarations and retained descriptor entries can each
+     * determine whether to write again and add their own properties.
+     *
+     * @param records the records searched for component declarations owned by a style.
+     * @param record the component record whose declaration is checked.
      */
     fun overlaps(
         records: NodeRecords,
         record: ComponentNodeRecord<*, *>,
     ): Boolean {
         val style = record.node as? StyleNode
-        if (style == null) return overlaps(record.heldProperties)
+        if (style == null) return overlapsDeclared(record)
         val overlapping =
             records.standing(ComponentNodeType, style).fastAny { holdsWritten(it.heldProperties) } ||
-                style.properties?.holdsAny(written) == true
+                style.holdsAny(written)
         if (overlapping) style.replayFootprint = this
+        return overlapping
+    }
+
+    private fun overlapsDeclared(record: ComponentNodeRecord<*, *>): Boolean {
+        val table = record.node.propertyDeclarations
+        val manual = record.elementHeldProperties
+        val overlapping = holdsWritten(manual) || table?.holdsAny(written) == true
+        if (overlapping) written.addAll(manual)
         return overlapping
     }
 
@@ -554,13 +551,14 @@ internal class PropertyFootprint(
 /**
  * Which later declarations a rewrite reaches.
  *
- * @property footprint the property names written so far, or `null` to rewrite every later declaration. A later
- *   declaration holding any of them is rewritten and adds its own.
+ * @property footprint the names written while handling a `rewriteOn` event, or `null` to replay every later writer.
  * @property ordered the incoming record order during a modifier pass, or `null` for the installed order.
+ * @property updateSource whether the first declaration still needs to write.
  */
 internal class RewriteScope(
     val footprint: PropertyFootprint? = null,
     val ordered: List<NodeRecord<*, *>?>? = null,
+    val updateSource: Boolean = true,
 ) {
     companion object {
         val All = RewriteScope()
@@ -580,7 +578,7 @@ internal class RewriteScope(
 internal fun rewriteRecordsFrom(
     records: NodeRecords?,
     declaringNode: SwingModifier.Node?,
-    rewrite: (ComponentNodeRecord<*, *>, WriteMode) -> Unit,
+    rewrite: (ComponentNodeRecord<*, *>, WriteMode, PropertyFootprint?) -> Unit,
     from: (ComponentNodeRecord<*, *>) -> Boolean,
     scope: RewriteScope = RewriteScope.All,
 ): Boolean {
@@ -591,11 +589,11 @@ internal fun rewriteRecordsFrom(
         if (record is ComponentNodeRecord<*, *> && record.isStandingFor(ComponentNodeType, declaringNode)) {
             if (writing) {
                 if (footprint?.overlaps(records, record) ?: (record.writesProperties || from(record))) {
-                    rewrite(record, WriteMode.RewriteEqual)
+                    rewrite(record, WriteMode.RewriteEqual, footprint)
                 }
             } else if (from(record)) {
                 writing = true
-                rewrite(record, WriteMode.ReuseEqual)
+                if (scope.updateSource) rewrite(record, WriteMode.ReuseEqual, null)
             }
         }
     }

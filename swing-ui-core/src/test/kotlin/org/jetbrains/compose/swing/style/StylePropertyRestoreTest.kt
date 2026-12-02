@@ -367,6 +367,41 @@ class StylePropertyRestoreTest {
     }
 
     @Test
+    fun aDeclarationAfterADepartedOneIsReleasedWhenItLeavesToo() = runComposeSwingTest {
+        var declared by mutableIntStateOf(3)
+        setContent {
+            SwingNode(
+                factory = { StyleProbe() },
+                modifier =
+                    SwingModifier.styleable(PlainProbe) {
+                        ProbeFirst.provide("a")
+                        if (declared == 3) ProbeSecond.provide("b")
+                        if (declared >= 2) ProbeThird.provide("c")
+                    },
+            )
+        }
+        val probe = onNodeOfType<StyleProbe>()
+
+        declared = 2
+        awaitIdle()
+        probe.assertProperty("c") { third }
+
+        declared = 1
+        awaitIdle()
+        probe.assertProperty(PROBE_OWN_VALUE) { third }
+        probe.fetch().third = "own again"
+        probe.assertProperty("own again") { third }
+
+        declared = 2
+        awaitIdle()
+        probe.assertProperty("c") { third }
+
+        declared = 1
+        awaitIdle()
+        probe.assertProperty("own again") { third }
+    }
+
+    @Test
     fun anEqualCustomElementReassertsItsPropertyAfterADescriptorChanges() = runComposeSwingTest {
         var text by mutableStateOf("first")
         val custom =

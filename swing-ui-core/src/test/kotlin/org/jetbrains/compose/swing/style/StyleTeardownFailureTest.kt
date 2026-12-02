@@ -23,6 +23,7 @@ import org.junit.jupiter.params.provider.NullAndEmptySource
 import org.junit.jupiter.params.provider.ValueSource
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.JLabel
+import kotlin.reflect.KMutableProperty1
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -73,6 +74,38 @@ class StyleTeardownFailureTest {
             holder.resetModifierState()
             owner.dispose()
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun everyDeclarationIsReleasedInReverseOrderAndEachFailureIsReported(removeNode: Boolean) = runComposeSwingTest {
+        val earlier = object : IllegalStateException() {}
+        val later = object : IllegalStateException() {}
+        val restored = ArrayList<String>()
+        val first = stylePropertyOf(restoreFailingDescriptor(StyleProbe::first, "first", earlier, restored))
+        val second = stylePropertyOf(restoreFailingDescriptor(StyleProbe::second, "second", later, restored))
+        var styled by mutableStateOf(true)
+        setContent {
+            if (styled || !removeNode) {
+                SwingNode(
+                    factory = { StyleProbe("probe") },
+                    modifier =
+                        SwingModifier.styleable(PlainProbeContainer) {
+                            if (styled || removeNode) {
+                                first.provide("styled")
+                                second.provide("styled")
+                            }
+                        },
+                ) {}
+            }
+        }
+        awaitIdle()
+
+        styled = false
+        val raised = assertFailsWith<IllegalStateException> { awaitIdle() }
+        assertSame(later, raised, "the declaration released first reports first")
+        assertEquals(listOf(earlier), raised.suppressed.toList(), "the earlier declaration is still released")
+        assertEquals(listOf("second", "first"), restored, "declarations are released in reverse order")
     }
 
     @ParameterizedTest
@@ -240,3 +273,21 @@ private class FailOnceInset(
 
     override fun hashCode(): Int = 31 * amount.hashCode() + System.identityHashCode(armed)
 }
+
+/** A descriptor over [property] whose setter throws [failure] when it restores the original value. */
+private fun restoreFailingDescriptor(
+    property: KMutableProperty1<StyleProbe, String?>,
+    name: String,
+    failure: Throwable,
+    restored: MutableList<String>,
+) = ComponentPropertyDescriptor<StyleProbe, String?>(
+    name,
+    { property.get(it) },
+    { probe, value ->
+        property.set(probe, value)
+        if (value == PROBE_OWN_VALUE) {
+            restored += name
+            throw failure
+        }
+    },
+)

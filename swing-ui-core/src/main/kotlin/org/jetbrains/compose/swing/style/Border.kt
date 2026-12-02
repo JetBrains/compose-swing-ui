@@ -4,9 +4,9 @@
 
 package org.jetbrains.compose.swing.style
 
-import org.jetbrains.compose.swing.modifier.PropertyCaptures
+import org.jetbrains.compose.swing.modifier.ComponentProperty
+import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.node.runReportingUncaught
 import java.awt.Color
 import java.awt.Insets
 import java.beans.PropertyChangeEvent
@@ -145,23 +145,10 @@ internal data class BorderElement(
     }
 
     class Node : SwingModifier.ComponentNode<JComponent>() {
-        private var captured: PropertyCaptures.Capture<*, *>? = null
-        private var border: Border? = null
-
-        // The spec of the border this node wrote, or null while the component holds the original.
+        private var declaration: ComponentProperty<Border?>? = null
         private var applied: BorderSpec? = null
 
-        override fun onAttach() {
-            captured =
-                checkNotNull(checkNotNull(holder) { "holder is set before onAttach" }.modifierState) {
-                    "modifierState is present while attached"
-                }.captures().capture(
-                    "border",
-                    component,
-                    { it.border },
-                    { component, value -> component.border = value },
-                )
-        }
+        val declaredBorder: Border? get() = declaration?.value
 
         override fun shouldRewrite(event: PropertyChangeEvent): Boolean =
             event.propertyName == "UI" ||
@@ -170,18 +157,29 @@ internal data class BorderElement(
 
         /** Writes [spec] unless the component still carries the border built from an equal spec. */
         fun apply(spec: BorderSpec) {
-            val held = applied
-            if (held == spec && component.border === border) return
-            border = spec.resolve()
+            val held = declaration
+            val property =
+                if (held != null && applied == spec && component.border === held.value) {
+                    held
+                } else {
+                    // A fresh descriptor forces a write even when distinct borders compare equal.
+                    val descriptor =
+                        ComponentPropertyDescriptor<JComponent, Border?>(
+                            name = "border",
+                            read = { it.border },
+                        ) { target, value ->
+                            if (target.border !== value) report { target.border = value }
+                        }
+                    ComponentProperty(descriptor, spec.resolve())
+                }
+            declaration = property
             applied = spec
-            runReportingUncaught { component.border = border }
+            declareProperties(listOf(property))
         }
 
         override fun onDetach() {
             applied = null
-            captured?.release()
-            captured = null
-            border = null
+            declaration = null
         }
     }
 }

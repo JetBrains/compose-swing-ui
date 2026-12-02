@@ -4,11 +4,8 @@
 
 package org.jetbrains.compose.swing.style
 
-import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.RestorePolicy
-import java.awt.Component
-import java.awt.LayoutManager2
-import javax.swing.JComponent
 
 /**
  * Sets the horizontal alignment along the x axis, where `0.0` aligns to the left, `0.5` centers, and `1.0` aligns
@@ -40,38 +37,8 @@ public fun SwingComponentStyleScope.alignmentX(value: Float): Unit = AlignmentXP
  */
 public fun SwingComponentStyleScope.alignmentY(value: Float): Unit = AlignmentYProperty.provide(value)
 
-/**
- * The horizontal alignment the component's own layout manager derives - only a `LayoutManager2` derives one, and
- * a component under any other manager is centered. This is the value `Container.getAlignmentX` falls through to
- * for a component holding no alignment of its own.
- */
-private val JComponent.layoutAlignmentX: Float
-    get() = (layout as? LayoutManager2)?.getLayoutAlignmentX(this) ?: Component.CENTER_ALIGNMENT
+private val AlignmentXProperty =
+    stylePropertyOf(ComponentProperties.alignmentX, restores = RestorePolicy.None)
 
-/** The vertical alignment [layoutAlignmentX] describes, on the y axis. */
-private val JComponent.layoutAlignmentY: Float
-    get() = (layout as? LayoutManager2)?.getLayoutAlignmentY(this) ?: Component.CENTER_ALIGNMENT
-
-internal val AlignmentXDescriptor =
-    ComponentPropertyDescriptor<JComponent, Float?>(
-        name = "alignmentX",
-        read = { if (it.alignmentX == it.layoutAlignmentX) null else it.alignmentX },
-        write = { component, alignment ->
-            component.alignmentX = alignment ?: component.layoutAlignmentX
-            component.revalidate()
-        },
-    )
-
-internal val AlignmentYDescriptor =
-    ComponentPropertyDescriptor<JComponent, Float?>(
-        name = "alignmentY",
-        read = { if (it.alignmentY == it.layoutAlignmentY) null else it.alignmentY },
-        write = { component, alignment ->
-            component.alignmentY = alignment ?: component.layoutAlignmentY
-            component.revalidate()
-        },
-    )
-
-private val AlignmentXProperty = stylePropertyOf(AlignmentXDescriptor, restores = RestorePolicy.None)
-
-private val AlignmentYProperty = stylePropertyOf(AlignmentYDescriptor, restores = RestorePolicy.None)
+private val AlignmentYProperty =
+    stylePropertyOf(ComponentProperties.alignmentY, restores = RestorePolicy.None)
