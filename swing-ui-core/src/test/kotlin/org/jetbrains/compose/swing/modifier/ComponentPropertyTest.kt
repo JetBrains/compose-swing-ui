@@ -196,18 +196,20 @@ class ComponentPropertyTest {
 
     @Test
     fun aClientPropertyWithTheSameKeyDoesNotSupplyTheBeanOriginal() = runComposeSwingTest {
+        val clientKey = "text"
         lateinit var reader: PropertyNode
         setContent {
             SwingNode(
-                factory = { JLabel("original").apply { putClientProperty("text", 42) } },
-                modifier = SwingModifier.clientProperty("text", 7) then Declare(emptyList()) { reader = it },
+                factory = { JLabel("original").apply { putClientProperty(clientKey, 42) } },
+                modifier =
+                    SwingModifier.clientProperty(clientKey, 7) then Declare(emptyList()) { reader = it },
             )
         }
         awaitIdle()
 
         val below: String? = reader.below(Text)
         assertEquals("original", below)
-        onNodeOfType<JLabel>().assertProperty(7) { getClientProperty("text") }
+        onNodeOfType<JLabel>().assertProperty(7) { getClientProperty(clientKey) }
     }
 
     @Test
@@ -327,8 +329,8 @@ class ComponentPropertyTest {
 
     @Test
     fun anEqualListAdoptsACallbackChange() = runComposeSwingTest {
+        val initialName = ManualName("initial")
         var callbackValue by mutableStateOf("first callback")
-        val keyed = ManualName("initial")
         val declarations = listOf(ComponentProperty(Text, "declared"))
         val onUpdated: (PropertyNode) -> Unit = {}
         val calls = mutableListOf<String>()
@@ -337,7 +339,7 @@ class ComponentPropertyTest {
             SwingNode(
                 factory = { JLabel() },
                 modifier =
-                    (SwingModifier then keyed then Declare(declarations, onUpdated = onUpdated))
+                    (SwingModifier then initialName then Declare(declarations, onUpdated = onUpdated))
                         .propertyChangeListener("name") { calls += value },
             )
         }

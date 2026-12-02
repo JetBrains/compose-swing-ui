@@ -13,7 +13,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import org.jetbrains.compose.swing.assertAskedForLayout
+import org.jetbrains.compose.swing.assertAskedForNoLayout
 import org.jetbrains.compose.swing.components.layout.Panel
+import org.jetbrains.compose.swing.foundation.graphics.TapElement
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.node.CompositionLocalConsumerModifierNode
@@ -183,7 +185,7 @@ class CompositionLocalConsumerLayoutNodeTest {
                 assertEquals(40, panel.width, "and at the changed local's width after the change")
                 assertTrue(probe.measures > measures, "a changed static local must measure the node again")
                 assertTrue(probe.placements > placements, "a changed static local must place the node again")
-                recorded.assertAskedForLayout(panel, "a changed static local")
+                recorded.assertAskedForLayout(parent, "a changed static local")
                 assertTrue(recorded.repaintsOf(parent) > 0, "a changed static local must repaint the parent")
             }
         }
@@ -230,7 +232,7 @@ class CompositionLocalConsumerLayoutNodeTest {
         }
 
     @Test
-    fun aPlacementReadingAChangedStaticLocalMeasuresPlacesAndLaysTheParentOutAgain() =
+    fun aPlacementReadingAChangedStaticLocalPlacesAgainWithoutMeasuringAgain() =
         runComposeSwingTest {
             assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
             val probe = LocalProbe()
@@ -250,7 +252,6 @@ class CompositionLocalConsumerLayoutNodeTest {
             }
             val panel = onWindowWithTitle(WINDOW_TITLE).onNodeWithTag("node").fetch<JComponent>()
             assertEquals(0, panel.x, "the node must place the child at the first local's x")
-            val parent = checkNotNull(panel.parent as? JComponent)
             val measures = probe.measures
             val placements = probe.placements
 
@@ -259,10 +260,9 @@ class CompositionLocalConsumerLayoutNodeTest {
                 awaitIdle()
 
                 assertEquals(3, panel.x, "and at the changed local's x after the change")
-                assertTrue(probe.measures > measures, "a changed static local must measure the node again")
-                assertTrue(probe.placements > placements, "a changed static local must place the node again")
-                recorded.assertAskedForLayout(panel, "a changed static local")
-                assertTrue(recorded.repaintsOf(parent) > 0, "a changed static local must repaint the parent")
+                assertEquals(measures, probe.measures, "a placement read must not measure again")
+                assertEquals(placements + 1, probe.placements, "a placement read must place once again")
+                recorded.assertAskedForNoLayout(panel, "a changed static local")
             }
         }
 
@@ -303,10 +303,11 @@ class CompositionLocalConsumerLayoutNodeTest {
         }
 
     @Test
-    fun aLayerBlockReadingAChangedStaticLocalMeasuresPlacesAndLaysTheParentOutAgain() =
+    fun aLayerBlockReadingAChangedStaticLocalRunsAgainWithoutMeasuringOrPlacingAgain() =
         runComposeSwingTest {
             assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
             val probe = LocalProbe()
+            val paints = TapElement()
             var alpha by mutableStateOf(1f)
             setWindowContent {
                 CompositionLocalProvider(LocalStaticAlpha provides alpha) {
@@ -317,6 +318,7 @@ class CompositionLocalConsumerLayoutNodeTest {
                                 modifier =
                                     SwingModifier
                                         .testTag("layer-box")
+                                        .then(paints)
                                         .then(LocalReadingElement(probe, width = null, x = null, LocalStaticAlpha))
                                         .styleable { preferredSize(Dimension(20, 20)) },
                             )
@@ -325,7 +327,9 @@ class CompositionLocalConsumerLayoutNodeTest {
                 }
             }
             val box = onWindowWithTitle(WINDOW_TITLE).onNodeWithTag("layer-box").fetch<JComponent>()
-            val parent = checkNotNull(box.parent as? JComponent)
+            box.paintImmediately(0, 0, box.width, box.height)
+            val painted = paints.node.paints
+            assertTrue(painted > 0, "the layer must be painted before changing the local")
             val measures = probe.measures
             val placements = probe.placements
             val layerRuns = probe.layerRuns
@@ -335,11 +339,11 @@ class CompositionLocalConsumerLayoutNodeTest {
                 awaitIdle()
 
                 assertEquals(0.5f, probe.lastAlpha, "the layer block must read the changed alpha local")
-                assertTrue(probe.measures > measures, "a changed static local must measure the node again")
-                assertTrue(probe.placements > placements, "a changed static local must place the node again")
-                assertTrue(probe.layerRuns > layerRuns, "a changed static local must run the layer block again")
-                recorded.assertAskedForLayout(box, "a changed static local")
-                assertTrue(recorded.repaintsOf(parent) > 0, "a changed static local must repaint the parent")
+                assertEquals(measures, probe.measures, "a layer read must not measure again")
+                assertEquals(placements, probe.placements, "a layer read must not place again")
+                assertEquals(layerRuns + 1, probe.layerRuns, "a layer read must run the layer block once again")
+                recorded.assertAskedForNoLayout(box, "a changed static local")
+                assertTrue(paints.node.paints > painted, "the changed alpha must redraw the layer")
             }
         }
 

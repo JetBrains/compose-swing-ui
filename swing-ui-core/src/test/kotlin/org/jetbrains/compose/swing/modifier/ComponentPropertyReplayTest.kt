@@ -232,11 +232,8 @@ class ComponentPropertyReplayTest {
         lateinit var node: PropertyNode
         val styledName = stylePropertyOf(Name)
         val custom =
-            stylePropertyOf<Unit> { _ ->
-                Declare(listOf(ComponentProperty(Name, "override")), false) {
-                    node =
-                        it
-                }
+            stylePropertyOf<Unit> {
+                Declare(listOf(ComponentProperty(Name, "override")), false) { declared -> node = declared }
             }
         setContent {
             SwingNode(

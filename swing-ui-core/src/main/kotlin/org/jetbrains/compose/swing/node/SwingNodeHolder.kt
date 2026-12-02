@@ -2,9 +2,11 @@
 package org.jetbrains.compose.swing.node
 
 import androidx.compose.runtime.CompositionLocalMap
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import kotlinx.coroutines.Job
 import org.jetbrains.annotations.VisibleForTesting
+import org.jetbrains.compose.swing.core.collectFailure
 import org.jetbrains.compose.swing.core.runEveryStep
 import org.jetbrains.compose.swing.layout.ChildPlacement
 import org.jetbrains.compose.swing.layout.ParentElement
@@ -164,8 +166,7 @@ internal sealed interface Installation {
             // viewport the pane let go of - so it is taken out of the one it stood in as well.
             val parent = component.parent
             val area = component.bounds
-            uninstall()
-            parent?.takeOut(component, area)
+            runEveryStep(uninstall) { parent?.takeOut(component, area) }
         }
 
         override fun release(): Installation? {
@@ -251,8 +252,10 @@ internal sealed class SwingNodeHolder<T : Component> :
     internal var compositionLocalMap: CompositionLocalMap = CompositionLocalMap.Empty
         set(value) {
             field = value
-            modifierState?.forEachStyle(this) { it.localMap = value }
+            observedLocalMap?.value = value
         }
+
+    internal var observedLocalMap: MutableState<CompositionLocalMap>? = null
 
     override val modifier: SwingModifier
         get() {
@@ -308,20 +311,6 @@ internal sealed class SwingNodeHolder<T : Component> :
      * before its component is attached - see [attachmentWait].
      */
     override val children: MutableList<NodeHolder> = ArrayList()
-
-    /**
-     * The nearest node above this one in its composition whose style provides a key or a local. A group between them
-     * has no style and is passed through.
-     */
-    internal val publisherAbove: SwingNodeHolder<*>?
-        get() {
-            var ancestor = parent?.componentHost
-            while (ancestor != null) {
-                if (ancestor.providesStyles) return ancestor
-                ancestor = ancestor.parent?.componentHost
-            }
-            return null
-        }
 
     /**
      * Whether the host holding this node in its [children] has yet to attach the component.
@@ -538,25 +527,22 @@ internal sealed class SwingNodeHolder<T : Component> :
      *
      * A parked node is never driven again - the runtime releases it and the content that reactivates
      * inserts a fresh node in its place - so nothing here is kept for a later pass to restore. The
-     * component is removed from its Swing parent, and the region it filled, if any, is released, whether or
-     * not the reset throws. A component [ExistingSwingNode] claims stays where its parent holds it.
+     * component leaves its Swing parent and gives up its region before its modifier nodes reset and detach.
+     * A component [ExistingSwingNode] claims stays where its parent holds it.
      */
     override fun onDeactivate() {
         val wasActive = !usedUp
-        // Told before deactivated is set, so the node reports attached to the listener, as on release.
-        if (wasActive) tellComponentDetached()
-        deactivated = true
-        try {
-            if (wasActive) reset(resetNodes = true, detaching = false)
-        } finally {
-            try {
-                val installed = installation
-                installation = null
-                installed?.park(component)
-            } finally {
-                release()
+        val installed = installation
+        installation = null
+        var failure = collectFailure(null) { installed?.park(component) }
+        failure =
+            collectFailure(failure) {
+                if (wasActive) tellComponentDetached()
+                deactivated = true
+                if (wasActive) reset(resetNodes = true, detaching = false)
             }
-        }
+        failure = collectFailure(failure) { release() }
+        failure?.let { throw it }
     }
 
     /**
@@ -709,9 +695,9 @@ internal class CallerComponentNodeHolder(
 
     override fun onDeactivate() {
         try {
-            finishUse(resetNodes = true)
-        } finally {
             super.onDeactivate()
+        } finally {
+            endUse()
         }
     }
 
@@ -720,16 +706,14 @@ internal class CallerComponentNodeHolder(
      * installation put it - a region through its undo, the host's container otherwise - and
      * the claim is cleared. The node is deactivated after, so the later callbacks of the runtime find nothing to
      * do. Every step is attempted; the first failure propagates.
-     *
-     * @param resetNodes whether the modifier is reset as on deactivation rather than as on release.
      */
-    internal fun finishUse(resetNodes: Boolean = false) {
+    internal fun finishUse() {
         if (usedUp) return
         val installed = installation
         installation = null
         try {
             runEveryStep(
-                { reset(resetNodes, detaching = isAttached) },
+                { reset(resetNodes = false, detaching = isAttached) },
                 {
                     val stoodIn = component.parent
                     val area = component.bounds
@@ -737,7 +721,7 @@ internal class CallerComponentNodeHolder(
                     if (installed?.release() != null) {
                         (parent?.componentHost?.component as? Container)?.childHost?.remove(component)
                     }
-                    // No batch runs for a takeover or a deactivation, and `Container.remove` only invalidates.
+                    // A takeover runs outside the old owner's batch, and `Container.remove` only invalidates.
                     if (stoodIn != null && component.parent !== stoodIn) {
                         stoodIn.revalidate()
                         stoodIn.repaint(area.x, area.y, area.width, area.height)
@@ -745,10 +729,14 @@ internal class CallerComponentNodeHolder(
                 },
             )
         } finally {
-            usedUp = true
-            deactivated = true
-            movable.release(this)
+            endUse()
         }
+    }
+
+    private fun endUse() {
+        usedUp = true
+        deactivated = true
+        movable.release(this)
     }
 }
 

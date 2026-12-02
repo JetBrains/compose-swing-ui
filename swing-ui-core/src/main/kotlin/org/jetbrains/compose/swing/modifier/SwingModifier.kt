@@ -44,10 +44,12 @@ import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.requireInheritableIsNotAdditive
 import org.jetbrains.compose.swing.modifier.layout.checkOnePlacement
 import org.jetbrains.compose.swing.node.CompositionLocalConsumerModifierNode
+import org.jetbrains.compose.swing.node.LocalReadMode
 import org.jetbrains.compose.swing.node.ModifierLayoutPass
 import org.jetbrains.compose.swing.node.SwingCompositionOwner
 import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.node.SwingNodeUpdater
+import org.jetbrains.compose.swing.node.TraversableNode
 import org.jetbrains.compose.swing.node.checkParentElementsAccepted
 import org.jetbrains.compose.swing.node.finishStyleReconciliation
 import org.jetbrains.compose.swing.node.forEachStyle
@@ -200,11 +202,12 @@ public interface SwingModifier {
          */
         public open val shouldAutoInvalidate: Boolean get() = true
 
-        /**
-         * Whether a composition-local map replacing the one this node's component was declared under refreshes this
-         * node; see [CompositionLocalConsumerModifierNode].
-         */
-        internal open val refreshesOnLocalMap: Boolean get() = this is CompositionLocalConsumerModifierNode
+        internal var localReadMode = LocalReadMode.Unread
+        internal var needsLocalRefresh: Boolean = false
+
+        /** Whether the node needs the fallback refresh when its composition-local map is replaced. */
+        internal val refreshesOnLocalMap: Boolean
+            get() = this is CompositionLocalConsumerModifierNode && localReadMode != LocalReadMode.ObservedOnly
 
         /** Whether this node or a record it holds is refreshed by such a map. */
         internal open val holdsLocalConsumers: Boolean get() = refreshesOnLocalMap
@@ -291,8 +294,11 @@ public interface SwingModifier {
         internal fun attach(holder: SwingNodeHolder<*>) {
             check(!isAttached) { "A modifier node may not be attached to multiple components simultaneously" }
             // Fails for a holder no composition has attached, so an attached node always reaches its owner.
-            holder.requireOwner()
+            val owner = holder.requireOwner()
             this.holder = holder
+            if (this is TraversableNode) {
+                owner.traversalKeys.add(traverseKey)
+            }
         }
 
         internal open fun runAttachLifecycle() {
@@ -323,11 +329,16 @@ public interface SwingModifier {
             try {
                 scope?.cancel(ModifierNodeDetachedCancellationException())
             } finally {
-                holder?.owner?.let { owner ->
-                    owner.cancelAfterValidation(this)
-                    owner.snapshotObserver.clear(this)
+                holder?.let { attachedHolder ->
+                    attachedHolder.owner?.let { owner ->
+                        owner.cancelAfterValidation(this)
+                        owner.snapshotObserver.clear(this)
+                        if (this is TraversableNode) owner.traversalKeys.remove(traverseKey)
+                    }
                 }
                 scope = null
+                localReadMode = LocalReadMode.Unread
+                needsLocalRefresh = false
                 holder = null
             }
         }
@@ -429,9 +440,6 @@ public interface SwingModifier {
 
         /** What the element declared through [NodeElement.overwrites] and [NodeElement.rewriteOn], while attached. */
         internal var declared: DeclaredOverwrites<T>? = null
-
-        /** Whether a snapshot write invalidated the locals read during this node's last update. */
-        internal var localReadChanged: Boolean = false
 
         internal override fun runAttachLifecycle() {
             val declaration = declared
@@ -1119,9 +1127,9 @@ internal class ComponentNodeRecord<T : Component, N : SwingModifier.ComponentNod
         mode: WriteMode,
         footprint: PropertyFootprint?,
     ): Boolean {
+        node.needsLocalRefresh = false
         val element = element
         val node = node
-        node.localReadChanged = false
         var invalidates = false
         node.diagnosticsFor(diagnostics).watchWrite(this) {
             // Re-checks the target type: the component is stable, but re-narrowing keeps the error path
@@ -1449,9 +1457,10 @@ internal class NodeRecords : AbstractList<NodeRecord<*, *>>() {
  */
 private val OnLocalReadChanged: (SwingModifier.ComponentNode<*>) -> Unit = { node ->
     val holder = node.holder
-    if (holder != null) {
-        node.localReadChanged = true
-        holder.owner?.updateBatch?.holdForRestyle(holder)
+    val owner = holder?.owner
+    if (holder != null && owner != null) {
+        node.needsLocalRefresh = true
+        owner.updateBatch.observedChanges.refreshComponent(holder)
     }
 }
 
@@ -1463,10 +1472,6 @@ private val OnLocalReadChanged: (SwingModifier.ComponentNode<*>) -> Unit = { nod
  */
 @InternalSwingUiApi
 public class SwingModifierState internal constructor() {
-    /**
-     * Whether the node's ancestors changed since its style slots were last checked against them: a declaration
-     * takes a slot only while it can collect something under them.
-     */
     internal var ancestorsChanged: Boolean = false
 
     /** Whether a node on this component is running a lifecycle callback. */
@@ -1753,8 +1758,7 @@ internal class UnfinishedPass private constructor(
  *
  * Called before [applyModifier] in the same update block, so a node attached by that modifier reads the
  * current map. A map replacing the one a [CompositionLocalConsumerModifierNode] read holds this node for the end of
- * the batch, where [refreshLocalConsumers][org.jetbrains.compose.swing.node.refreshLocalConsumers] runs after every
- * node's update block and modifier diff, so the modifier writes last.
+ * the batch, where the modifier refreshes after every node's update block and modifier diff.
  */
 @PublishedApi
 internal fun SwingNodeUpdater<out Component>.applyCompositionLocalMap(map: CompositionLocalMap): Unit =
@@ -1834,25 +1838,22 @@ private fun SwingNodeHolder<*>.reconcileModifierChain(
         {
             declaration.duringLayoutPass {
                 declaration.modifierLayoutPass = null
-                val resolved = incoming.resolved()
-                checkOnePlacement(resolved.slot, resolved.declarations)
-                checkDeclaredPlacement(resolved.slot, resolved.declarations)
-                declaration.checkParentElementsAccepted(resolved.declarations)
                 chainChanged = unwindOnKeyChange(state, incoming)
                 val pass = RecordReconciliation(state.records, null, incoming.reconciliationElements)
                 reconciled = pass
+                val layout = incoming.resolved()
+                val ordered = incoming.inDeclarationOrder(layout)
                 batch?.diffingRecords = pass.previousOrder
                 val departed = pass.detachDeparted(this)
                 val marked = pass.prepare(this)
-                declaredSlot = resolved.slot?.declared()
-                val ordered = incoming.inDeclarationOrder(resolved)
-                if (!declaration.own.matches(ordered, resolved)) {
-                    declaration.modifierLayoutPass =
-                        ModifierLayoutPass(declaration, resolved, ordered, pass.layoutRecords())
-                }
-                batch?.diffingRecords = marked.records
                 runEveryStep(
                     {
+                        if (!declaration.own.matches(ordered, layout)) {
+                            declaration.modifierLayoutPass =
+                                ModifierLayoutPass(declaration, layout, ordered, pass.layoutRecords())
+                        }
+                        declaredSlot = incoming.slot?.declared()
+                        batch?.diffingRecords = marked.records
                         val changes = pass.apply(this, mode, marked, departed)
                         chainChanged = chainChanged || pass.declaredOrderChanged || changes.needsDeclaredNodes
                     },
@@ -1877,7 +1878,7 @@ private fun SwingNodeHolder<*>.reconcileModifierChain(
 }
 
 /**
- * Folds [modifier] into a partition sized for the records of [state].
+ * Folds [modifier] into a partition sized for the records of [state] and checks its placement.
  */
 private fun SwingNodeHolder<*>.partitionModifier(
     modifier: SwingModifier,
@@ -1896,6 +1897,16 @@ private fun SwingNodeHolder<*>.partitionModifier(
     // reaches it too.
     if (incoming.styleCount == 0) incoming.take(UnstyledComponent)
 
+    // A placement says where the node is attached rather than what its component looks like, so the walk
+    // routes it here rather than into a slot, which is what keeps it away from the element diff it has no
+    // node for. The walk has resolved parent declarations, folded their parent data, and retained the
+    // non-data declarations a measuring parent interprets. A modifier declaring a slot with any parent
+    // declaration is refused here.
+    val slot = incoming.slot
+    val parentDeclarations = incoming.parentDeclarations
+    checkOnePlacement(slot, parentDeclarations)
+    checkDeclaredPlacement(slot, parentDeclarations)
+    declaration.checkParentElementsAccepted(parentDeclarations)
     return incoming
 }
 

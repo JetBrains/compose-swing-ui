@@ -2,12 +2,13 @@
 package org.jetbrains.compose.swing.node
 
 import org.jetbrains.compose.swing.core.beginSection
+import org.jetbrains.compose.swing.core.collectFailure
+import org.jetbrains.compose.swing.core.runEveryStep
 import org.jetbrains.compose.swing.modifier.NodeRecord
 import org.jetbrains.compose.swing.modifier.SwingModifierState
 import org.jetbrains.compose.swing.util.fastForEach
 import java.awt.Container
 import java.awt.Rectangle
-import java.util.ArrayDeque
 import java.util.Collections
 import java.util.IdentityHashMap
 
@@ -36,18 +37,16 @@ internal class ComponentUpdateBatch {
      */
     private val changedContainers: MutableMap<Container, Rectangle> = IdentityHashMap()
 
-    /** The nodes whose composition locals map was replaced after an observed pass read it, run again at the end. */
+    /** The nodes whose composition-local map replacement requires a fallback refresh. */
     private val heldForLocalsRefresh: MutableList<SwingNodeHolder<*>> = ArrayList()
 
-    /** The nodes whose style ancestors changed, resolved again at the end, each after the ancestors held before it. */
-    private val heldForRestyle = ArrayDeque<SwingNodeHolder<*>>()
+    val observedChanges = ObservedChanges()
 
-    /**
-     * Whether [drainRestyles] is running. [SwingCompositionOwner.settleNow] runs no frame meanwhile: a frame's batch
-     * would discard the nodes still queued.
-     */
-    var isDrainingRestyles: Boolean = false
-        private set
+    private var publishingGroups = false
+    private var deferredObservedFailure: Throwable? = null
+
+    val holdsObservedChanges: Boolean
+        get() = isRunning || diffingState != null || changedGroups.isPending || publishingGroups
 
     /** The nodes still to be settled against their children, in the order the batch held them. */
     private val heldForChildSettle: MutableList<SwingNodeHolder<*>> = ArrayList()
@@ -73,20 +72,19 @@ internal class ComponentUpdateBatch {
      * `onBeginChanges`.
      *
      * A change pass that fails partway through never reaches [end], because the runtime tells the applier
-     * changes ended only where the pass ran to completion. Closing the stale section keeps that failed pass
-     * from enclosing every pass that follows it on the same thread. Dropping the containers it marked and the
-     * settles it held keeps the next batch from refreshing or settling anything the failed pass never
-     * finished touching.
+     * changes ended only where the pass ran to completion. Discarding unfinished work keeps it from
+     * reaching the widgets in the next pass.
      */
     fun begin() {
-        changedGroups.clear()
-        changedContainers.clear()
-        heldForLocalsRefresh.clear()
-        heldForRestyle.clear()
-        heldForChildSettle.clear()
-        declaredForChildSettle.clear()
-        section?.close()
+        abort()
         section = beginSection("apply")
+    }
+
+    /** Discards unfinished apply work and releases observed changes for the next delivery. */
+    fun abort() {
+        changedGroups.clear()
+        deferredObservedFailure = null
+        close()
     }
 
     /**
@@ -108,42 +106,41 @@ internal class ComponentUpdateBatch {
     }
 
     /**
-     * Holds [node] to bring each [CompositionLocalConsumerModifierNode] its modifier holds up to date once this batch
-     * has run every node's update block and modifier diff, so the modifier writes onto the component last. A node's
-     * locals are stored once per pass, so it is held at most once.
+     * Holds [node] for the fallback local-map refresh after the batch's update blocks and modifier diffs.
      */
     fun holdForLocalsRefresh(node: SwingNodeHolder<*>) {
         heldForLocalsRefresh += node
     }
 
-    /** Whether a batch is running: between [begin] and the end of [end]. */
+    /** Whether a batch is running, from [begin] until [end] or [abort] closes it. */
     val isRunning: Boolean get() = section != null
 
     /**
-     * Holds [node] to resolve its style again once this batch has run every node's update block and modifier diff,
-     * so every ancestor has published what it resolved this pass. A pending node is queued once; a node held
-     * again after it runs is queued again.
+     * Drains observations before publishing the groups so waiting children join with their current declarations.
      */
-    fun holdForRestyle(node: SwingNodeHolder<*>) {
-        if (heldForRestyle.none { it === node }) heldForRestyle.addLast(node)
-    }
-
-    /**
-     * Resolves the queued styles, including those queued while it runs, in the order they were held. A call made
-     * while it runs returns at once, as the running loop serves what that call queued.
-     */
-    fun drainRestyles() {
-        if (isDrainingRestyles) return
-        isDrainingRestyles = true
-        try {
-            while (heldForRestyle.isNotEmpty()) {
-                val node = heldForRestyle.removeFirst()
-                if (node.owner?.updateBatch === this) node.refreshStyle()
-            }
-        } finally {
-            heldForRestyle.clear()
-            isDrainingRestyles = false
-        }
+    fun publishChangedGroups(publish: (TakenGroups, () -> Unit) -> Unit) {
+        if (!changedGroups.isPending) return
+        val observedFailure = deferredObservedFailure
+        deferredObservedFailure = null
+        var publicationFailure: Throwable? = null
+        runEveryStep(
+            {
+                publishingGroups = true
+                try {
+                    observedChanges
+                        .drain(observedFailure) { refreshBeforeSettle ->
+                            val changed = changedGroups.take()
+                            if (changed != null) {
+                                publicationFailure = collectFailure(null) { publish(changed, refreshBeforeSettle) }
+                            }
+                        }?.let(::reportUncaught)
+                } finally {
+                    publishingGroups = false
+                }
+            },
+            { deliverReleasedChanges() },
+            { publicationFailure?.let { throw it } },
+        )
     }
 
     /**
@@ -183,35 +180,57 @@ internal class ComponentUpdateBatch {
 
     /**
      * Runs [bringWidgetsUpToDate], brings up to date the modifier
-     * nodes that read a composition locals map this batch replaced, resolves again the styles whose ancestors
-     * changed, brings the containers this batch changed up to date, runs every settle this batch held, resolves
-     * again the styles those held in turn, and closes the section whichever way that goes - a batch that ends by
-     * throwing still leaves no section open.
+     * nodes that read a composition locals map this batch replaced, brings the changed containers up to date,
+     * runs every settle this batch held, and delivers observed changes. A batch that ends by throwing leaves
+     * no section open.
      *
-     * The batch refreshes local consumers before [GroupDeclarationEffect] publishes changed group declarations
-     * and settles their hosts.
+     * The hosts of changed groups settle in [GroupDeclarationEffect] after their group declarations are published.
      *
-     * Called from the applier's `onEndChanges`, which is the only place a batch ends.
+     * Called from the applier's `onEndChanges`.
      */
     fun end(bringWidgetsUpToDate: () -> Unit) {
-        try {
-            bringWidgetsUpToDate()
-            heldForLocalsRefresh.fastForEach { it.refreshLocalConsumers() }
-            drainRestyles()
-            changedGroups.hosts.fastForEach { heldForChildSettle.remove(it) }
+        fun settleChildren() {
             refreshChangedContainers()
             // A settle writes a widget property and cannot re-enter the applier, so nothing it runs adds to the list.
             heldForChildSettle.fastForEach { it.childSettle?.invoke() }
-            drainRestyles()
+        }
+
+        var failure: Throwable? = null
+        try {
+            bringWidgetsUpToDate()
+            heldForLocalsRefresh.fastForEach { observedChanges.refreshComponent(it, refreshLocalMap = true) }
+            changedGroups.includeCurrentHosts()
+            changedGroups.hosts.fastForEach { heldForChildSettle.remove(it) }
+            val observedFailure = observedChanges.drain { failure = collectFailure(null) { settleChildren() } }
+            if (observedFailure != null) {
+                if (changedGroups.isPending && failure == null) {
+                    // A failure handler can invalidate callbacks that need the published group declarations.
+                    deferredObservedFailure = observedFailure
+                } else {
+                    failure = collectFailure(failure) { reportUncaught(observedFailure) }
+                }
+            }
         } finally {
-            heldForLocalsRefresh.clear()
-            heldForRestyle.clear()
-            heldForChildSettle.clear()
-            declaredForChildSettle.clear()
-            changedContainers.clear()
+            close()
+        }
+        runEveryStep({ failure?.let { throw it } }, { deliverReleasedChanges() })
+    }
+
+    private fun close() {
+        heldForLocalsRefresh.clear()
+        heldForChildSettle.clear()
+        declaredForChildSettle.clear()
+        changedContainers.clear()
+        try {
             section?.close()
+        } finally {
             section = null
         }
+    }
+
+    /** Resumes delivery for invalidations queued while reporting a failure or running deferred settles. */
+    private fun deliverReleasedChanges() {
+        if (!holdsObservedChanges && observedChanges.hasPending) observedChanges.drain()?.let(::reportUncaught)
     }
 
     /**
@@ -239,10 +258,12 @@ internal class ChangedGroups {
     /** The groups recorded, without those [take] handed over. */
     private val pending: MutableList<VirtualNodeHolder> = ArrayList()
 
-    /** The component host of each group in [pending] when it was recorded, once each. */
+    /** The hosts of [pending], including both ends of a move. */
     val hosts: List<SwingNodeHolder<*>> get() = hostList
 
     private val hostList = ArrayList<SwingNodeHolder<*>>()
+
+    val isPending: Boolean get() = pending.isNotEmpty()
 
     /** The members of [pending], allocated when the first group is recorded. Empty whenever [pending] is. */
     private val recordedGroups: MutableSet<VirtualNodeHolder> by lazy(LazyThreadSafetyMode.NONE) {
@@ -261,10 +282,6 @@ internal class ChangedGroups {
         includeHost(group.componentHost)
     }
 
-    private fun includeHost(host: SwingNodeHolder<*>) {
-        if (recordedHosts.add(host)) hostList += host
-    }
-
     /**
      * Whether a group [node] is composed in changed its declaration in this pass: until [GroupDeclarationEffect],
      * the node joins no host and publishes nothing, and only a withdrawal of its detached layout nodes reaches its
@@ -272,10 +289,23 @@ internal class ChangedGroups {
      */
     fun await(node: NodeHolder): Boolean = pending.isNotEmpty() && node.parent?.composedInAnyOf(pending) == true
 
-    /** Takes out the groups recorded and their hosts, or returns `null` where there are none. */
+    /** Includes the destination hosts of groups that moved after their declarations changed. */
+    fun includeCurrentHosts() {
+        pending.fastForEach { group ->
+            var ancestor = group.parent
+            while (ancestor is VirtualNodeHolder) ancestor = ancestor.parent
+            if (ancestor is SwingNodeHolder<*>) includeHost(ancestor)
+        }
+    }
+
+    private fun includeHost(host: SwingNodeHolder<*>) {
+        if (recordedHosts.add(host)) hostList += host
+    }
+
+    /** Takes out the groups and the hosts to settle, or returns `null` where there are none. */
     fun take(): TakenGroups? {
         if (pending.isEmpty()) return null
-        val taken = TakenGroups(pending.toList(), hosts.toList())
+        val taken = TakenGroups(pending.toList(), hostList.toList())
         clear()
         return taken
     }
@@ -291,8 +321,8 @@ internal class ChangedGroups {
 }
 
 /**
- * The groups whose declaration changed in a pass, in update order, and the component host each had then. A group
- * deactivated before [GroupDeclarationEffect] runs still has its host settled.
+ * The groups whose declaration changed, in update order, with their former and current hosts.
+ * A group deactivated before [GroupDeclarationEffect] runs still has its former host settled.
  */
 internal class TakenGroups(
     val groups: List<VirtualNodeHolder>,

@@ -67,6 +67,12 @@ internal class StyleableProperties(
         return written
     }
 
+    fun resolveProperties(
+        incoming: List<ComponentProperty<*>>,
+        mode: WriteMode,
+        within: PropertyFootprint? = null,
+    ): Boolean = resolve(incoming.toElements(owner.component), mode, within)
+
     private fun replayAfterRelease(
         incoming: List<PropertyElement<*, *>>,
         released: Set<String>,
@@ -165,9 +171,10 @@ internal class StyleableProperties(
      * Writes the attached entries again where [mode] rewrites equal declarations. With a [footprint], only the
      * entries holding one of its properties are written, in declared order, each adding its own.
      */
-    fun refresh(
+    inline fun refresh(
         mode: WriteMode,
         footprint: PropertyFootprint? = null,
+        onWrite: (PropertyElement<*, *>) -> Unit = {},
     ) {
         val entries = entries ?: return
         if (!mode.rewritesEqual) return
@@ -176,6 +183,7 @@ internal class StyleableProperties(
                 val element = entry.element
                 if (footprint == null || footprint.overlaps(element.heldProperties)) {
                     entry.write()
+                    onWrite(element)
                 }
             }
         }
@@ -313,9 +321,7 @@ internal class DeclaredPropertyUpdate(
     }
 }
 
-/**
- * Builds the declared elements, rejecting repeated names and properties that cannot write [component].
- */
+/** Builds the property elements after checking duplicate names and their component targets. */
 private fun List<ComponentProperty<*>>.toElements(component: Component): List<PropertyElement<*, *>> {
     val names = HashSet<String>(size)
     val elements = ArrayList<PropertyElement<*, *>>(size)

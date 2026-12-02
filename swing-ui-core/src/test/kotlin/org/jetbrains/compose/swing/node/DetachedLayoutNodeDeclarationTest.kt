@@ -185,7 +185,7 @@ class DetachedLayoutNodeDeclarationTest {
     }
 
     @Test
-    fun aDeactivatedComponentsParentIsDeclaredToWithoutItsLayoutNodesAndLaidOutAnewBeforeItLeaves() =
+    fun aDeactivatedComponentLeavesItsParentBeforeItsLayoutNodesDetachSoTheParentIsNotDeclaredTo() =
         runComposeSwingTest {
             var active by mutableStateOf(true)
             val inner = RecordingMeasurementLayout()
@@ -207,13 +207,12 @@ class DetachedLayoutNodeDeclarationTest {
             active = false
             awaitIdle()
 
-            assertEquals(declarations + 1, inner.declarations.size, "the parent must be declared to once")
-            assertEquals(listOf<ParentLayoutElement>(padding), inner.declarations.last().elements)
             assertEquals(
-                listOf("declared", "invalidated", "removed"),
-                events.distinct(),
-                "the parent is laid out anew after it is declared to and before the component leaves it",
+                declarations,
+                inner.declarations.size,
+                "the parent is not declared to after the component left",
             )
+            assertEquals(listOf("removed", "invalidated"), events.distinct(), "the component leaves its parent first")
         }
 
     @Test
@@ -277,30 +276,30 @@ class DetachedLayoutNodeDeclarationTest {
     }
 
     @Test
-    fun aManagerThrowingAsADeactivatedComponentIsDeclaredLeavesItParked() = runComposeSwingTest {
-        var active by mutableStateOf(true)
-        var released = false
-        setContent {
-            SwingNode(factory = { JPanel(NodeRequiringLayout()) }, content = {
-                ReusableContentHost(active) {
-                    SwingNode(
-                        factory = { NodeListeningLabel() },
-                        modifier = SwingModifier then RecordingLayoutNodeElement("a", mutableListOf()),
-                        onRelease = { released = true },
-                    )
-                }
-            })
+    fun aManagerRefusingADeclarationWithoutLayoutNodesIsNotAskedWhenADeactivatedComponentLeaves() =
+        runComposeSwingTest {
+            var active by mutableStateOf(true)
+            var released = false
+            setContent {
+                SwingNode(factory = { JPanel(NodeRequiringLayout()) }, content = {
+                    ReusableContentHost(active) {
+                        SwingNode(
+                            factory = { NodeListeningLabel() },
+                            modifier = SwingModifier then RecordingLayoutNodeElement("a", mutableListOf()),
+                            onRelease = { released = true },
+                        )
+                    }
+                })
+            }
+            val child = onNodeOfType<NodeListeningLabel>().fetch()
+
+            active = false
+            awaitIdle()
+
+            assertEquals(emptyList(), child.handed.last(), "the component carries no node of the modifier")
+            assertNull(child.parent, "the component leaves its parent")
+            assertTrue(released, "the onRelease block of the component runs")
         }
-        val child = onNodeOfType<NodeListeningLabel>().fetch()
-
-        active = false
-        val failure = assertFailsWith<IllegalStateException> { awaitIdle() }
-
-        assertEquals(NODE_REQUIRED, failure.message)
-        assertEquals(emptyList(), child.handed.last(), "the component carries no node of the modifier")
-        assertNull(child.parent, "the component leaves its parent")
-        assertTrue(released, "the onRelease block of the component runs")
-    }
 }
 
 private const val NODE_REQUIRED = "the declaration holds no layout node"

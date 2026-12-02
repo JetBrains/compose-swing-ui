@@ -241,8 +241,12 @@ internal class ChildRegions(
      * host last received.
      *
      * @param changed the groups whose update stored a different declaration in this pass, and their hosts.
+     * @param refreshBeforeSettle runs after the groups declare their children and before the hosts settle.
      */
-    fun declareChangedGroups(changed: TakenGroups) {
+    fun declareChangedGroups(
+        changed: TakenGroups,
+        refreshBeforeSettle: () -> Unit,
+    ) {
         val groups = changed.groups
         runEveryStep(
             {
@@ -253,6 +257,7 @@ internal class ChildRegions(
                         child.takeGroupDeclarations(group, index, container, this)
                     }
                 }
+                refreshBeforeSettle()
                 changed.hosts.fastForEach { it.childSettle?.invoke() }
             },
             { batch.refreshChangedContainers() },
@@ -482,7 +487,10 @@ internal class ChangeRecord {
     }
 
     fun forget() {
-        relocations.fastForEach { (_, child) -> child.attachmentWait = AttachmentWait.None }
+        // A child waiting for group declarations keeps its placement wait until it attaches.
+        relocations.fastForEach { (_, child) ->
+            if (isRelocated(child) || !child.awaitsGroupEffect) child.attachmentWait = AttachmentWait.None
+        }
         relocations.clear()
         announced.clear()
         restatedRegionHosts.clear()

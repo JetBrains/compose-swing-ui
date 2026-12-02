@@ -6,8 +6,8 @@ package org.jetbrains.compose.swing.style
 
 import androidx.compose.runtime.CompositionLocal
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
+import org.jetbrains.compose.swing.modifier.ComponentProperty
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
-import org.jetbrains.compose.swing.modifier.PropertyElement
 import org.jetbrains.compose.swing.modifier.RestorePolicy
 import org.jetbrains.compose.swing.modifier.SwingModifier
 
@@ -121,7 +121,7 @@ public fun <V> stylePropertyOf(
     alsoOverwrites: List<ComponentPropertyDescriptor<*, *>> = emptyList(),
 ): SwingStyleProperty<V> =
     SwingStyleProperty { collector, value ->
-        collector.declare(PropertyElement(descriptor, value, restores, rewriteOn, alsoOverwrites.toList()))
+        collector.declare(ComponentProperty(descriptor, value, restores, rewriteOn, alsoOverwrites))
     }
 
 /**
@@ -150,7 +150,7 @@ public fun <V> styleLocalOf(
     lateinit var property: SwingStyleProperty<V>
     property =
         SwingStyleProperty { collector, value ->
-            val element = PropertyElement(descriptor, value, restores, rewriteOn, alsoOverwrites.toList())
+            val element = ComponentProperty(descriptor, value, restores, rewriteOn, alsoOverwrites)
             collector.declareLocal(element, ProvidedLocal(property, element.takeIf { value != null }))
         }
     return property

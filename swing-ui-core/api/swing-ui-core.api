@@ -555,6 +555,7 @@ public final class org/jetbrains/compose/swing/node/NodeKt {
 	public static final fun declare-aOxawFc (Landroidx/compose/runtime/Composer;Ljava/lang/Object;Lorg/jetbrains/compose/swing/node/MirrorState;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;)V
 	public static synthetic fun declare-aOxawFc$default (Landroidx/compose/runtime/Composer;Ljava/lang/Object;Lorg/jetbrains/compose/swing/node/MirrorState;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
 	public static synthetic fun declare-aOxawFc$default (Landroidx/compose/runtime/Composer;Ljava/lang/Object;Lorg/jetbrains/compose/swing/node/MirrorState;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
+	public static final fun findNearestAncestor (Lorg/jetbrains/compose/swing/modifier/SwingModifier$Node;Ljava/lang/Object;)Lorg/jetbrains/compose/swing/node/TraversableNode;
 	public static final fun groupDeclarationsOf (Lorg/jetbrains/compose/swing/modifier/SwingModifier;)Ljava/util/List;
 	public static final fun invalidateLayout (Lorg/jetbrains/compose/swing/node/SwingComponentNode;)V
 	public static final fun movableComponentOf (Ljavax/swing/JComponent;)Lorg/jetbrains/compose/swing/node/MovableComponent;
@@ -567,6 +568,7 @@ public final class org/jetbrains/compose/swing/node/NodeKt {
 	public static final fun reportUncaught (Ljava/lang/Throwable;)V
 	public static final fun requestAfterValidation (Lorg/jetbrains/compose/swing/modifier/SwingModifier$Node;Lkotlin/jvm/functions/Function1;)V
 	public static final fun requestAfterValidation (Lorg/jetbrains/compose/swing/node/SwingComponentNode;Lkotlin/jvm/functions/Function1;)V
+	public static final fun traverseAncestors (Lorg/jetbrains/compose/swing/modifier/SwingModifier$Node;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;)V
 }
 
 public abstract interface class org/jetbrains/compose/swing/node/ObserverModifierNode {
@@ -654,6 +656,10 @@ public final class org/jetbrains/compose/swing/node/SwingNodeUpdater {
 	public static fun toString-impl (Landroidx/compose/runtime/Composer;)Ljava/lang/String;
 	public final synthetic fun unbox-impl ()Landroidx/compose/runtime/Composer;
 	public static final fun update-impl (Landroidx/compose/runtime/Composer;Ljava/lang/Object;Lkotlin/jvm/functions/Function2;)V
+}
+
+public abstract interface class org/jetbrains/compose/swing/node/TraversableNode {
+	public abstract fun getTraverseKey ()Ljava/lang/Object;
 }
 
 public final class org/jetbrains/compose/swing/node/VirtualNodeHolder : org/jetbrains/compose/swing/node/NodeHolder {

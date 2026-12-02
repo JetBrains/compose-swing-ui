@@ -15,9 +15,17 @@ import java.awt.LayoutManager2
  * retain whatever per-child state belongs to the component. `elements` are in modifier declaration
  * order, outermost first, after those of every
  * [VirtualSwingNode][org.jetbrains.compose.swing.node.VirtualSwingNode] between the child and this parent,
- * outermost group first. Every [ParentLayoutNode] among them is attached. During a modifier pass, the
- * runtime publishes pending declarations and layout-node updates before the next component node
- * attaches or updates, or at the end of the pass.
+ * outermost group first. Every [ParentLayoutNode] among them is attached when delivered. During a modifier pass, the
+ * runtime checks pending layout changes just before a component record runs `onAttach` or `update`
+ * and once at the end, including on failure. A reused component record leaves changes pending.
+ * The runtime adopts layout values and their order as it reaches them. At each check it calls again
+ * if layout changed and either the resolved declaration differs or a node the manager receives was
+ * written. This includes changes from styles and departures.
+ * Swing calls [LayoutManager2.removeLayoutComponent] when parking removes a child.
+ *
+ * Until the modifier pass ends, the last publication can contain a layout node that detached earlier
+ * in that pass. A manager that lays out during the pass must skip nodes whose
+ * [isAttached][ParentLayoutNode.isAttached] is `false`.
  *
  * A layout manager that does not implement this interface receives ordinary `LayoutManager2` parent-data
  * registration and cannot accept remaining parent-layout elements.

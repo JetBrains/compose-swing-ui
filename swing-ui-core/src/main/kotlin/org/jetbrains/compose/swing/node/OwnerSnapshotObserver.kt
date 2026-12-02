@@ -1,6 +1,7 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.node
 
+import androidx.compose.runtime.CompositionLocal
 import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import java.util.Collections
@@ -10,11 +11,6 @@ import java.util.IdentityHashMap
  * The snapshot observer of one composition, which every attached node records its reads with, under a
  * scope of its own: a modifier node, or a component node. Created and started on first use, so a
  * composition that never observes holds none.
- *
- * A node's change callback can detach another node. Clearing that node's reads while [SnapshotStateObserver]
- * delivers changes can remove the group of reads it is iterating. Further callbacks for the detached node are
- * skipped immediately, and its reads are cleared when delivery ends. A node that observes again during delivery
- * records its reads under a new scope.
  *
  * @param onChangedExecutor runs the observer's change notifications, each through [deliver].
  */
@@ -28,22 +24,16 @@ internal class OwnerSnapshotObserver(
     /** Whether [observer] was created. */
     val isStarted: Boolean get() = lazyObserver.isInitialized()
 
-    /**
-     * The scope each node records its reads under, from its first read until [clear] drops them. The observer
-     * keeps a change it queued for a scope after [clear], so a node that observes again gets a new scope, and
-     * that change reaches no forwarder.
-     */
-    private val readScopes = IdentityHashMap<Any, ReadScope>()
+    /** The modifier nodes' read scopes and forwarders. */
+    private val modifiers = ScopeRegistry<SwingModifier.Node>(lazyObserver)
 
     /**
-     * One forwarder per distinct `onChanged` instance, by identity as the observer groups reads, kept while any
-     * modifier node observes under it: it drops a change reported for a node that is no longer attached or that
-     * [clear] has since dropped, which [clear] cannot withdraw once the observer has queued it.
+     * The component nodes' read scopes and forwarders, which one `onChanged` may share with [modifiers].
      */
-    private val modifierForwarders = IdentityHashMap<(Nothing) -> Unit, Forwarder<*>>()
+    private val components = ScopeRegistry<SwingComponentNode<*>>(lazyObserver)
 
-    /** The forwarders of component nodes, kept apart since one `onChanged` may serve both kinds. */
-    private val componentForwarders = IdentityHashMap<(Nothing) -> Unit, Forwarder<*>>()
+    private var queue: ObservedChanges? = null
+    private var localReads: ObservedCompositionLocalReads? = null
 
     /** Whether the observer is delivering changes, during which a cleared scope waits in [deferredClears]. */
     internal var isDelivering = false
@@ -52,94 +42,89 @@ internal class OwnerSnapshotObserver(
     /** The scopes cleared during a delivery, cleared from the observer when that delivery ends. */
     private val deferredClears: MutableSet<ReadScope> = Collections.newSetFromMap(IdentityHashMap())
 
-    /** The block [guardedBlock] runs next; read at its start, so a nested observation may replace it. */
-    private var pendingBlock: (() -> Unit)? = null
+    private val guardedReads = GuardedSnapshotReads(lazyObserver)
 
-    /** What [guardedBlock] caught, rethrown once the observer has restored its read state. */
-    private var failure: Throwable? = null
-
-    /** Created once so an observation allocates nothing; catches inside the observer's read scope. */
-    private val guardedBlock: () -> Unit = {
-        failure = runCatching { pendingBlock?.invoke() }.exceptionOrNull()
-    }
+    private val clearsNow: MutableSet<ReadScope>? get() = if (isDelivering) deferredClears else null
 
     /** Runs [block], recording its reads under the modifier [node] and [onChanged]. */
     fun <T : SwingModifier.Node> observeReads(
         node: T,
         onChanged: (T) -> Unit,
         block: () -> Unit,
-    ) = observeScopeReads(modifierForwarders, node, onChanged, SwingModifier.Node::isAttached, block)
+    ) {
+        observeScopeReads(modifiers, node, onChanged, SwingModifier.Node::isAttached, block)
+    }
 
     /** Runs [block], recording its reads under the component [node] and [onChanged]. */
     fun <N : SwingComponentNode<*>> observeReads(
         node: N,
         onChanged: (N) -> Unit,
         block: () -> Unit,
-    ) = observeScopeReads(componentForwarders, node, onChanged, SwingComponentNode<*>::isAttached, block)
+    ) {
+        observeScopeReads(components, node, onChanged, SwingComponentNode<*>::isAttached, block)
+    }
 
+    /** Runs [block], recording its reads under [registry]'s scope for [node] and [onChanged]. */
     private fun <T : Any> observeScopeReads(
-        forwarders: IdentityHashMap<(Nothing) -> Unit, Forwarder<*>>,
+        registry: ScopeRegistry<in T>,
         node: T,
         onChanged: (T) -> Unit,
         isAttached: (T) -> Boolean,
         block: () -> Unit,
     ) {
-        @Suppress("UNCHECKED_CAST") // Each forwarder is stored under its onChanged, in its kind's map.
-        val forwarder = forwarders.getOrPut(onChanged) { Forwarder(onChanged, isAttached) } as Forwarder<T>
-        val scope = readScopes.getOrPut(node) { ReadScope(node) }
+        val forwarder =
+            registry.forwarders.getOrPut(onChanged) {
+                Forwarder(onChanged, isAttached, guardedReads) { checkNotNull(queue) }
+            }
+        val scope = registry.scopes.getOrPut(node) { ReadScope(node) }
         forwarder.scopes += scope
-        pendingBlock = block
-        try {
-            observer.observeReads(scope, forwarder, guardedBlock)
+        val reads = recordingLocalReads { guardedReads.observe(scope, forwarder, block) }
+        forwarder.observeLocalValues(scope, reads)
+    }
+
+    /** Runs [block] so a composition local it reads is recorded, and returns the reads, or `null` if it read none. */
+    private inline fun recordingLocalReads(block: () -> Unit): ObservedCompositionLocalReads? {
+        val outer = activeObservation.get()
+        val outerReads = localReads
+        activeObservation.set(this)
+        localReads = null
+        return try {
+            block()
+            localReads
         } finally {
-            pendingBlock = null
-        }
-        failure?.let {
-            failure = null
-            throw it
+            localReads = outerReads
+            activeObservation.set(outer)
         }
     }
 
     /** Drops every read recorded under the modifier [node], without creating the observer where none was created. */
-    fun clear(node: SwingModifier.Node) = clearScope(modifierForwarders, node)
+    fun clear(node: SwingModifier.Node) = modifiers.clear(node, clearsNow)
 
-    /** Drops every read recorded under the component [node], without creating the observer where none was created. */
-    fun clear(node: SwingComponentNode<*>) = clearScope(componentForwarders, node)
-
-    private fun clearScope(
-        forwarders: IdentityHashMap<(Nothing) -> Unit, Forwarder<*>>,
-        node: Any,
-    ) {
-        val scope = readScopes.remove(node) ?: return
-        if (isDelivering) {
-            // A forwarder left empty stays, so a node observing again before the delivery ends reuses its group.
-            forwarders.values.forEach { it.scopes.remove(scope) }
-            deferredClears += scope
-            return
-        }
-        observer.clear(scope)
-        forwarders.values.removeIf { forwarder ->
-            forwarder.scopes.remove(scope)
-            forwarder.scopes.isEmpty()
-        }
-    }
+    /** Drops every read recorded under the component [node]. */
+    fun clear(node: SwingComponentNode<*>) = components.clear(node, clearsNow)
 
     /**
      * Runs [callback], deferring read removal until the outermost delivery ends, even if a callback throws.
      * Empty forwarders are retained during delivery so a node observing again can reuse its callback group.
      */
-    fun deliver(callback: () -> Unit) {
+    fun deliver(
+        queuedChanges: ObservedChanges,
+        callback: () -> Unit,
+    ) {
         val outer = isDelivering
+        val outerQueue = queue
         isDelivering = true
+        queue = queuedChanges
         try {
             callback()
         } finally {
+            queue = outerQueue
             isDelivering = outer
             if (!outer && deferredClears.isNotEmpty()) {
                 observer.clearIf { it in deferredClears }
                 deferredClears.clear()
-                modifierForwarders.values.removeIf { it.scopes.isEmpty() }
-                componentForwarders.values.removeIf { it.scopes.isEmpty() }
+                modifiers.dropEmptyForwarders()
+                components.dropEmptyForwarders()
             }
         }
     }
@@ -149,10 +134,99 @@ internal class OwnerSnapshotObserver(
         if (isStarted) {
             observer.stop()
             observer.clear()
-            modifierForwarders.clear()
-            componentForwarders.clear()
-            readScopes.clear()
+            modifiers.clearAll()
+            components.clearAll()
             deferredClears.clear()
+        }
+    }
+
+    companion object {
+        private val activeObservation = ThreadLocal<OwnerSnapshotObserver>()
+
+        val isObservingReads: Boolean get() = activeObservation.get() != null
+
+        fun <T> readLocal(
+            node: SwingModifier.Node?,
+            holder: SwingNodeHolder<*>,
+            local: CompositionLocal<T>,
+        ): T {
+            val observation = activeObservation.get()
+            if (node != null) node.localReadMode = node.localReadMode.afterRead(observed = observation != null)
+            if (observation == null) return holder.compositionLocalMap[local]
+            val reads = observation.localReads ?: ObservedCompositionLocalReads().also { observation.localReads = it }
+            return reads.read(holder, local)
+        }
+    }
+}
+
+/**
+ * The scope each node of one kind records its reads under, from its first read until [clear] drops them, and the
+ * forwarders of that kind. The observer keeps a change it queued for a scope after [clear], so a node that observes
+ * again gets a new scope, and that change reaches no forwarder.
+ *
+ * Forwarders are one per distinct `onChanged` instance, by identity as the observer groups reads, kept while any node
+ * observes under it: one drops a change reported for a node that is no longer attached or that [clear] has since
+ * dropped, which [clear] cannot withdraw once the observer has queued it.
+ */
+private class ScopeRegistry<T>(
+    private val lazyObserver: Lazy<SnapshotStateObserver>,
+) {
+    val scopes = IdentityHashMap<T, ReadScope>()
+    val forwarders = IdentityHashMap<(Nothing) -> Unit, Forwarder<*>>()
+
+    /**
+     * Drops [node]'s scope. With [deferred] set, the scope waits there to be cleared from the observer, and a
+     * forwarder left empty stays, so a node observing again before then reuses its group.
+     */
+    fun clear(
+        node: T,
+        deferred: MutableSet<ReadScope>?,
+    ) {
+        val scope = scopes.remove(node) ?: return
+        if (deferred == null) lazyObserver.value.clear(scope)
+        forwarders.values.removeIf { forwarder ->
+            forwarder.remove(scope)
+            deferred == null && forwarder.scopes.isEmpty()
+        }
+        deferred?.add(scope)
+    }
+
+    fun dropEmptyForwarders() {
+        forwarders.values.removeIf { it.scopes.isEmpty() }
+    }
+
+    fun clearAll() {
+        forwarders.clear()
+        scopes.clear()
+    }
+}
+
+/** Catches inside the read scope so the observer restores it before a failure leaves. */
+private class GuardedSnapshotReads(
+    private val observer: Lazy<SnapshotStateObserver>,
+) : () -> Unit {
+    private var block: (() -> Unit)? = null
+    private var failure: Throwable? = null
+
+    override fun invoke() {
+        failure = runCatching { checkNotNull(block).invoke() }.exceptionOrNull()
+    }
+
+    fun observe(
+        scope: ReadScope,
+        onChanged: (ReadScope) -> Unit,
+        block: () -> Unit,
+    ) {
+        val previous = this.block
+        this.block = block
+        try {
+            observer.value.observeReads(scope, onChanged, this)
+        } finally {
+            this.block = previous
+        }
+        failure?.let {
+            failure = null
+            throw it
         }
     }
 }
@@ -160,7 +234,15 @@ internal class OwnerSnapshotObserver(
 /** The reads of one [node] from its first read until they are cleared. */
 private class ReadScope(
     val node: Any,
-)
+) {
+    val holder: SwingNodeHolder<*>?
+        get() =
+            when (node) {
+                is SwingModifier.Node -> node.holder
+                is SwingNodeHolder<*> -> node
+                else -> null
+            }
+}
 
 /**
  * Calls [onChanged] with the node of a scope that is still attached and still observes under it, recording the scopes
@@ -169,13 +251,77 @@ private class ReadScope(
 private class Forwarder<T : Any>(
     private val onChanged: (T) -> Unit,
     private val isAttached: (T) -> Boolean,
+    private val guardedReads: GuardedSnapshotReads,
+    private val queue: () -> ObservedChanges,
 ) : (ReadScope) -> Unit {
     val scopes: MutableSet<ReadScope> = Collections.newSetFromMap(IdentityHashMap())
+    private var localObservations: LocalObservations? = null
+    private val notifyScope: (ReadScope) -> Unit = ::notify
+
+    fun observeLocalValues(
+        scope: ReadScope,
+        reads: ObservedCompositionLocalReads?,
+    ) {
+        val previous = localObservations
+        if ((reads == null && previous == null) || scope !in scopes) return
+        val observations = previous ?: LocalObservations(guardedReads, this).also { localObservations = it }
+        observations.observe(scope, reads)
+    }
+
+    fun remove(scope: ReadScope) {
+        scopes.remove(scope)
+        localObservations?.remove(scope)
+    }
 
     override fun invoke(scope: ReadScope) {
+        queue().enqueue(SnapshotNotification(scope, notifyScope))
+    }
+
+    private fun notify(scope: ReadScope) {
         if (scope !in scopes) return
         @Suppress("UNCHECKED_CAST") // Only this forwarder's own observeReads records a scope under it, for a T.
         val target = scope.node as T
-        if (isAttached(target)) runReportingUncaught { onChanged(target) }
+        if (isAttached(target)) onChanged(target)
+    }
+
+    private data class SnapshotNotification(
+        private val scope: ReadScope,
+        private val notify: (ReadScope) -> Unit,
+    ) : ObservedChange {
+        override val holder: SwingNodeHolder<*>? get() = scope.holder
+
+        override fun run() = notify(scope)
+    }
+}
+
+/** Watches local values separately so map-only updates can be filtered without masking other snapshot reads. */
+private class LocalObservations(
+    private val guardedReads: GuardedSnapshotReads,
+    private val onChanged: (ReadScope) -> Unit,
+) : (ReadScope) -> Unit {
+    private val readsByScope = mutableMapOf<ReadScope, ObservedCompositionLocalReads>()
+
+    fun observe(
+        scope: ReadScope,
+        reads: ObservedCompositionLocalReads?,
+    ) {
+        if (reads == null) {
+            if (readsByScope.remove(scope) != null) guardedReads.observe(scope, this) {}
+        } else {
+            readsByScope[scope] = reads
+            guardedReads.observe(scope, this) { reads.observeValues() }
+        }
+    }
+
+    fun remove(scope: ReadScope) {
+        readsByScope.remove(scope)
+    }
+
+    override fun invoke(scope: ReadScope) {
+        val reads = readsByScope[scope] ?: return
+        var changed = false
+        // A new map can give a local a new state source while its value stays the same.
+        guardedReads.observe(scope, this) { changed = reads.observeValues() }
+        if (changed) onChanged(scope)
     }
 }

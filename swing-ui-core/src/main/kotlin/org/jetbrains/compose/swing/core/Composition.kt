@@ -14,10 +14,12 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.AfterValidationActions
 import org.jetbrains.compose.swing.node.ComponentUpdateBatch
 import org.jetbrains.compose.swing.node.NodeHolder
+import org.jetbrains.compose.swing.node.ObservedChanges
 import org.jetbrains.compose.swing.node.OwnerSnapshotObserver
 import org.jetbrains.compose.swing.node.SwingComponentNode
 import org.jetbrains.compose.swing.node.SwingCompositionOwner
 import org.jetbrains.compose.swing.node.SwingNodeHolder
+import org.jetbrains.compose.swing.node.TraversalKeys
 import org.jetbrains.compose.swing.node.attachedTo
 import org.jetbrains.compose.swing.node.deliverSnapshotChanges
 import org.jetbrains.compose.swing.node.sharedAfterValidationCoordinator
@@ -156,9 +158,8 @@ internal class SwingContentComposition internal constructor(
         private set
 
     /**
-     * The observer's callbacks run on the event dispatch thread: inline when the change is published
-     * there, which is where [GlobalSnapshotManager] publishes an ordinary write, and posted with
-     * `invokeLater` when a snapshot is applied on another thread.
+     * Snapshot notifications are collected on the event dispatch thread, inline when already there.
+     * Node callbacks wait for any pending apply to make its inputs available.
      */
     override val snapshotObserver: OwnerSnapshotObserver =
         OwnerSnapshotObserver { onChanged ->
@@ -168,6 +169,8 @@ internal class SwingContentComposition internal constructor(
                 SwingUtilities.invokeLater { deliverSnapshotChanges(onChanged) }
             }
         }
+
+    override val traversalKeys: TraversalKeys = TraversalKeys()
 
     override val styleCollector: StyleCollector by lazy(LazyThreadSafetyMode.NONE) { StyleCollector() }
 
@@ -192,7 +195,8 @@ internal class SwingContentComposition internal constructor(
         afterValidationActions.cancelAfterValidation(node)
 
     override fun settleNow() {
-        if (!updateBatch.isDrainingRestyles) parent.swingFrameClock()?.settleInPlace()
+        val clock = parent.swingFrameClock() ?: return
+        ObservedChanges.settle(clock::settleInPlace)
     }
 
     override val updateBatch: ComponentUpdateBatch = ComponentUpdateBatch()
@@ -211,6 +215,9 @@ internal class SwingContentComposition internal constructor(
         }
 
     private val composition = Composition(applier, parent)
+
+    override val hasPendingChanges: Boolean
+        get() = (composition as? ControlledComposition)?.hasPendingChanges == true
 
     /** Whether this composition records where it declared each component. */
     private val inspection = InspectionGate()

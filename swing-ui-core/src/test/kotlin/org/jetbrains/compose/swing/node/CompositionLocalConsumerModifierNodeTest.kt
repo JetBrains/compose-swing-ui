@@ -25,6 +25,9 @@ import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.interaction.onParent
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.NullSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.awt.Component
 import java.awt.Container
 import java.awt.Dimension
@@ -185,11 +188,17 @@ class CompositionLocalConsumerModifierNodeTest {
         assertEquals("changed", seen, "the parent lays the child out again with the new value")
     }
 
-    @Test
-    fun aChangedLocalStaticRepaintsTheParentLayingOutALayoutNode() = runComposeSwingTest {
+    @ParameterizedTest(name = "observed read first, or null for no reads: {0}")
+    @NullSource
+    @ValueSource(booleans = [false, true])
+    fun aChangedLocalStaticRepaintsTheParentLayingOutALayoutNode(observedFirst: Boolean?) = runComposeSwingTest {
         var value by mutableStateOf("hello")
+        var node: StaticReadingLayoutNode? = null
         val repaints = mutableListOf<Rectangle>()
         val layout = mockk<MeasurementLayoutManager>(relaxed = true)
+        every { layout.declareComponentLayout(any(), any(), any()) } answers {
+            node = thirdArg<List<ParentLayoutElement>>().filterIsInstance<StaticReadingLayoutNode>().singleOrNull()
+        }
         every { layout.preferredLayoutSize(any()) } answers { Dimension(120, 40) }
         every { layout.minimumLayoutSize(any()) } answers { Dimension() }
         every { layout.maximumLayoutSize(any()) } answers { Dimension(Int.MAX_VALUE, Int.MAX_VALUE) }
@@ -220,6 +229,16 @@ class CompositionLocalConsumerModifierNodeTest {
             .onParent()
             .assertIsOfType<JPanel>()
             .assertProperty(true, "the parent has an area to repaint") { width > 0 && height > 0 }
+        if (observedFirst != null) {
+            val layoutNode = assertNotNull(node)
+
+            fun readUnderObservation() {
+                layoutNode.observeReads({}) { assertEquals("hello", layoutNode.currentValueOf(LocalStatic)) }
+            }
+            if (observedFirst) readUnderObservation()
+            assertEquals("hello", layoutNode.currentValueOf(LocalStatic))
+            if (!observedFirst) readUnderObservation()
+        }
         repaints.clear()
 
         value = "changed"

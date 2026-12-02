@@ -315,6 +315,7 @@ class ModifierRecordWalkTest {
 
     @Test
     fun replacingALiveCallbackDoesNotReadCallbackIdentityDuringApply() = runComposeSwingTest {
+        val enabledEvent = "enabled"
         val calls = mutableListOf<Int>()
         val identityReads = mutableListOf<Int>()
         val registration =
@@ -322,9 +323,9 @@ class ModifierRecordWalkTest {
                 adapter = { callback -> PropertyChangeListener { callback.report { payload -> payload.dispatch() } } },
                 registration =
                     ListenerRegistration<JLabel, PropertyChangeListener>(
-                        "enabled",
-                        { label, listener -> label.addPropertyChangeListener("enabled", listener) },
-                        { label, listener -> label.removePropertyChangeListener("enabled", listener) },
+                        enabledEvent,
+                        { label, listener -> label.addPropertyChangeListener(enabledEvent, listener) },
+                        { label, listener -> label.removePropertyChangeListener(enabledEvent, listener) },
                     ),
                 CallbackPayload::callback,
             )
@@ -339,7 +340,7 @@ class ModifierRecordWalkTest {
             )
         }
         val child = onNodeOfType<JLabel>().fetch()
-        val listener = child.getPropertyChangeListeners("enabled").single()
+        val listener = child.getPropertyChangeListeners(enabledEvent).single()
         child.isEnabled = false
         assertEquals(listOf(0), calls)
 
@@ -347,7 +348,7 @@ class ModifierRecordWalkTest {
         awaitIdle()
 
         assertEquals(emptyList(), identityReads)
-        assertSame(listener, child.getPropertyChangeListeners("enabled").single())
+        assertSame(listener, child.getPropertyChangeListeners(enabledEvent).single())
         child.isEnabled = true
         assertEquals(listOf(0, 1), calls)
     }

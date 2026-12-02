@@ -20,6 +20,8 @@ internal class TestCompositionOwner internal constructor(
     override val snapshotObserver: OwnerSnapshotObserver =
         OwnerSnapshotObserver { onChanged -> deliverSnapshotChanges(onChanged) }
 
+    override val traversalKeys: TraversalKeys = TraversalKeys()
+
     override val styleCollector: StyleCollector by lazy(LazyThreadSafetyMode.NONE) { StyleCollector() }
 
     override var isReleased: Boolean = false

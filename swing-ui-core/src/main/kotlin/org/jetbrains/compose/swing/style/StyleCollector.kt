@@ -4,14 +4,16 @@ package org.jetbrains.compose.swing.style
 import androidx.compose.runtime.CompositionLocal
 import org.jetbrains.compose.swing.layout.ParentDataModifier
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
-import org.jetbrains.compose.swing.modifier.PropertyElement
+import org.jetbrains.compose.swing.modifier.ComponentProperty
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.requireSingleElementRole
-import org.jetbrains.compose.swing.node.SwingNodeHolder
-import org.jetbrains.compose.swing.node.forEachStyle
-import org.jetbrains.compose.swing.node.forEachStyleReversed
+import org.jetbrains.compose.swing.node.readCompositionLocal
+import org.jetbrains.compose.swing.node.visitAncestorNodes
 import org.jetbrains.compose.swing.util.fastFirstOrNull
 import org.jetbrains.compose.swing.util.fastForEach
+import org.jetbrains.compose.swing.util.fastForEachReversed
+import java.awt.Component
+import javax.swing.plaf.UIResource
 
 /**
  * Collects one resolve of a style node's style into a [StyleCollection], one element per property in write order, the
@@ -34,8 +36,7 @@ internal class StyleCollector : NestedStyleProviderScope {
     /** A cleared collection a collect takes, so one owner allocates one for the collects that do not overlap. */
     private var spare: Collected? = null
 
-    /** The nearest publisher above the component, where the walk for nested styles and locals starts. */
-    private var publisher: SwingNodeHolder<*>? = null
+    private val ancestorStyles = ArrayList<StyleNode>()
 
     /** The nested keys running, innermost last. */
     private val blockKeys = ArrayList<NestedStyleKey<*>>()
@@ -47,17 +48,15 @@ internal class StyleCollector : NestedStyleProviderScope {
     private var defaultKind: SwingStyleKind<*, *>? = null
 
     /**
-     * Collects [node]'s [element] with the publishers from [publisher] up, and returns what it wrote. The caller
+     * Collects [node]'s [element] with its ancestor styles and returns what it wrote. The caller
      * [releases][StyleCollection.release] the result once it has read it, which may run other collects.
      *
      * @param node the consumer whose style is resolved.
      * @param element the declaration to collect for this resolve.
-     * @param publisher the nearest ancestor providing styles, or `null` at a style root.
      */
     fun collect(
         node: StyleNode,
         element: StyleElement<*, *>,
-        publisher: SwingNodeHolder<*>?,
     ): StyleCollection {
         check(this.node == null) {
             "A style collect started while the collect of another style node is running. " +
@@ -66,17 +65,23 @@ internal class StyleCollector : NestedStyleProviderScope {
         val result = spare ?: Collected()
         spare = null
         this.node = node
-        this.publisher = publisher
         collected = result
         try {
+            checkNotNull(node.holder).visitAncestorNodes(StyleTraversalKey) { style ->
+                check(style is StyleNode) { "Style traversal key belongs to a style node" }
+                if (style.readPublication { published -> published !== ProvidedStyles.Empty }) {
+                    ancestorStyles += style
+                }
+                true
+            }
             val scope = element.execute(node.reusableScope(element), this) { scopeFor(node) }
             // A component that declares no style keeps inheriting through Swing; it takes only AllComponents.
-            if (element !== UnstyledComponent) inheritLocals(checkNotNull(node.holder).component.javaClass)
+            if (element !== UnstyledComponent) inheritLocals(checkNotNull(node.holder).component)
             result.scope = scope
             return result
         } finally {
             this.node = null
-            this.publisher = null
+            ancestorStyles.clear()
             collected = null
             blockKeys.clear()
             localProvider = null
@@ -90,7 +95,8 @@ internal class StyleCollector : NestedStyleProviderScope {
                     if (this@StyleCollector.node === owner) {
                         with(this@StyleCollector) { currentValue }
                     } else {
-                        owner.localMap[this]
+                        this@StyleCollector.node?.readsCompositionLocals = true
+                        checkNotNull(owner.holder).readCompositionLocal(this)
                     }
         }
 
@@ -98,29 +104,24 @@ internal class StyleCollector : NestedStyleProviderScope {
      * Writes each local the nearest styled ancestor that set it provided, where the component's own style did not
      * set its property. A local set to `null` stops the walk for that property.
      */
-    private fun inheritLocals(componentClass: Class<*>) {
+    private fun inheritLocals(component: Component) {
         var stopped: Set<String>? = null
-        var node = publisher
-        while (node != null) {
-            val ancestor = node
-            ancestor.modifierState?.forEachStyleReversed(ancestor) { style ->
-                val locals = style.providedStyles.locals
-                for ((key, local) in locals) {
-                    if (
-                        checkNotNull(collected) { "A style property was provided outside a collect" }.declarations.any {
-                            it.key == key
-                        } || stopped?.contains(key) == true
-                    ) {
-                        continue
-                    }
-                    if (local.element == null) {
-                        stopped = stopped.orEmpty() + key
-                    } else if (local.element.handles(componentClass)) {
-                        checkNotNull(collected).declare(local.element)
-                    }
+        ancestorStyles.fastForEach { style ->
+            val locals = style.readPublication { it.locals }
+            for ((key, local) in locals) {
+                if (
+                    checkNotNull(collected) { "A style property was provided outside a collect" }.declarations.any {
+                        it.descriptor.name == key
+                    } || stopped?.contains(key) == true
+                ) {
+                    continue
+                }
+                if (local.element == null) {
+                    stopped = stopped.orEmpty() + key
+                } else if (local.element.descriptor.handles(component)) {
+                    declare(local.element)
                 }
             }
-            node = ancestor.publisherAbove
         }
     }
 
@@ -133,7 +134,7 @@ internal class StyleCollector : NestedStyleProviderScope {
         scope: S,
         appliesAllComponents: Boolean,
     ) {
-        if (appliesAllComponents) applyProvidedFrom(publisher, scope, AllComponents)
+        if (appliesAllComponents) applyProvidedStyles(scope, AllComponents)
         val previous = defaultKind
         defaultKind = kind
         try {
@@ -153,7 +154,7 @@ internal class StyleCollector : NestedStyleProviderScope {
 
     fun writeElement(element: SwingModifier.Element) = checkNotNull(collected).write(element)
 
-    fun declare(property: PropertyElement<*, *>) = checkNotNull(collected).declare(property)
+    fun declare(element: ComponentProperty<*>) = checkNotNull(collected).declare(element)
 
     /**
      * Declares [element] on this component and provides [local] to descendants.
@@ -162,23 +163,18 @@ internal class StyleCollector : NestedStyleProviderScope {
      * @param local the inherited declaration, with a `null` element to stop inheritance.
      */
     fun declareLocal(
-        element: PropertyElement<*, *>,
+        element: ComponentProperty<*>,
         local: ProvidedLocal,
     ) {
         declare(element)
-        checkNotNull(collected).locals[element.name] = local
+        checkNotNull(collected).locals[element.descriptor.name] = local
     }
 
     override val <T> CompositionLocal<T>.currentValue: T
         get() {
             val reading = checkNotNull(node) { "A composition local was read outside a collect" }
-            val provider = localProvider
-            return if (provider == null) {
-                reading.readsCompositionLocals = true
-                checkNotNull(reading.holder) { "Node is not attached" }.compositionLocalMap[this]
-            } else {
-                provider.localMap[this]
-            }
+            reading.readsCompositionLocals = true
+            return checkNotNull((localProvider ?: reading).holder).readCompositionLocal(this)
         }
 
     /** Runs the styles the ancestors provide for [key] against this scope, farthest first. */
@@ -188,19 +184,15 @@ internal class StyleCollector : NestedStyleProviderScope {
             "applyNestedStyle($key) runs inside a provideNestedStyle block for $key, which it would run again " +
                 "without end. Remove applyNestedStyle($key) from that block."
         }
-        this@StyleCollector.applyProvidedFrom(this@StyleCollector.publisher, this, key)
+        this@StyleCollector.applyProvidedStyles(this, key)
     }
 
-    /** Runs the styles [node] and the publishers above it provide for [key] against [consumer], farthest first. */
-    private fun applyProvidedFrom(
-        node: SwingNodeHolder<*>?,
+    private fun applyProvidedStyles(
         consumer: ComponentStyleScope,
         key: NestedStyleKey<*>,
     ) {
-        if (node == null) return
-        applyProvidedFrom(node.publisherAbove, consumer, key)
-        node.modifierState?.forEachStyle(node) { style ->
-            val styles = style.providedStyles.nested[key]?.value
+        ancestorStyles.fastForEachReversed { style ->
+            val styles = style.readPublication { it.nested[key] }?.value
             if (styles != null) {
                 val outerProvider = localProvider
                 blockKeys.add(key)
@@ -234,7 +226,7 @@ internal class StyleCollector : NestedStyleProviderScope {
 
     /** The collection a collect of this collector writes into, recycled through [spare] once released. */
     private inner class Collected : StyleCollection {
-        override val declarations = ArrayList<PropertyElement<*, *>>()
+        override val declarations = ArrayList<ComponentProperty<*>>()
 
         override val properties: List<SwingModifier.NodeElement<*, *>> get() = propertyElements
 
@@ -256,10 +248,30 @@ internal class StyleCollector : NestedStyleProviderScope {
          * Records [element] as the last descriptor declaration for its key, refusing it where a custom element of
          * the key refuses a second different declaration.
          */
-        fun declare(element: PropertyElement<*, *>) {
-            element.requireRedeclarationAllowed(propertyElements.fastFirstOrNull { it.key == element.key })
-            declarations.removeAll { it.key == element.key }
+        fun declare(element: ComponentProperty<*>) {
+            val name = element.descriptor.name
+            val previous = propertyElements.fastFirstOrNull { it.key == name }
+            check(previous == null || previous.allowsRedeclaration) { redeclarationMessage(name) }
+            declarations.removeAll { it.descriptor.name == name }
             declarations.add(element)
+        }
+
+        private fun redeclarationMessage(name: String) =
+            "$name is declared twice on this component with different values; a component holds one: declare it once."
+
+        /** Refuses [element] where it replaces a declaration of its key that either side disallows replacing. */
+        private fun requireRedeclarationAllowed(
+            element: SwingModifier.NodeElement<*, *>,
+            previous: SwingModifier.NodeElement<*, *>?,
+            declaredBefore: Boolean,
+        ) {
+            val refused =
+                if (previous != null) {
+                    !(element.allowsRedeclaration && previous.allowsRedeclaration) && element != previous
+                } else {
+                    declaredBefore && !element.allowsRedeclaration
+                }
+            check(!refused) { redeclarationMessage(element.name) }
         }
 
         /** Records [element] as the last write for its key; rejects additive elements and parent data modifiers. */
@@ -272,9 +284,11 @@ internal class StyleCollector : NestedStyleProviderScope {
                             "collapse with another of its key. Declare it in the component's modifier instead."
                     }
                     val key = element.key
-                    element.requireRedeclarationAllowed(
-                        propertyElements.fastFirstOrNull { it.key == key }
-                            ?: declarations.fastFirstOrNull { it.key == key },
+                    val previous = propertyElements.fastFirstOrNull { it.key == key }
+                    requireRedeclarationAllowed(
+                        element,
+                        previous,
+                        previous == null && declarations.fastFirstOrNull { it.descriptor.name == key } != null,
                     )
                     propertyElements.removeAll { it.key == key }
                     propertyElements.add(element)
@@ -311,7 +325,7 @@ internal class StyleCollector : NestedStyleProviderScope {
 /** What a collect wrote, which its caller reads until it [releases][release] it. */
 internal interface StyleCollection {
     /** Descriptor-backed declarations in write order, with the last declaration of each key retained. */
-    val declarations: List<PropertyElement<*, *>>
+    val declarations: List<ComponentProperty<*>>
 
     /** The elements, by element key, in write order, the last write of a property winning. */
     val properties: List<SwingModifier.NodeElement<*, *>>
@@ -333,7 +347,30 @@ internal interface StyleCollection {
 }
 
 /** A local's winning property and its element, or `null` to stop inheritance. */
-internal data class ProvidedLocal(
+internal class ProvidedLocal(
     val property: SwingStyleProperty<*>,
-    val element: PropertyElement<*, *>?,
-)
+    val element: ComponentProperty<*>?,
+) {
+    override fun equals(other: Any?): Boolean =
+        this === other ||
+            (other is ProvidedLocal && property === other.property && sameDeclaration(element, other.element))
+
+    override fun hashCode(): Int =
+        31 * (31 * System.identityHashCode(property) + System.identityHashCode(element?.descriptor)) +
+            (element?.value?.hashCode() ?: 0)
+}
+
+internal fun sameDeclaration(
+    a: ComponentProperty<*>?,
+    b: ComponentProperty<*>?,
+): Boolean = a === b || (b != null && a?.let { it.sameOptions(b) && sameValue(it.value, b.value) } == true)
+
+private fun ComponentProperty<*>.sameOptions(other: ComponentProperty<*>): Boolean {
+    val sameWriter = descriptor === other.descriptor && rewriteOn == other.rewriteOn
+    return sameWriter && restores == other.restores && alsoOverwrites == other.alsoOverwrites
+}
+
+private fun <V> sameValue(
+    a: V,
+    b: V,
+): Boolean = a == b && (a is UIResource) == (b is UIResource)

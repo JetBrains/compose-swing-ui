@@ -388,9 +388,7 @@ internal class CallbackPropertyWrites(
     ): Long {
         var first = 0L
         (style?.applyingComponentRecords ?: records).fastForEach { record ->
-            if (record is ComponentNodeRecord<*, *> && record.isAttached &&
-                record.isStandingFor(ComponentNodeType, style)
-            ) {
+            if (record is ComponentNodeRecord<*, *> && record.isStandingFor(ComponentNodeType, style)) {
                 val node = record.node
                 node.declared?.positionRewrite(ordering)
                 (node as? PropertyNode<*, *>)?.positionRewrite(ordering)
@@ -503,7 +501,7 @@ internal val ComponentNodeRecord<*, *>.managesPropertyList: Boolean
     get() = node !is StyleNode && node.propertyDeclarations != null
 
 private val ComponentNodeRecord<*, *>.replaysListOnly: Boolean
-    get() = managesPropertyList && !node.localReadChanged && elementHeldProperties.isEmpty()
+    get() = managesPropertyList && !node.needsLocalRefresh && !needsUpdate && elementHeldProperties.isEmpty()
 
 internal val NodeRecord<*, *>?.declaresPropertyList: Boolean
     get() = this is ComponentNodeRecord<*, *> && node.propertyDeclarations?.hasEntries == true
@@ -581,9 +579,7 @@ private fun NodeRecords.visitComponentRecords(
     stopAt: (ComponentNodeRecord<*, *>) -> Boolean,
 ): Boolean {
     order.fastForEach { record ->
-        if (record is ComponentNodeRecord<*, *> && record.isAttached &&
-            record.isStandingFor(ComponentNodeType, declaringNode)
-        ) {
+        if (record is ComponentNodeRecord<*, *> && record.isStandingFor(ComponentNodeType, declaringNode)) {
             val shouldStop =
                 stopAt(record) ||
                     (record.node as? StyleNode)?.let { style ->
@@ -607,9 +603,7 @@ internal fun SwingModifierState.reassertPropertiesAfter(source: SwingModifier.Co
     var passed = false
     val order = if (style == null) ordered else style.applyingComponentRecords
     (order ?: records).fastForEach { record ->
-        if (record is ComponentNodeRecord<*, *> && record.isAttached &&
-            record.isStandingFor(ComponentNodeType, declaringNode)
-        ) {
+        if (record is ComponentNodeRecord<*, *> && record.isStandingFor(ComponentNodeType, declaringNode)) {
             if (record === sourceRecord) {
                 passed = true
             } else if (passed && record.writesProperties) {

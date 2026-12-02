@@ -10,8 +10,8 @@ import javax.swing.plaf.UIResource
 
 /**
  * Declares [descriptor] on the component, [value] for as long as this declaration stands. A style declares a
- * property through [org.jetbrains.compose.swing.style.stylePropertyOf] or
- * [org.jetbrains.compose.swing.style.styleLocalOf], with the same rules. The property is
+ * property through [stylePropertyOf][org.jetbrains.compose.swing.style.stylePropertyOf] or
+ * [styleLocalOf][org.jetbrains.compose.swing.style.styleLocalOf], with the same rules. The property is
  * read as the declaration arrives and written back when the declaration leaves, so a widget that
  * outlives it carries what it did before.
  *
@@ -93,9 +93,6 @@ internal class PropertyElement<T : Component, V>(
     override val name: String get() = descriptor.name
 
     override val key: Any get() = descriptor.name
-
-    fun handles(componentClass: Class<*>): Boolean =
-        descriptor.targetType.isAssignableFrom(componentClass) && descriptor.handles(componentClass)
 
     override val declaredValues: Map<String, Any?> get() = mapOf(name to value)
 

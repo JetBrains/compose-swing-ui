@@ -65,7 +65,8 @@ public sealed class SwingComponentNode<out C : Component> {
 
 /**
  * Runs [block], recording its reads under this node, as [SwingModifier.Node.observeReads] does for a modifier
- * node; [onChanged] receives this node, on the Event Dispatch Thread.
+ * node. [onChanged] receives this node on the Event Dispatch Thread at the same point in the apply batch as
+ * modifier observers.
  *
  * @throws IllegalStateException if this node is not attached or the call is off the Event Dispatch Thread.
  */

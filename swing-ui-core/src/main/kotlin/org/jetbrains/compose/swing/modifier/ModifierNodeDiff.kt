@@ -278,9 +278,8 @@ internal class RecordReconciliation(
             val footprint = eventReplay(holder, record, orderedMode)
             val writeMode = if (footprint == null) orderedMode else WriteMode.RewriteEqual
             val writerChanged = wasWriter != isWriter
-            val rewrites = writerChanged || writeMode.rewritesEqual || record?.needsUpdate == true
-            if (record == null || rewrites || !record.reuse(element)) {
-                val changed = writerChanged || record?.element != element
+            if (record == null || rewrites(record, writerChanged, writeMode) || !record.reuse(element)) {
+                val changed = writerChanged || record?.node?.needsLocalRefresh == true || record?.element != element
                 val existing = current[index]
                 val written =
                     if (existing != null) {
@@ -308,6 +307,13 @@ internal class RecordReconciliation(
                 record is ComponentNodeRecord<*, *> && footprint.overlaps(records, record)
         return footprint.takeIf { matches }
     }
+
+    private fun rewrites(
+        record: NodeRecord<*, *>?,
+        writerChanged: Boolean,
+        mode: WriteMode,
+    ): Boolean =
+        writerChanged || mode.rewritesEqual || record?.needsUpdate == true || record?.node?.needsLocalRefresh == true
 
     private fun replayWritten(
         index: Int,
