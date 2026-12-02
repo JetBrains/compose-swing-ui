@@ -734,7 +734,7 @@ class VirtualSwingNodeRefusalTest {
                     parent.add(child)
                     return@SlotAttachment { parent.remove(child) }
                 },
-                group,
+                content = group,
             ).dispose()
         }
 

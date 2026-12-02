@@ -34,6 +34,7 @@ import java.awt.Component
 import javax.swing.JComponent
 import javax.swing.SwingUtilities
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * Client property key under which a component's [CompositionContext] is stored, so nested
@@ -141,6 +142,7 @@ internal class SwingContentComposition private constructor(
     private val parent: CompositionContext,
     private val root: SwingNodeHolder<*>,
     private val compositionDataHost: JComponent?,
+    effectContext: CoroutineContext,
     applierFactory: () -> AbstractApplier<out NodeHolder>,
     private val pendingUpdates: PendingUpdates,
 ) : SwingCompositionOwner,
@@ -150,11 +152,13 @@ internal class SwingContentComposition private constructor(
         parent: CompositionContext,
         root: SwingNodeHolder<*>,
         compositionDataHost: JComponent?,
+        effectContext: CoroutineContext = EmptyCoroutineContext,
         applierFactory: () -> AbstractApplier<out NodeHolder>,
     ) : this(
         parent,
         root,
         compositionDataHost,
+        effectContext,
         applierFactory,
         pendingUpdatesFor(ComponentUpdateBatch()) { deliver, onChanged ->
             if (SwingUtilities.isEventDispatchThread()) {
@@ -213,7 +217,7 @@ internal class SwingContentComposition private constructor(
 
     override val diagnostics: SwingCompositionDiagnostics? = parent.effectCoroutineContext[SwingCompositionDiagnostics]
 
-    override val coroutineContext: CoroutineContext = parent.effectCoroutineContext
+    override val coroutineContext: CoroutineContext = parent.effectCoroutineContext + effectContext
 
     // Built after everything a node reads through this owner, because the root attaches to this owner here and
     // the composition inserts nodes against it from its first pass. A construction that throws hands its caller

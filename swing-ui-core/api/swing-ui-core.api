@@ -94,7 +94,8 @@ public abstract interface annotation class org/jetbrains/compose/swing/annotatio
 }
 
 public final class org/jetbrains/compose/swing/core/CoreKt {
-	public static final fun OnDemandComposition (Landroidx/compose/runtime/CompositionContext;Ljava/awt/Container;Lorg/jetbrains/compose/swing/layout/SlotAttachment;Lkotlin/jvm/functions/Function2;)Lorg/jetbrains/compose/swing/core/OnDemandComposition;
+	public static final fun OnDemandComposition (Landroidx/compose/runtime/CompositionContext;Ljava/awt/Container;Lorg/jetbrains/compose/swing/layout/SlotAttachment;Lkotlin/coroutines/CoroutineContext;Lkotlin/jvm/functions/Function2;)Lorg/jetbrains/compose/swing/core/OnDemandComposition;
+	public static synthetic fun OnDemandComposition$default (Landroidx/compose/runtime/CompositionContext;Ljava/awt/Container;Lorg/jetbrains/compose/swing/layout/SlotAttachment;Lkotlin/coroutines/CoroutineContext;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lorg/jetbrains/compose/swing/core/OnDemandComposition;
 	public static final fun findRecomposer (Ljava/awt/Component;)Landroidx/compose/runtime/Recomposer;
 }
 
@@ -132,7 +133,8 @@ public final class org/jetbrains/compose/swing/core/MotionDurationScale$Key : ko
 
 public final class org/jetbrains/compose/swing/core/OnDemandComposition : kotlinx/coroutines/DisposableHandle {
 	public static final field $stable I
-	public fun <init> (Landroidx/compose/runtime/CompositionContext;Lkotlin/jvm/functions/Function2;)V
+	public fun <init> (Landroidx/compose/runtime/CompositionContext;Lkotlin/coroutines/CoroutineContext;Lkotlin/jvm/functions/Function2;)V
+	public synthetic fun <init> (Landroidx/compose/runtime/CompositionContext;Lkotlin/coroutines/CoroutineContext;Lkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun dispose ()V
 	public final fun recompose (Lkotlin/jvm/functions/Function0;)Ljava/awt/Component;
 }

@@ -4,32 +4,43 @@ package org.jetbrains.compose.swing.core
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionContext
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.swing.annotations.SwingComposable
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.layout.SlotAttachment
+import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.test.ComposeSwingTest
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.DynamicTest.dynamicTest
 import org.junit.jupiter.api.TestFactory
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.awt.Component
 import java.awt.Container
 import java.util.concurrent.Executors
 import javax.swing.JButton
 import javax.swing.JLabel
 import javax.swing.JPanel
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.fail
@@ -40,6 +51,123 @@ import kotlin.test.fail
  * returns `null` once disposed.
  */
 class OnDemandCompositionTest {
+    @ParameterizedTest(name = "placed={0}, suppliesEffectContext={1}")
+    @CsvSource("false, true", "true, true", "false, false", "true, false")
+    fun nodesUseTheSuppliedEffectContextOrInheritTheParentScale(
+        placed: Boolean,
+        suppliesEffectContext: Boolean,
+    ) = runComposeSwingTest {
+        lateinit var parentContext: CompositionContext
+        setContent { parentContext = rememberCompositionContext() }
+        val parentScale = assertNotNull(parentContext.effectCoroutineContext[MotionDurationScale])
+        val scale =
+            object : MotionDurationScale {
+                override val scaleFactor = 0f
+            }
+        val customElement = TestContextElement()
+        val effectContext = scale + customElement
+        var nodeContext: CoroutineContext? = null
+        var launchedEffectContext: CoroutineContext? = null
+        val host = JPanel()
+        val content:
+            @Composable @SwingComposable
+            () -> Unit = {
+                LaunchedEffect(Unit) {
+                    launchedEffectContext = coroutineContext
+                }
+                Label("content", modifier = ContextElement { nodeContext = it })
+            }
+        val composition =
+            when {
+                placed && suppliesEffectContext -> {
+                    OnDemandComposition(parentContext, host, addingTo(host), effectContext, content)
+                }
+
+                placed -> {
+                    OnDemandComposition(parentContext, host, addingTo(host), content = content)
+                }
+
+                suppliesEffectContext -> {
+                    OnDemandComposition(parentContext, effectContext, content)
+                }
+
+                else -> {
+                    OnDemandComposition(parentContext, content = content)
+                }
+            }
+        try {
+            awaitIdle()
+            val observedNodeContext = assertNotNull(nodeContext)
+            assertSame(if (suppliesEffectContext) scale else parentScale, observedNodeContext[MotionDurationScale])
+            assertSame(customElement.takeIf { suppliesEffectContext }, observedNodeContext[TestContextElement])
+            val observedEffectContext = assertNotNull(launchedEffectContext)
+            assertSame(parentScale, observedEffectContext[MotionDurationScale])
+            assertNull(observedEffectContext[TestContextElement])
+        } finally {
+            composition.dispose()
+        }
+    }
+
+    @ParameterizedTest(name = "placed={0}")
+    @CsvSource("false", "true")
+    fun nodesRunOnTheSuppliedFrameClock(placed: Boolean) = runComposeSwingTest {
+        lateinit var parentContext: CompositionContext
+        setContent { parentContext = rememberCompositionContext() }
+        val parentClock = assertNotNull(parentContext.effectCoroutineContext[MonotonicFrameClock])
+        val suppliedClock =
+            object : MonotonicFrameClock {
+                override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R = onFrame(0L)
+            }
+        var nodeContext: CoroutineContext? = null
+        val host = JPanel()
+        val content:
+            @Composable @SwingComposable
+            () -> Unit = {
+                Label("content", modifier = ContextElement { nodeContext = it })
+            }
+        val composition =
+            if (placed) {
+                OnDemandComposition(parentContext, host, addingTo(host), suppliedClock, content)
+            } else {
+                OnDemandComposition(parentContext, suppliedClock, content)
+            }
+        try {
+            awaitIdle()
+            assertSame(suppliedClock, assertNotNull(nodeContext)[MonotonicFrameClock])
+            assertNotSame(parentClock, suppliedClock)
+        } finally {
+            composition.dispose()
+        }
+    }
+
+    @Test
+    fun effectContextRejectsJobAndDispatcherBeforeContent() = runComposeSwingTest {
+        lateinit var parentContext: CompositionContext
+        setContent { parentContext = rememberCompositionContext() }
+        val job = Job()
+        try {
+            for ((context, rejectedType) in listOf(job to "Job", StandardTestDispatcher() to "CoroutineDispatcher")) {
+                for (placed in listOf(false, true)) {
+                    var composed = false
+                    val host = JPanel()
+                    val failure =
+                        assertFailsWith<IllegalArgumentException> {
+                            if (placed) {
+                                OnDemandComposition(parentContext, host, addingTo(host), context) { composed = true }
+                            } else {
+                                OnDemandComposition(parentContext, context) { composed = true }
+                            }
+                        }
+                    assertContains(failure.message.orEmpty(), rejectedType)
+                    assertEquals(false, composed)
+                    assertEquals(0, host.componentCount)
+                }
+            }
+        } finally {
+            job.cancel()
+        }
+    }
+
     @Test
     fun recomposeAnswersTheCurrentComponentAfterAStateWriteChangesIt() = runComposeSwingTest {
         lateinit var parentContext: CompositionContext
@@ -297,9 +425,9 @@ private enum class Constructor(
     ) -> OnDemandComposition,
 ) {
     Unplaced({ parent, host, content ->
-        OnDemandComposition(parent, content).also { composition -> composition.recompose {}?.let(host::add) }
+        OnDemandComposition(parent, content = content).also { composition -> composition.recompose {}?.let(host::add) }
     }),
-    Placed({ parent, host, content -> OnDemandComposition(parent, host, addingTo(host), content) }),
+    Placed({ parent, host, content -> OnDemandComposition(parent, host, addingTo(host), content = content) }),
 }
 
 /** Whether a disposal callback in the content throws while the composition is torn down. */
@@ -323,4 +451,27 @@ private enum class Operation(
 internal fun addingTo(host: Container): SlotAttachment<Container> = SlotAttachment<Container> { _, component, _ ->
     host.add(component)
     ({ host.remove(component) })
+}
+
+private class ContextNode(
+    private val observe: (CoroutineContext) -> Unit,
+) : SwingModifier.ComponentNode<Component>() {
+    override fun onAttach() {
+        observe(coroutineScope.coroutineContext)
+    }
+}
+
+private data class ContextElement(
+    val observe: (CoroutineContext) -> Unit,
+) : SwingModifier.NodeElement<Component, ContextNode>() {
+    override val name: String get() = "context"
+    override val targetType: Class<Component> get() = Component::class.java
+
+    override fun create(): ContextNode = ContextNode(observe)
+
+    override fun update(node: ContextNode) = Unit
+}
+
+private class TestContextElement : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<TestContextElement>
 }

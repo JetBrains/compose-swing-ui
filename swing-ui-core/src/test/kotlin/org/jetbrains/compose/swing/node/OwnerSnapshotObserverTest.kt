@@ -2,6 +2,7 @@
 package org.jetbrains.compose.swing.node
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +94,41 @@ class OwnerSnapshotObserverTest {
         awaitIdle()
 
         onNodeWithText("1").assertExists()
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("nodePasses")
+    fun aStateCreatedInANodePassReportsItsFirstWrite(inAPropertyResolve: Boolean) = runComposeSwingTest {
+        val trigger = mutableIntStateOf(0)
+        var created: MutableIntState? = null
+        val read = {
+            if (trigger.intValue > 0 && created == null) created = mutableIntStateOf(0)
+            "created ${created?.intValue}"
+        }
+        lateinit var node: RenderingNode
+        setContent {
+            Label(
+                "",
+                modifier =
+                    if (inAPropertyResolve) {
+                        SwingModifier then StateContributionElement(LabelText, read)
+                    } else {
+                        SwingModifier then RenderingElement { node = it }
+                    },
+            )
+        }
+        if (!inAPropertyResolve) {
+            node.render = read
+            node.refresh()
+        }
+        trigger.intValue = 1
+        awaitIdle()
+        onNodeWithText("created 0").assertExists()
+
+        checkNotNull(created).intValue = 5
+        awaitIdle()
+
+        onNodeWithText("created 5").assertExists()
     }
 
     @Test
@@ -502,6 +538,12 @@ class OwnerSnapshotObserverTest {
             Arguments.of(Named.of("as the first observation", false)),
             Arguments.of(Named.of("after another observation", true)),
         )
+
+        @JvmStatic
+        fun nodePasses(): List<Arguments> = listOf(
+            Arguments.of(Named.of("in a read-change callback", false)),
+            Arguments.of(Named.of("in a property resolve", true)),
+        )
     }
 }
 
@@ -529,6 +571,9 @@ private class RenderingNode :
 
     override fun onObservedReadsChanged() = refresh()
 }
+
+private val LabelText =
+    ComponentPropertyDescriptor<JLabel, String?>("text", { it.text }, { label, value -> label.text = value })
 
 private class StateContributionElement(
     private val property: ComponentPropertyDescriptor<*, String?>,

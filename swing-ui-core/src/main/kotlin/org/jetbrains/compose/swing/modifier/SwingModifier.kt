@@ -25,6 +25,7 @@
 
 package org.jetbrains.compose.swing.modifier
 
+import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.Stable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +33,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import org.jetbrains.compose.swing.annotations.InternalSwingUiApi
 import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
+import org.jetbrains.compose.swing.core.OnDemandComposition
 import org.jetbrains.compose.swing.core.checkEventDispatchThread
 import org.jetbrains.compose.swing.core.collectFailure
 import org.jetbrains.compose.swing.core.runEveryStep
@@ -189,8 +191,11 @@ public interface SwingModifier {
         public open val shouldAutoInvalidate: Boolean get() = true
 
         /**
-         * A scope that runs for as long as this node is attached, on the composition's own coroutine
-         * context and frame clock. Created on first access and cancelled once [onDetach] returns.
+         * A scope that runs for as long as this node is attached. By default, it uses the composition's
+         * coroutine context, including its frame clock. A [MonotonicFrameClock] supplied through
+         * [OnDemandComposition]'s `effectContext` takes precedence for this scope.
+         * The scope is canceled once
+         * [onDetach] returns.
          *
          * @throws IllegalStateException if this node is not attached.
          */

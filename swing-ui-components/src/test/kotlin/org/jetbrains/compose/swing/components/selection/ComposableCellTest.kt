@@ -9,6 +9,8 @@ import org.jetbrains.compose.swing.components.ComboBox
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.ScrollPane
+import org.jetbrains.compose.swing.core.MotionDurationScale
+import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.test.ComposeSwingTest
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onAllNodesOfType
@@ -29,9 +31,11 @@ import javax.swing.SwingUtilities
 import javax.swing.UIManager
 import javax.swing.plaf.metal.MetalLookAndFeel
 import javax.swing.plaf.nimbus.NimbusLookAndFeel
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -42,6 +46,20 @@ import kotlin.test.assertTrue
  * Cells render through the widget's installed renderer and reuse one component tree per cell body.
  */
 class ComposableCellTest {
+    @Test
+    fun cellNodesResolveMotionWithAZeroDurationScale() = runComposeSwingTest {
+        var observed: CoroutineContext? = null
+        setContent {
+            ListBox(items = listOf("x")) { item ->
+                Label(item, modifier = CellContextElement { observed = it })
+            }
+        }
+
+        onNodeOfType<JList<*>>().fetch<JList<String>>().renderCell(index = 0)
+
+        assertEquals(0f, assertNotNull(observed)[MotionDurationScale]?.scaleFactor)
+    }
+
     @Test
     fun recomposedRowContentUpdatesTheCell() = runComposeSwingTest {
         var items by mutableStateOf(listOf("draft"))
@@ -707,4 +725,23 @@ class ComposableCellTest {
         val textMessage: String,
         val rendererMessage: String?,
     )
+}
+
+private class CellContextNode(
+    private val observe: (CoroutineContext) -> Unit,
+) : SwingModifier.ComponentNode<Component>() {
+    override fun onAttach() {
+        observe(coroutineScope.coroutineContext)
+    }
+}
+
+private data class CellContextElement(
+    val observe: (CoroutineContext) -> Unit,
+) : SwingModifier.NodeElement<Component, CellContextNode>() {
+    override val name: String get() = "cellContext"
+    override val targetType: Class<Component> get() = Component::class.java
+
+    override fun create(): CellContextNode = CellContextNode(observe)
+
+    override fun update(node: CellContextNode) = Unit
 }

@@ -7,6 +7,7 @@ package org.jetbrains.compose.swing.core
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionContext
 import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.Job
 import org.jetbrains.compose.swing.annotations.SwingComposable
 import org.jetbrains.compose.swing.layout.ChildPlacement
 import org.jetbrains.compose.swing.layout.SlotAttachment
@@ -22,6 +23,9 @@ import java.awt.Component
 import java.awt.Container
 import java.awt.Rectangle
 import javax.swing.SwingUtilities
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * A composition of Swing `content` under `parent`, with no container of its own.
@@ -49,6 +53,7 @@ public class OnDemandComposition internal constructor(
     private val rootHolder: CreatedNodeHolder<Container>,
     /** Installs the top-level component and returns the action that removes it. */
     private val placement: SlotAttachment<Container>,
+    effectContext: CoroutineContext = EmptyCoroutineContext,
     content:
         @Composable @SwingComposable
         () -> Unit,
@@ -59,14 +64,18 @@ public class OnDemandComposition internal constructor(
      * Its refusals are those of [OnDemandComposition].
      *
      * @param parent the composition context this composition joins.
+     * @param effectContext elements added to the coroutine context of this composition's nodes.
+     *   `LaunchedEffect` and `rememberCoroutineScope` use the parent recomposer's context.
      * @param content content composed on construction, by [recompose], and when state it reads changes.
+     * @throws IllegalArgumentException if [effectContext] contains a [Job] or a [ContinuationInterceptor].
      */
     public constructor(
         parent: CompositionContext,
+        effectContext: CoroutineContext = EmptyCoroutineContext,
         content:
             @Composable @SwingComposable
             () -> Unit,
-    ) : this(parent, CreatedNodeHolder(Container()), RemovingFromItsParent, content)
+    ) : this(parent, CreatedNodeHolder(Container()), RemovingFromItsParent, effectContext, content)
 
     // Releases each component installed and not yet released, in the order installed.
     private val installed = LinkedHashMap<Component, () -> Unit>()
@@ -88,9 +97,16 @@ public class OnDemandComposition internal constructor(
 
     init {
         checkEventDispatchThread()
+        require(effectContext[Job] == null) {
+            "effectContext cannot contain a Job. The nodes run on the composition's own job and dispatcher."
+        }
+        require(effectContext[ContinuationInterceptor] == null) {
+            "effectContext cannot contain a CoroutineDispatcher or other ContinuationInterceptor. " +
+                "The nodes run on the composition's own job and dispatcher."
+        }
         rootHolder.childPlacement = ChildPlacement.Slots.withContent(content = rootAttachment)
         composition =
-            SwingContentComposition(parent, rootHolder, compositionDataHost = null) {
+            SwingContentComposition(parent, rootHolder, compositionDataHost = null, effectContext = effectContext) {
                 SwingApplier(rootHolder, rootSlotPolicy = RootSlotPolicy { requireOneTopLevelComponent() })
             }
         disposingOnFailure(::dispose) {
@@ -277,13 +293,17 @@ private val RemovingFromItsParent =
  *   requests.
  * @param placement installs the top-level component into [host], typed as [host] is, and returns the action
  *   that removes it.
+ * @param effectContext elements added to the coroutine context of this composition's nodes.
+ *   `LaunchedEffect` and `rememberCoroutineScope` use the parent recomposer's context.
  * @param content content composed on construction, by [OnDemandComposition.recompose], and when state it reads
  *   changes.
+ * @throws IllegalArgumentException if [effectContext] contains a [Job] or a [ContinuationInterceptor].
  */
 public fun <H : Container> OnDemandComposition(
     parent: CompositionContext,
     host: H,
     placement: SlotAttachment<H>,
+    effectContext: CoroutineContext = EmptyCoroutineContext,
     content:
         @Composable @SwingComposable
         () -> Unit,
@@ -292,5 +312,6 @@ public fun <H : Container> OnDemandComposition(
         parent,
         CreatedNodeHolder<Container>(host),
         { _, component, index -> placement.install(host, component, index) },
+        effectContext,
         content,
     )

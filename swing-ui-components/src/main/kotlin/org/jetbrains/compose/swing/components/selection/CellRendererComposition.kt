@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionContext
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
+import org.jetbrains.compose.swing.core.MotionDurationScale
 import org.jetbrains.compose.swing.core.OnDemandComposition
 import java.awt.Component
 import java.awt.Container
@@ -41,7 +42,7 @@ internal class CellRendererComposition(
     // The cell composition itself, mounted as this object is created and disposed by [dispose]. It joins
     // parentContext but is a separate controlled composition, driven synchronously by [render].
     private val composition: OnDemandComposition =
-        OnDemandComposition(parentContext) { Render(hasCellState, body) }
+        OnDemandComposition(parentContext, effectContext = NoCellMotion) { Render(hasCellState, body) }
 
     /**
      * Writes [hasCell] and the cell inputs through [writeInputs], then recomposes-and-applies this cell
@@ -100,3 +101,8 @@ private val EMPTY_CELL =
         minimumSize = Dimension()
         preferredSize = Dimension()
     }
+
+// A cell is painted once per row and never shown between renders, so its motion resolves at once.
+private object NoCellMotion : MotionDurationScale {
+    override val scaleFactor: Float get() = 0f
+}

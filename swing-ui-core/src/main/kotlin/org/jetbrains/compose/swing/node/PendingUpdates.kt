@@ -72,7 +72,11 @@ internal class PendingUpdates(
      */
     fun deliverObserved(onChanged: () -> Unit) {
         runEveryStep({ snapshotObserver.deliver(onChanged) }) {
-            if (!snapshotObserver.isDelivering && !isResolving) flush()
+            if (!snapshotObserver.isDelivering && !isResolving) {
+                flush()
+                // State an observer created reports its next write; pending writes advance the snapshot when sent.
+                if (!Snapshot.current.hasPendingChanges()) Snapshot.notifyObjectsInitialized()
+            }
         }
     }
 
@@ -121,9 +125,10 @@ internal class PendingUpdates(
                             runReportingUncaught { holder.resolveInvalidations() }
                         }
                 }
-                // What the resolves published reaches the descendants that read it before a setter's settle runs.
+                // What the resolves published reaches the descendants that read it before a setter's settle runs, and
+                // state they created reports its next write, as after a recomposer's apply.
                 if (pending.isEmpty()) {
-                    failure = collectFailure(failure) { Snapshot.sendApplyNotifications() }
+                    failure = collectFailure(failure) { Snapshot.notifyObjectsInitialized() }
                 }
             }
         } finally {
