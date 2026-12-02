@@ -2,7 +2,6 @@
 package org.jetbrains.compose.swing.components.text
 
 import org.jetbrains.annotations.Nls
-import org.jetbrains.compose.swing.text.TextRange
 import javax.swing.text.AttributeSet
 import javax.swing.text.Document
 

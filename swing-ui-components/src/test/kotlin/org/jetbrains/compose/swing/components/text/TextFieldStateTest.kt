@@ -17,7 +17,6 @@ import org.jetbrains.compose.swing.test.interaction.performTextInput
 import org.jetbrains.compose.swing.test.interaction.performTextReplacement
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
-import org.jetbrains.compose.swing.text.TextRange
 import org.junit.jupiter.api.Named
 import org.junit.jupiter.api.TestFactory
 import org.junit.jupiter.params.ParameterizedTest

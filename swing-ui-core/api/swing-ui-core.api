@@ -767,21 +767,6 @@ public final class org/jetbrains/compose/swing/style/SwingStyleProperty {
 public abstract interface class org/jetbrains/compose/swing/style/SwingStyleScope {
 }
 
-public final class org/jetbrains/compose/swing/text/TextRange {
-	public static final synthetic fun box-impl (J)Lorg/jetbrains/compose/swing/text/TextRange;
-	public static fun constructor-impl (II)J
-	public fun equals (Ljava/lang/Object;)Z
-	public static fun equals-impl (JLjava/lang/Object;)Z
-	public static final fun equals-impl0 (JJ)Z
-	public static final fun getEnd-impl (J)I
-	public static final fun getStart-impl (J)I
-	public fun hashCode ()I
-	public static fun hashCode-impl (J)I
-	public fun toString ()Ljava/lang/String;
-	public static fun toString-impl (J)Ljava/lang/String;
-	public final synthetic fun unbox-impl ()J
-}
-
 public abstract interface annotation class org/jetbrains/compose/swing/tooling/Preview : java/lang/annotation/Annotation {
 	public abstract fun height ()I
 	public abstract fun lookAndFeel ()Ljava/lang/String;

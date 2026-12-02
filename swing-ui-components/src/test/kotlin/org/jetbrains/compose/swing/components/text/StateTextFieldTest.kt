@@ -11,7 +11,6 @@ import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.test.interaction.performTextReplacement
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
-import org.jetbrains.compose.swing.text.TextRange
 import javax.swing.JTextField
 import javax.swing.text.PlainDocument
 import kotlin.test.Test

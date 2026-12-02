@@ -1,5 +1,5 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
-package org.jetbrains.compose.swing.text
+package org.jetbrains.compose.swing.components.text
 
 /**
  * A range of characters in a text document, expressed as a directional anchor([start])/caret([end])

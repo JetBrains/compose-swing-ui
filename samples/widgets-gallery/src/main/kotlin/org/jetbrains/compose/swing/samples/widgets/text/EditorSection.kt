@@ -20,6 +20,7 @@ import org.jetbrains.compose.swing.components.style.caretUpdatePolicy
 import org.jetbrains.compose.swing.components.style.highlights
 import org.jetbrains.compose.swing.components.text.TextArea
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.TextRange
 import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.layout.ColumnScope
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -28,7 +29,6 @@ import org.jetbrains.compose.swing.samples.widgets.SectionColumn
 import org.jetbrains.compose.swing.samples.widgets.SectionHeading
 import org.jetbrains.compose.swing.style.enabled
 import org.jetbrains.compose.swing.style.preferredSize
-import org.jetbrains.compose.swing.text.TextRange
 import org.jetbrains.compose.swing.tooling.Preview
 import java.awt.Color
 import java.awt.Dimension

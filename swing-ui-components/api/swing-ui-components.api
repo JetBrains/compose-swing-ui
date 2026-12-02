@@ -628,13 +628,13 @@ public final class org/jetbrains/compose/swing/components/text/DocumentState : a
 	public final fun edit (Lkotlin/jvm/functions/Function1;)V
 	public final fun getCanRedo ()Z
 	public final fun getCanUndo ()Z
-	public final fun getSelection-IYW-KFQ ()J
+	public final fun getSelection-k4IjzbE ()J
 	public final fun getText ()Ljava/lang/CharSequence;
 	public fun onAbandoned ()V
 	public fun onForgotten ()V
 	public fun onRemembered ()V
 	public final fun redo ()V
-	public final fun setSelection-XFT27GA (J)V
+	public final fun setSelection-gEniQAQ (J)V
 	public final fun setText (Ljava/lang/CharSequence;)V
 	public final fun undo ()V
 }
@@ -662,5 +662,20 @@ public final class org/jetbrains/compose/swing/components/text/TextComponentsKt 
 	public static final fun rememberDocumentState (Ljavax/swing/text/Document;Ljavax/swing/text/EditorKit;Landroidx/compose/runtime/Composer;II)Lorg/jetbrains/compose/swing/components/text/DocumentState;
 	public static final fun rememberDocumentState (Ljavax/swing/text/EditorKit;Ljava/lang/CharSequence;Landroidx/compose/runtime/Composer;II)Lorg/jetbrains/compose/swing/components/text/DocumentState;
 	public static final fun rememberFormattedValueState (Ljava/lang/Object;Landroidx/compose/runtime/Composer;II)Lorg/jetbrains/compose/swing/components/text/FormattedValueState;
+}
+
+public final class org/jetbrains/compose/swing/components/text/TextRange {
+	public static final synthetic fun box-impl (J)Lorg/jetbrains/compose/swing/components/text/TextRange;
+	public static fun constructor-impl (II)J
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (JLjava/lang/Object;)Z
+	public static final fun equals-impl0 (JJ)Z
+	public static final fun getEnd-impl (J)I
+	public static final fun getStart-impl (J)I
+	public fun hashCode ()I
+	public static fun hashCode-impl (J)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (J)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()J
 }
 

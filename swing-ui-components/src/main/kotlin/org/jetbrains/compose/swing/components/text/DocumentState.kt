@@ -16,7 +16,6 @@ import org.jetbrains.annotations.Nls
 import org.jetbrains.compose.swing.annotations.ContentType
 import org.jetbrains.compose.swing.components.modifier.binding
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.text.TextRange
 import java.beans.PropertyChangeListener
 import java.io.StringReader
 import javax.swing.JEditorPane

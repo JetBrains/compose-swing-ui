@@ -7,10 +7,10 @@ package org.jetbrains.compose.swing.components.style
 import org.jetbrains.compose.swing.components.modifier.listener.DocumentMirror
 import org.jetbrains.compose.swing.components.modifier.listener.attachSettlingDocumentListener
 import org.jetbrains.compose.swing.components.modifier.listener.detachSwappableDocumentListener
+import org.jetbrains.compose.swing.components.text.TextRange
 import org.jetbrains.compose.swing.modifier.RestorePolicy
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.style.stylePropertyOf
-import org.jetbrains.compose.swing.text.TextRange
 import org.jetbrains.compose.swing.util.fastForEach
 import javax.swing.event.DocumentEvent
 import javax.swing.text.Document
