@@ -9,12 +9,12 @@ import io.mockk.every
 import io.mockk.mockk
 import org.jetbrains.compose.swing.layout.MeasurementLayoutManager
 import org.jetbrains.compose.swing.node.SwingNode
-import org.jetbrains.compose.swing.style.OpaqueDescriptor
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onAllNodesOfType
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import java.awt.Dimension
+import javax.swing.JComponent
 import javax.swing.JPanel
 import kotlin.test.Test
 
@@ -58,7 +58,7 @@ class LayoutNodeHandOverTest {
                 // The property declared first changes with the layout elements, so the pass diffs the modifier.
                 val modifier =
                     SwingModifier
-                        .property(OpaqueDescriptor, value == "a")
+                        .property(Opaque, value == "a")
                         .then(Layout("${value}1"))
                         .then(Layout("${value}2"))
                 SwingNode(factory = { ListeningPanel() }, modifier = modifier)
@@ -66,7 +66,7 @@ class LayoutNodeHandOverTest {
                     factory = { ListeningPanel() },
                     modifier =
                         SwingModifier
-                            .property(OpaqueDescriptor, value == "a")
+                            .property(Opaque, value == "a")
                             .then(Layout("${value}1", autoInvalidates = false))
                             .then(Layout("${value}2", autoInvalidates = false)),
                 )
@@ -94,7 +94,7 @@ class LayoutNodeHandOverTest {
                 // The property declared first changes with the layout elements, so the pass diffs the modifier.
                 val modifier =
                     SwingModifier
-                        .property(OpaqueDescriptor, value == "a")
+                        .property(Opaque, value == "a")
                         .then(Layout("${value}1", autoInvalidates = value == "b"))
                         .then(Layout("${value}2", autoInvalidates = false))
                 SwingNode(factory = { ListeningPanel() }, modifier = modifier)
@@ -118,7 +118,7 @@ class LayoutNodeHandOverTest {
                 // The property declared first changes on the last pass only, which therefore diffs the modifier.
                 val modifier =
                     SwingModifier
-                        .property(OpaqueDescriptor, value != "c")
+                        .property(Opaque, value != "c")
                         .then(Layout(value, autoInvalidates = false))
                 SwingNode(factory = { ListeningPanel() }, modifier = modifier)
             }
@@ -165,7 +165,7 @@ class LayoutNodeHandOverTest {
             SwingNode(factory = { JPanel(measuringLayout()) }) {
                 SwingNode(
                     factory = { ListeningPanel() },
-                    modifier = SwingModifier.property(OpaqueDescriptor, pass > 1).then(Layout("l")).then(Additive("a")),
+                    modifier = SwingModifier.property(Opaque, pass > 1).then(Layout("l")).then(Additive("a")),
                 )
             }
         }
@@ -192,3 +192,10 @@ private fun measuringLayout(): MeasurementLayoutManager = mockk<MeasurementLayou
     every { minimumLayoutSize(any()) } returns Dimension()
     every { maximumLayoutSize(any()) } returns Dimension(Int.MAX_VALUE, Int.MAX_VALUE)
 }
+
+private val Opaque =
+    ComponentPropertyDescriptor<JComponent, Boolean>(
+        name = "opaque",
+        read = { it.isOpaque },
+        write = { component, value -> component.isOpaque = value },
+    )

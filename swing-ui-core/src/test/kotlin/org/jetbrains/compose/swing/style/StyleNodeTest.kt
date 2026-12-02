@@ -18,15 +18,14 @@ import org.jetbrains.compose.swing.fixtures.style.StyleableFixture
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.layout.parentProtocolOf
+import org.jetbrains.compose.swing.modifier.ComponentProperties
+import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
-import org.jetbrains.compose.swing.modifier.applyDeclaredModifier
+import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
+import org.jetbrains.compose.swing.modifier.listener.mouseListener
 import org.jetbrains.compose.swing.modifier.property
-import org.jetbrains.compose.swing.modifier.resetModifierState
-import org.jetbrains.compose.swing.node.CreatedNodeHolder
 import org.jetbrains.compose.swing.node.SwingNode
-import org.jetbrains.compose.swing.node.TestCompositionOwner
-import org.jetbrains.compose.swing.node.attachedTo
 import org.jetbrains.compose.swing.rawSwingTests
 import org.jetbrains.compose.swing.test.interaction.assertIsOfType
 import org.jetbrains.compose.swing.test.interaction.assertProperty
@@ -39,17 +38,22 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Component
 import java.awt.Container
 import java.awt.FlowLayout
+import java.awt.event.MouseAdapter
 import javax.swing.JButton
+import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JPanel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
+import kotlin.test.assertFalse
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 internal class StyleNodeTest {
     @Test
@@ -142,40 +146,59 @@ internal class StyleNodeTest {
     }
 
     @Test
-    fun aRejectedKindlessStyleProvidesNothingToAnExistingChild() = runComposeSwingTest {
-        val owner = TestCompositionOwner()
-        val target = object : Component() {}.apply { background = Color.BLUE }
-        val parent = CreatedNodeHolder(target).attachedTo(owner)
-        val child = CreatedNodeHolder(JLabel()).attachedTo(owner)
+    fun aRejectedKindlessStyleProvidesNothingToAnExistingChild() {
+        // An apply-phase throw leaves the composition unusable, so the harness teardown fails on the dead slot table.
+        // The outcomes are recorded inside the run, right after the rejection surfaces, and asserted outside it, so
+        // only the teardown failure is absorbed.
+        var targetBackground: Color? = null
+        var childTip: String? = null
+        var childTipAfter: String? = null
+        var before: List<Unit> = emptyList()
         val resolutions = ArrayList<Unit>()
-        child.parent = parent
-        parent.children += child
-        try {
-            child.applyDeclaredModifier(
-                SwingModifier.styleable(NestedProbe) {
-                    resolutions += Unit
-                },
-            )
-            val before = resolutions.toList()
-            val childTip = child.component.toolTipText
-            val failure =
-                assertFailsWith<RuntimeException> {
-                    parent.applyDeclaredModifier(
-                        SwingModifier.styleable {
-                            background(Color.RED)
-                            provideNestedStyle(Probes) { LabelToolTip.provide("rejected") }
+        assertFailsWith<ArrayIndexOutOfBoundsException> {
+            runComposeSwingTest {
+                var rejected by mutableStateOf(false)
+                setContent {
+                    SwingNode(
+                        factory = {
+                            object : Container() {
+                                init {
+                                    super.setBackground(Color.BLUE)
+                                    targetBackground = background
+                                }
+
+                                override fun setBackground(color: Color?) {
+                                    super.setBackground(color)
+                                    targetBackground = background
+                                }
+                            }
                         },
-                    )
+                        modifier =
+                            if (rejected) {
+                                SwingModifier.styleable {
+                                    background(Color.RED)
+                                    provideNestedStyle(Probes) { LabelToolTip.provide("rejected") }
+                                }
+                            } else {
+                                SwingModifier.styleable(PlainProbe) {}
+                            },
+                    ) {
+                        Label(text = "", modifier = SwingModifier.styleable(NestedProbe) { resolutions += Unit })
+                    }
                 }
-            assertEquals(Color.BLUE, target.background)
-            assertEquals(childTip, child.component.toolTipText, "the child receives no rejected nested style")
-            assertEquals(before, resolutions, "a rejected provider must not provide or restyle its child")
-            assertIs<IllegalArgumentException>(failure)
-        } finally {
-            child.resetModifierState()
-            parent.resetModifierState()
-            owner.dispose()
+                val child = onNodeOfType<JLabel>().fetch()
+                before = resolutions.toList()
+                childTip = child.toolTipText
+
+                rejected = true
+                assertFailsWith<IllegalArgumentException> { awaitIdle() }
+
+                childTipAfter = child.toolTipText
+            }
         }
+        assertEquals(Color.BLUE, targetBackground)
+        assertEquals(childTip, childTipAfter, "the child receives no rejected nested style")
+        assertEquals(before, resolutions, "a rejected provider must not provide or restyle its child")
     }
 
     @Test
@@ -213,6 +236,29 @@ internal class StyleNodeTest {
             }
         }
         assertEquals(Color.RED, target?.background)
+    }
+
+    @Test
+    fun incompatibleStyleTargetDetachesTheListenerAndPreservesTheMountedConstraint() = runComposeSwingTest {
+        val listener = object : MouseAdapter() {}
+        val listening = SwingModifier.mouseListener(listener).layoutConstraint(BorderLayout.NORTH)
+        val styled = SwingModifier.styleable(SwingStyle)
+        val layout = BorderLayout()
+        var replace by mutableStateOf(false)
+        setContent {
+            SwingNode(factory = { JPanel(layout) }) {
+                SwingNode(factory = ::AwtOnlyComponent, modifier = if (replace) styled else listening)
+            }
+        }
+        val canvas = checkNotNull(layout.getLayoutComponent(BorderLayout.NORTH))
+        onNodeOfType<AwtOnlyComponent>().assertProperty(true) { this === canvas }
+        assertTrue(listener in canvas.mouseListeners)
+
+        replace = true
+        assertFailsWith<IllegalArgumentException> { awaitIdle() }
+
+        assertFalse(listener in canvas.mouseListeners)
+        assertSame(canvas, layout.getLayoutComponent(BorderLayout.NORTH))
     }
 
     @Test
@@ -528,6 +574,69 @@ internal class StyleNodeTest {
         assertEquals(foreground, label.foreground)
     }
 
+    @Test
+    fun aReplayedStyleAddsItsHeldPropertiesAndOverwritesToTheSharedFootprint() = runComposeSwingTest {
+        val nameWrites = mutableListOf<String?>()
+        val foregroundWrites = mutableListOf<Color?>()
+        val opaqueWrites = mutableListOf<Boolean>()
+        val toolTipWrites = mutableListOf<String?>()
+        val modifier =
+            NameWriter("modifier", mutableListOf(), rewriteOn = listOf("enabled"))
+                .styleable {
+                    StyledName.provide("styled")
+                    StyledForegroundAndOpaque.provide(Color.RED)
+                }.property(ComponentProperties.foreground, Color.BLUE)
+                .property(Opaque, true)
+                .property(ComponentProperties.toolTipText, "later")
+        setContent {
+            SwingNode(
+                factory = {
+                    object : JLabel() {
+                        override fun setName(name: String?) {
+                            nameWrites += name
+                            super.setName(name)
+                        }
+
+                        override fun setForeground(fg: Color?) {
+                            foregroundWrites += fg
+                            super.setForeground(fg)
+                        }
+
+                        override fun setOpaque(isOpaque: Boolean) {
+                            opaqueWrites += isOpaque
+                            super.setOpaque(isOpaque)
+                        }
+
+                        override fun setToolTipText(text: String?) {
+                            toolTipWrites += text
+                            super.setToolTipText(text)
+                        }
+                    }
+                },
+                modifier = modifier,
+            )
+        }
+        val child = onNodeOfType<JLabel>()
+        child.assertProperty("styled") { name }
+        child.assertProperty(Color.BLUE) { foreground }
+        child.assertProperty(true) { isOpaque }
+        nameWrites.clear()
+        foregroundWrites.clear()
+        opaqueWrites.clear()
+        toolTipWrites.clear()
+
+        child.fetch().isEnabled = false
+        awaitIdle()
+
+        child.assertProperty("styled") { name }
+        child.assertProperty(Color.BLUE) { foreground }
+        child.assertProperty(true) { isOpaque }
+        assertEquals(listOf<String?>("modifier", "styled"), nameWrites)
+        assertEquals(emptyList(), foregroundWrites)
+        assertEquals(emptyList(), opaqueWrites)
+        assertEquals(emptyList(), toolTipWrites)
+    }
+
     companion object {
         @JvmStatic
         fun combinedStyles(): List<CombinedStyleCase> = listOf(
@@ -715,6 +824,78 @@ private class BackgroundWriter : SwingModifier.NodeElement<JLabel, BackgroundWri
 
         override fun onDetach() {
             component.background = original
+        }
+    }
+}
+
+/** A lightweight AWT component, which no Swing style can target. */
+private class AwtOnlyComponent : Component()
+
+private val NameProperty =
+    ComponentPropertyDescriptor<JLabel, String?>(
+        name = "name",
+        read = { it.name },
+        write = { label, value -> label.name = value },
+    )
+
+private val StyledName = stylePropertyOf(NameProperty)
+
+private val StyledForegroundAndOpaque = stylePropertyOf(::ForegroundOpaqueWriter)
+
+private data class ForegroundOpaqueWriter(
+    private val color: Color,
+) : SwingModifier.NodeElement<JLabel, SwingModifier.ComponentNode<JLabel>>() {
+    override val name: String get() = ComponentProperties.foreground.name
+
+    override val declaredValues get() = mapOf("color" to color)
+
+    override val targetType: Class<JLabel> get() = JLabel::class.java
+
+    override val overwrites: List<ComponentPropertyDescriptor<JLabel, *>>
+        get() = listOf(ComponentProperties.foreground, Opaque)
+
+    // The write sets opaque to the value a label starts with, so no read around it shows that it lands there.
+    override val heldProperties: Set<String> get() = setOf(ComponentProperties.foreground.name, Opaque.name)
+
+    override fun create(): SwingModifier.ComponentNode<JLabel> = SwingModifier.ComponentNode()
+
+    override fun update(node: SwingModifier.ComponentNode<JLabel>) {
+        node.component.foreground = color
+        node.component.isOpaque = false
+    }
+}
+
+private val Opaque =
+    ComponentPropertyDescriptor<JComponent, Boolean>(
+        name = "opaque",
+        read = { it.isOpaque },
+        write = { component, value -> component.isOpaque = value },
+    )
+
+private data class NameWriter(
+    private val value: String?,
+    private val writes: MutableList<String>,
+    override val rewriteOn: List<String> = emptyList(),
+) : SwingModifier.NodeElement<JLabel, SwingModifier.ComponentNode<JLabel>>() {
+    override val name: String get() = "name"
+
+    override val declaredValues get() = mapOf("name" to value)
+
+    override val targetType: Class<JLabel> get() = JLabel::class.java
+
+    override val additive: Boolean get() = true
+
+    override val heldProperties: Set<String> get() = if (value == null) emptySet() else setOf(name)
+
+    override val overwrites: List<ComponentPropertyDescriptor<JLabel, *>>
+        get() = if (value == null) emptyList() else listOf(NameProperty)
+
+    override fun create(): SwingModifier.ComponentNode<JLabel> = SwingModifier.ComponentNode()
+
+    override fun update(node: SwingModifier.ComponentNode<JLabel>) {
+        value?.let {
+            node.component.name = it
+            writes += it
         }
     }
 }

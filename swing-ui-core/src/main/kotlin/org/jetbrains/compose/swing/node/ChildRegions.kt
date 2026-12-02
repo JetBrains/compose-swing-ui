@@ -234,11 +234,10 @@ internal class ChildRegions(
     }
 
     /**
-     * Gives the components of [changed]'s groups the declarations those groups stored in the pass, in composition
-     * order, and settles each host once: a component the pass left waiting joins its host, and one standing there
-     * publishes its complete checked declaration again. A group composed in another of them is reached through that
-     * one. A refusal leaves the components declared before it with their new declaration, and the rest with what their
-     * host last received.
+     * Settles the hosts of [changed]'s groups after observed callbacks have refreshed their components. A waiting
+     * component joins its host with its merged declaration. A standing component publishes its checked declaration
+     * in place. Nested changed groups are reached through their changed ancestor. A refusal leaves earlier components
+     * with their new declarations and later ones with what their host last received.
      *
      * @param changed the groups whose update stored a different declaration in this pass, and their hosts.
      * @param refreshBeforeSettle runs after the groups declare their children and before the hosts settle.
@@ -361,10 +360,8 @@ internal class ChildRegions(
 }
 
 /**
- * The hosts to hold to one child per region, or to the children added to them, checked by [check] on the
- * turn of the event queue after the one the change pass was applied in. Only there has a parked node's
- * deactivation - dispatched by the runtime once the changes applying it are themselves applied - actually
- * run, so only there does a host hold the children the composition means it to.
+ * Holds each host to its settled children on the next turn of the event queue. A child being parked
+ * still occupies its region at the end of the applier batch because its deactivation runs afterward.
  */
 private class DeferredChildCheck(
     private val check: (SwingNodeHolder<*>) -> Unit,

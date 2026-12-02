@@ -65,6 +65,7 @@ internal class MenuApplier(
         batch.holdForChildSettle(parent)
         parent.insertChild(index, instance)
         container.add(instance.component, parent.attachedSiblingsBefore(index))
+        instance.attachmentWait = AttachmentWait.None
         instance.installation = Installation.Indexed
         // A child that arrives where the container places it would stay unpainted, since no relayout changes
         // its bounds.

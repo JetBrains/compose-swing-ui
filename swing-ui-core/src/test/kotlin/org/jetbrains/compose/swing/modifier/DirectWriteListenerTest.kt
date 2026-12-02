@@ -11,17 +11,11 @@ import org.jetbrains.compose.swing.modifier.datatransfer.dropTarget
 import org.jetbrains.compose.swing.modifier.datatransfer.onExportDone
 import org.jetbrains.compose.swing.modifier.interaction.inputVerifier
 import org.jetbrains.compose.swing.modifier.interaction.orderedFocusTraversal
-import org.jetbrains.compose.swing.style.BorderElement
-import org.jetbrains.compose.swing.style.BorderSpec
-import org.jetbrains.compose.swing.style.TestNodeKind
-import org.jetbrains.compose.swing.style.styleable
-import org.jetbrains.compose.swing.style.toolTip
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import java.awt.Color
-import java.awt.Insets
 import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JPanel
@@ -33,9 +27,16 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
+private val NameProperty =
+    ComponentPropertyDescriptor<JLabel, String?>(
+        name = "name",
+        read = { it.name },
+        write = { label, value -> label.name = value },
+    )
+
 /**
- * A declaration that writes its component during the apply - a modifier's own write, a property declaration
- * or a style - reports the throw of a property-change listener on the written bean instead of ending the
+ * A declaration that writes its component during the apply - a modifier's own write or a property
+ * declaration - reports the throw of a property-change listener on the written bean instead of ending the
  * apply, and the write that withdraws it afterwards still lands.
  */
 class DirectWriteListenerTest {
@@ -53,76 +54,30 @@ class DirectWriteListenerTest {
                         assertRestored = { component, _ -> assertNull(component.inputVerifier) },
                     ),
             ),
-            borderWrite(),
             focusTraversalWrite("focusCycleRoot"),
             focusTraversalWrite("focusTraversalPolicyProvider"),
             focusTraversalWrite("focusTraversalPolicy"),
             declaredBackgroundWrite(),
             rewriteOnWrite(),
-            toolTipWrite(),
             transferWrite("draggable", SwingModifier.draggable(TransferHandler.COPY) { null }),
             transferWrite("dropTarget", SwingModifier.dropTarget(TransferHandler.COPY, onDrop = { true })),
             transferWrite("clipboard", SwingModifier.clipboard(transferable = { null }, onPaste = { true })),
             transferWrite("onExportDone", SwingModifier.onExportDone { _, _ -> }),
         ).map { Arguments.of(it) }
 
-        private fun borderWrite() = DirectWrite(
-            "border",
-            failingProperty = "border",
+        private fun rewriteOnWrite(): DirectWrite<Unit> = DirectWrite(
+            "a rewriteOn declaration",
+            failingProperty = "name",
             mount = { Label("", modifier = it) },
             writes =
-                listOf(
-                    SwingModifier then BorderElement(BorderSpec.Empty(1, 1, 1, 1)) to
-                        { assertEquals(Insets(1, 1, 1, 1), it.insets) },
-                    SwingModifier then BorderElement(BorderSpec.Empty(2, 2, 2, 2)) to
-                        { assertEquals(Insets(2, 2, 2, 2), it.insets) },
-                    SwingModifier then BorderElement(BorderSpec.Empty(3, 3, 3, 3)) to
-                        { assertEquals(Insets(3, 3, 3, 3), it.insets) },
-                ),
-            restoration =
-                Restoration(
-                    snapshot = { },
-                    assertRestored = { component, _ -> assertNull(component.border) },
-                ),
-        )
-
-        private fun rewriteOnWrite(): DirectWrite<Unit> {
-            val name =
-                ComponentPropertyDescriptor<JLabel, String?>(
-                    name = "name",
-                    read = { it.name },
-                    write = { label, value -> label.name = value },
-                )
-            return DirectWrite(
-                "a rewriteOn declaration",
-                failingProperty = "name",
-                mount = { Label("", modifier = it) },
-                writes =
-                    listOf("declared", "changed", "changed again").map { value ->
-                        SwingModifier.property(name, value, rewriteOn = "name") to
-                            { component: JComponent -> assertEquals(value, component.name) }
-                    },
-                restoration =
-                    Restoration(
-                        snapshot = { },
-                        assertRestored = { component, _ -> assertNull(component.name) },
-                    ),
-            )
-        }
-
-        private fun toolTipWrite() = DirectWrite(
-            "toolTip",
-            failingProperty = "ToolTipText",
-            mount = { Label("", modifier = it) },
-            writes =
-                listOf("declared", "changed", "changed again").map { text ->
-                    SwingModifier.styleable(TestNodeKind) { toolTip(text) } to
-                        { component: JComponent -> assertEquals(text, (component as JLabel).toolTipText) }
+                listOf("declared", "changed", "changed again").map { value ->
+                    SwingModifier.property(NameProperty, value, rewriteOn = "name") to
+                        { component: JComponent -> assertEquals(value, component.name) }
                 },
             restoration =
                 Restoration(
                     snapshot = { },
-                    assertRestored = { component, _ -> assertNull((component as JLabel).toolTipText) },
+                    assertRestored = { component, _ -> assertNull(component.name) },
                 ),
         )
 
@@ -132,7 +87,7 @@ class DirectWriteListenerTest {
             mount = { Label("", modifier = it) },
             writes =
                 listOf(Color.RED, Color.BLUE, Color.GREEN).map { color ->
-                    SwingModifier.property(BackgroundProperty, color) to
+                    SwingModifier.property(ComponentProperties.background, color) to
                         { component: JComponent -> assertEquals(color, component.background) }
                 },
             restoration =

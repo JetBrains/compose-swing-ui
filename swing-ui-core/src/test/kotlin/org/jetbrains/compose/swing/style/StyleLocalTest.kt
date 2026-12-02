@@ -13,6 +13,7 @@ import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
@@ -235,7 +236,11 @@ class StyleLocalTest {
             CompositionLocalProvider(LocalProbe provides value) {
                 Label(
                     "target",
-                    modifier = case.declare(SwingModifier.styleable(PlainProbe, style), directTip),
+                    modifier =
+                        case.declare(
+                            SwingModifier.styleable(PlainProbe, style),
+                            ComponentProperties.toolTipText,
+                        ),
                 )
             }
         }
@@ -267,13 +272,6 @@ class StyleLocalTest {
             LocalRefreshCase.StyleOnly,
         )
     }
-
-    private val directTip =
-        ComponentPropertyDescriptor<JLabel, String?>(
-            name = "toolTipText",
-            read = { it.toolTipText },
-            write = { label, value -> label.toolTipText = value },
-        )
 
     @Test
     fun changingProviderBackgroundDoesNotRestyleDescendantWithUnchangedForeground() = runComposeSwingTest {

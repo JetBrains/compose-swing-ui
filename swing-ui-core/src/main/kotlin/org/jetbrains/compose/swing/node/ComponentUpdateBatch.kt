@@ -4,7 +4,6 @@ package org.jetbrains.compose.swing.node
 import org.jetbrains.compose.swing.core.beginSection
 import org.jetbrains.compose.swing.core.collectFailure
 import org.jetbrains.compose.swing.core.runEveryStep
-import org.jetbrains.compose.swing.modifier.NodeRecord
 import org.jetbrains.compose.swing.modifier.SwingModifierState
 import org.jetbrains.compose.swing.util.fastForEach
 import java.awt.Container
@@ -63,9 +62,6 @@ internal class ComponentUpdateBatch {
 
     /** The modifier state whose chain is being applied, or `null` outside a modifier pass. */
     var diffingState: SwingModifierState? = null
-
-    /** The records at their incoming declaration positions while [diffingState] is applying them. */
-    var diffingRecords: List<NodeRecord<*, *>?>? = null
 
     /**
      * Opens the section, first discarding what an earlier batch left behind. Called from the applier's

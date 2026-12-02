@@ -4,7 +4,6 @@ package org.jetbrains.compose.swing.node
 import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
 import org.jetbrains.compose.swing.core.runEveryStep
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.style.StyleCollector
 import kotlin.coroutines.CoroutineContext
 
 /**
@@ -27,7 +26,7 @@ internal interface SwingCompositionOwner {
     /** Whether this owner's composition has been released, so none of its nodes is in a composition any more. */
     val isReleased: Boolean
 
-    /** Whether Compose has changes ready to apply to this owner. */
+    /** Whether Compose has changes ready to apply to this owner's nodes. */
     val hasPendingChanges: Boolean get() = false
 
     /**
@@ -38,12 +37,6 @@ internal interface SwingCompositionOwner {
 
     /** The counts of attached traversable nodes in this composition. */
     val traversalKeys: TraversalKeys
-
-    /**
-     * The collector every style node of this composition collects its style with, one collect at a time. Created on
-     * first access.
-     */
-    val styleCollector: StyleCollector
 
     /**
      * Runs [action] immediately on the Event Dispatch Thread, or after the component tree lock is released.

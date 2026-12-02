@@ -31,15 +31,16 @@ import java.awt.Component
  * A node that parks - because the reusable content around it went inactive (see
  * [androidx.compose.runtime.ReusableContentHost]), or because it moved into a parked `movableContent`
  * holder - is released for good, and the content that reactivates it gets a fresh node built by a fresh
- * call to [factory] rather than the [Component] the parked node was driving. Code outside the node that
- * has to reach the backing component therefore takes it from the node on every pass instead of holding
+ * call to [factory] rather than the [Component] the parked node was driving. The parked component leaves
+ * its Swing parent before its modifier nodes reset and detach. Code outside the node that has to
+ * reach the backing component therefore takes it from the node on every pass instead of holding
  * on to the instance it once saw: only the component the node currently holds is the one the composition
  * is driving.
  *
  * @param factory builds and returns a new backing Swing component on every call, never one built elsewhere.
  *   To show a component the caller builds and keeps, use [movableComponentOf]. To configure a component a
  *   parent already built and keeps, use [ExistingSwingNode].
- * @param modifier the [SwingModifier]. A changed modifier element or style declaration is applied after
+ * @param modifier the [SwingModifier]. A changed modifier element is applied after
  *   [update], so its write to the same property wins on that pass. Forward the chain the enclosing
  *   composable took; defaults to [SwingModifier], the empty chain.
  * @param update typed update block that writes component values when they change. See [SwingNodeUpdater].
@@ -112,7 +113,7 @@ public inline fun <reified T : Component> SwingNode(
  * @param factory builds and returns a new backing Swing container on every call, never one built elsewhere.
  *   To show a component the caller builds and keeps, use [movableComponentOf]. To configure a component a
  *   parent already built and keeps, use [ExistingSwingNode].
- * @param modifier the [SwingModifier]. A changed modifier element or style declaration is applied after
+ * @param modifier the [SwingModifier]. A changed modifier element is applied after
  *   [update], so its write to the same property wins on that pass. Forward the chain the enclosing
  *   composable took; defaults to [SwingModifier], the empty chain.
  * @param update typed update block that writes component values when they change. See [SwingNodeUpdater].

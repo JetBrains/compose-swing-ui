@@ -20,10 +20,10 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.SwingModifierState
 import org.jetbrains.compose.swing.modifier.attachNodes
 import org.jetbrains.compose.swing.modifier.detachNodes
+import org.jetbrains.compose.swing.modifier.duringFreshAttachment
 import org.jetbrains.compose.swing.modifier.layout.SlotElement
 import org.jetbrains.compose.swing.modifier.resetModifierState
 import org.jetbrains.compose.swing.style.StyleElement
-import org.jetbrains.compose.swing.style.StyleNode
 import org.jetbrains.compose.swing.style.collectsNothingUnder
 import org.jetbrains.compose.swing.tooling.NODE_KEY
 import org.jetbrains.compose.swing.tooling.isDebugInspectorInfoEnabled
@@ -97,7 +97,7 @@ internal sealed interface Installation {
     )
 
     /**
-     * Takes [component] out of the container it stands in as its node is parked. No batch runs then, so the
+     * Takes [component] out of the container it stands in before its modifier nodes detach. No batch runs then, so the
      * container it leaves revalidates and repaints the area it covered itself: `Container.remove` only
      * invalidates.
      */
@@ -136,8 +136,7 @@ internal sealed interface Installation {
         }
 
         override fun park(component: Component) {
-            val childHost = component.parent?.childHost ?: return
-            childHost.takeOut(component, component.bounds)
+            component.parent?.takeOut(component, component.bounds)
         }
     }
 
@@ -255,12 +254,16 @@ internal sealed class SwingNodeHolder<T : Component> :
             observedLocalMap?.value = value
         }
 
-    internal var observedLocalMap: MutableState<CompositionLocalMap>? = null
+    internal var observedLocalMap: MutableState<CompositionLocalMap>?
+        get() = heldExtras?.observedLocalMap
+        set(value) {
+            extras.observedLocalMap = value
+        }
 
     override val modifier: SwingModifier
         get() {
-            val declared = modifierState?.declared ?: return SwingModifier
-            return declared.foldIn<SwingModifier>(SwingModifier) { chain, element ->
+            val state = modifierState ?: return SwingModifier
+            return state.declared.foldIn<SwingModifier>(SwingModifier) { chain, element ->
                 if (element is StyleElement<*, *> && element.collectsNothingUnder(this)) chain else chain.then(element)
             }
         }
@@ -367,8 +370,13 @@ internal sealed class SwingNodeHolder<T : Component> :
 
     override var parent: NodeHolder? = null
 
-    internal val styleNode: StyleNode?
-        get() = modifierState?.styleNode
+    private class HolderExtras {
+        var observedLocalMap: MutableState<CompositionLocalMap>? = null
+    }
+
+    private var heldExtras: HolderExtras? = null
+
+    private val extras: HolderExtras get() = heldExtras ?: HolderExtras().also { heldExtras = it }
 
     final override val componentHost: SwingNodeHolder<*> get() = this
 
@@ -460,7 +468,11 @@ internal sealed class SwingNodeHolder<T : Component> :
             this.owner = owner
             if (!deactivated) {
                 tellComponentAttached()
-                modifierState?.attachNodes(this, owner.diagnostics)
+                modifierState?.let { state ->
+                    if (state.records != null) {
+                        state.duringFreshAttachment { state.attachNodes(this, owner.diagnostics) }
+                    }
+                }
             }
             moveChildrenTo(owner, forGood)
         }
@@ -537,6 +549,7 @@ internal sealed class SwingNodeHolder<T : Component> :
         var failure = collectFailure(null) { installed?.park(component) }
         failure =
             collectFailure(failure) {
+                // The component listener still sees an attached node during its callback.
                 if (wasActive) tellComponentDetached()
                 deactivated = true
                 if (wasActive) reset(resetNodes = true, detaching = false)

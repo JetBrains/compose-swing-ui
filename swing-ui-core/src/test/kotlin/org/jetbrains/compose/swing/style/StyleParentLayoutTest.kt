@@ -11,17 +11,31 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.DisposableHandle
 import org.jetbrains.compose.swing.NestedContentHost
+import org.jetbrains.compose.swing.RecordingMeasurementLayout
+import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
+import org.jetbrains.compose.swing.layout.MeasurementLayoutManager
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
 import org.jetbrains.compose.swing.layout.ParentLayoutNode
 import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.modifier.key
+import org.jetbrains.compose.swing.node.DeclaredLayoutLabel
+import org.jetbrains.compose.swing.node.Inset
+import org.jetbrains.compose.swing.node.InsetLayout
+import org.jetbrains.compose.swing.node.InsetNode
+import org.jetbrains.compose.swing.node.MeasuredAnywhere
+import org.jetbrains.compose.swing.node.MeasuringParent
+import org.jetbrains.compose.swing.node.OtherMeasuringLayout
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.setContent
+import org.jetbrains.compose.swing.test.ComposeSwingTest
+import org.jetbrains.compose.swing.test.SwingMatcher.Companion.hasTestTag
 import org.jetbrains.compose.swing.test.interaction.assertProperty
+import org.jetbrains.compose.swing.test.onAllNodesOfType
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.api.Named
@@ -30,6 +44,9 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.awt.BorderLayout
+import java.awt.Component
+import java.awt.Container
+import java.awt.FlowLayout
 import java.awt.LayoutManager
 import javax.swing.JLabel
 import javax.swing.JPanel
@@ -39,7 +56,10 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/** Style layout declarations follow direct layout declarations. */
+/**
+ * A parent-layout element a style sets is declared to the component's parent as if it stood last in the
+ * component's modifier.
+ */
 class StyleParentLayoutTest {
     @Test
     fun nestedLayoutStyleReachesParent() = runComposeSwingTest {
@@ -279,41 +299,55 @@ class StyleParentLayoutTest {
     }
 
     @Test
-    fun styleLayoutOverridesModifier() = runComposeSwingTest {
-        var amount by mutableStateOf<Int?>(7)
+    fun laterModifierLayoutOverridesStyleUntilRemoved() = runComposeSwingTest {
+        var includeWinners by mutableStateOf(true)
         val layout = InsetLayout()
         setContent {
             SwingNode(factory = { JPanel(layout) }) {
                 SwingNode(
-                    factory = { JLabel("styled") },
+                    factory = { JLabel("modifier wins") },
                     modifier =
-                        SwingModifier then Inset(5) then MeasuredAnywhere then
-                            SwingModifier.styleable(PlainProbe) { amount?.let { InsetProperty.provide(it) } },
+                        SwingModifier
+                            .styleable(PlainProbe) { InsetProperty.provide(7) }
+                            .then(MeasuredAnywhere)
+                            .then(if (includeWinners) Inset(5) else SwingModifier),
+                )
+                SwingNode(
+                    factory = { JLabel("style wins") },
+                    modifier =
+                        SwingModifier
+                            .then(Inset(5))
+                            .then(MeasuredAnywhere)
+                            .styleable(PlainProbe) { if (includeWinners) InsetProperty.provide(7) },
                 )
             }
         }
-        onNodeWithText("styled")
+
+        fun Component.insetAmount(): Int {
+            val nodes = layout.elementsOf(this).filterIsInstance<InsetNode>()
+            return nodes.single().amount
+        }
+
+        val modifierWins = onNodeWithText("modifier wins")
+        val styleWins = onNodeWithText("style wins")
+        modifierWins
             .assertProperty(2) { layout.elementsOf(this).size }
             .assertProperty(MeasuredAnywhere) { layout.elementsOf(this).first() }
-            .assertProperty(7) {
-                layout
-                    .elementsOf(this)
-                    .filterIsInstance<InsetNode>()
-                    .single()
-                    .amount
-            }
+            .assertProperty(5) { insetAmount() }
+        styleWins
+            .assertProperty(2) { layout.elementsOf(this).size }
+            .assertProperty(MeasuredAnywhere) { layout.elementsOf(this).first() }
+            .assertProperty(7) { insetAmount() }
 
-        amount = null
+        includeWinners = false
         awaitIdle()
 
-        onNodeWithText("styled")
-            .assertProperty(5) {
-                layout
-                    .elementsOf(this)
-                    .filterIsInstance<InsetNode>()
-                    .single()
-                    .amount
-            }.assertProperty(MeasuredAnywhere) { layout.elementsOf(this).last() }
+        modifierWins
+            .assertProperty(7) { insetAmount() }
+            .assertProperty(MeasuredAnywhere) { layout.elementsOf(this).last() }
+        styleWins
+            .assertProperty(5) { insetAmount() }
+            .assertProperty(MeasuredAnywhere) { layout.elementsOf(this).last() }
     }
 
     @Test
@@ -339,12 +373,13 @@ class StyleParentLayoutTest {
             }
         }
         val label = onNodeOfType<DeclaredLayoutLabel>().fetch()
+        assertEquals(listOf(1, 2), label.declared.map { (it as InsetNode).amount })
         val original = label.declared.toList()
-        assertEquals(listOf(1, 2), original.map { (it as InsetNode).amount })
 
         reversed = true
         awaitIdle()
 
+        assertEquals(listOf(2, 1), label.declared.map { (it as InsetNode).amount })
         assertEquals(original.reversed(), label.declared)
     }
 
@@ -391,15 +426,13 @@ class StyleParentLayoutTest {
         var changed by mutableStateOf(false)
         val failure = checkNotNull(attachFailure ?: updateFailure)
         val layout = InsetLayout()
-        val first = stylePropertyOf<Unit> { FailingLayoutElement("A", 1) }
         val second =
             stylePropertyOf<Boolean> { fails ->
-                FailingLayoutElement(
-                    key = if (fails) replacementKey else "B",
-                    amount = 2,
-                    attachFailure = if (fails) attachFailure else null,
-                    updateFailure = if (fails) updateFailure else null,
-                )
+                if (fails) {
+                    FailingLayoutElement(replacementKey, 3, attachFailure, updateFailure)
+                } else {
+                    StandingLayoutElement("B", 2)
+                }
             }
         setContent {
             SwingNode(factory = { JPanel(layout) }) {
@@ -407,21 +440,22 @@ class StyleParentLayoutTest {
                     factory = { JLabel("styled") },
                     modifier =
                         SwingModifier.styleable(PlainProbe) {
-                            if (!changed) first.provide(Unit)
+                            if (!changed) StandingLayoutAProperty.provide(Unit)
                             second.provide(changed)
                         },
                 )
             }
         }
-        onNodeWithText("styled").assertProperty(listOf(1, 2)) {
-            layout.elementsOf(this).mapNotNull { (it as? FailureLayoutNode)?.amount }
-        }
+        val label = onNodeWithText("styled").fetch<JLabel>()
+        val departing = layout.elementsOf(label).map { it as FailureLayoutNode }
+        assertEquals(listOf(1, 2), departing.map { it.amount })
 
         changed = true
         assertSame(failure, assertFailsWith<IllegalArgumentException> { awaitIdle() })
 
-        onNodeWithText("styled").assertProperty(remainingAmounts) {
-            layout.elementsOf(this).mapNotNull { (it as? FailureLayoutNode)?.amount }
+        assertEquals(remainingAmounts, layout.elementsOf(label).map { (it as FailureLayoutNode).amount })
+        departing.forEach { node ->
+            assertFailsWith<IllegalStateException>("a departed node stays detached") { node.component }
         }
     }
 
@@ -496,13 +530,45 @@ class StyleParentLayoutTest {
         onNodeWithText("plain").assertProperty(emptyList<ParentLayoutElement>()) { layout.elementsOf(this) }
     }
 
+    @Test
+    fun aModifierUpdateThatChangesKeysAndDropsAStyleDeclaresWithoutTheStyleLayoutElements() = runComposeSwingTest {
+        var dropped by mutableStateOf(false)
+        setContent {
+            SwingNode(
+                factory = { MeasuringHost() },
+                modifier =
+                    SwingModifier.testTag(MEASURING_HOST_TAG).styleable {
+                        provideNestedStyle(StyledMarks) { StyledMarkProperty.provide("styled") }
+                    },
+            ) {
+                Label(
+                    "a",
+                    modifier =
+                        if (dropped) {
+                            SwingModifier.mark("own", slot = 6)
+                        } else {
+                            SwingModifier.mark("own", slot = 5).styleable { applyNestedStyle(StyledMarks) }
+                        },
+                )
+            }
+        }
+        val host = hostOf()
+        val label = host.components.single()
+        assertEquals(listOf("own", "styled"), host.recording.tagsOf(label))
+
+        dropped = true
+        awaitIdle()
+
+        assertEquals(listOf("own"), host.recording.tagsOf(label))
+    }
+
     companion object {
         @JvmStatic
         fun siblingFailures(): List<Arguments> {
             val failure = IllegalArgumentException("Layout failed")
             return listOf(
                 Arguments.of("C", failure, null, emptyList<Int>()),
-                Arguments.of("B", null, failure, listOf(2)),
+                Arguments.of("B", null, failure, listOf(3)),
             )
         }
 
@@ -578,6 +644,19 @@ private class ParentlessMountPanel :
     }
 }
 
+private data class StandingLayoutElement(
+    override val key: String,
+    val amount: Int,
+) : ParentLayoutNodeElement<FailureLayoutNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("key" to key, "amount" to amount)
+
+    override val parentProtocol: ParentProtocol<*> get() = MeasuringParent
+
+    override fun create(): FailureLayoutNode = FailureLayoutNode(amount)
+
+    override fun update(node: FailureLayoutNode) = Unit
+}
+
 private data class FailingLayoutElement(
     override val key: String,
     val amount: Int,
@@ -645,3 +724,50 @@ private class FirstUpdateFailingLayout(
         }
     }
 }
+
+/** The key of the nested style that gives a descendant a layout element of its own key. */
+private val StyledMarks = NestedStyleKey<ComponentStyleScope>("StyledMarks")
+
+/** Declares `Mark(value, 2)`, the layout element a style contributes. */
+private val StandingLayoutAProperty = stylePropertyOf<Unit> { StandingLayoutElement("A", 1) }
+private val StyledMarkProperty = stylePropertyOf<String> { Mark(it, 2, false, MeasuringProtocol) }
+
+private const val MEASURING_HOST_TAG = ""
+
+private val MeasuringProtocol: ParentProtocol<Container> = MeasurementLayoutManager.parentProtocol("measuring parent")
+
+/** A declaration to the measuring parent, replaced by the next one of its [slot]. */
+private data class Mark(
+    val tag: String,
+    val slot: Any,
+    override val inheritable: Boolean,
+    val protocol: ParentProtocol<Container>,
+) : ParentLayoutElement {
+    override val declaredValues: Map<String, Any?> get() =
+        mapOf(
+            "tag" to tag,
+            "slot" to slot,
+            "inheritable" to inheritable,
+            "protocol" to protocol,
+        )
+
+    override val parentProtocol: ParentProtocol<*> get() = protocol
+
+    override val key: Any get() = slot
+}
+
+/** A container whose layout records each child's declaration. */
+private class MeasuringHost(
+    val recording: RecordingMeasurementLayout = RecordingMeasurementLayout(FlowLayout()),
+) : JPanel(recording)
+
+private fun RecordingMeasurementLayout.tagsOf(component: Component): List<String> =
+    elementsOf(component).map { (it as Mark).tag }
+
+private fun SwingModifier.mark(
+    tag: String,
+    slot: Int = 1,
+): SwingModifier = this then Mark(tag, slot, inheritable = false, MeasuringProtocol)
+
+private fun ComposeSwingTest.hostOf(): MeasuringHost =
+    onAllNodesOfType<MeasuringHost>().filterToOne(hasTestTag(MEASURING_HOST_TAG)).fetch()

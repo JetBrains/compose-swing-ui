@@ -10,11 +10,8 @@ import org.jetbrains.compose.swing.modifier.ComponentPropertyFixtures.Name
 import org.jetbrains.compose.swing.modifier.ComponentPropertyFixtures.OtherName
 import org.jetbrains.compose.swing.modifier.ComponentPropertyFixtures.PropertyNode
 import org.jetbrains.compose.swing.modifier.ComponentPropertyFixtures.Text
-import org.jetbrains.compose.swing.modifier.ComponentPropertyFixtures.ToolTipText
 import org.jetbrains.compose.swing.modifier.listener.propertyChangeListener
 import org.jetbrains.compose.swing.node.SwingNode
-import org.jetbrains.compose.swing.style.stylePropertyOf
-import org.jetbrains.compose.swing.style.styleable
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
@@ -130,69 +127,6 @@ class ComponentPropertyReplayTest {
     }
 
     @Test
-    fun aDepartureReplaysDisjointManualWritesAlongsideAList() = assertDepartureReplaysManualWrites(inStyle = false)
-
-    @Test
-    fun aDepartureReplaysDisjointManualWritesInsideALaterStyle() = assertDepartureReplaysManualWrites(inStyle = true)
-
-    private fun assertDepartureReplaysManualWrites(inStyle: Boolean) = runComposeSwingTest {
-        var present by mutableStateOf(true)
-        val later = ManualName("declared", listOf(ComponentProperty(ToolTipText, "listed")))
-        val styled = stylePropertyOf<Unit> { later }
-        setContent {
-            val earlier = if (present) SwingModifier.property(Text, "earlier") else SwingModifier
-            SwingNode(
-                factory = { JLabel() },
-                modifier = if (inStyle) earlier.styleable { styled.provide(Unit) } else earlier then later,
-            )
-        }
-        val label = onNodeOfType<JLabel>().fetch<JLabel>()
-        label.name = "external name"
-        label.toolTipText = "external tip"
-        val writes = mutableListOf<String?>()
-        label.addPropertyChangeListener("name") { writes += label.name }
-
-        present = false
-        awaitIdle()
-        assertEquals(listOf<String?>("declared"), writes)
-        assertEquals("listed", label.toolTipText)
-    }
-
-    @Test
-    fun simultaneousOuterAndInnerDeparturesReplayTheWholeMixedWriter() = runComposeSwingTest {
-        var present by mutableStateOf(true)
-        val later = ManualName("declared", listOf(ComponentProperty(ToolTipText, "listed")))
-        val inner =
-            stylePropertyOf<Unit> {
-                checkNotNull(SwingModifier.property(Text, "inner").foldIn<SwingModifier.Element?>(null) { _, e -> e })
-            }
-        val mixed = stylePropertyOf<Unit> { later }
-        setContent {
-            val keep = present
-            val earlier = if (keep) SwingModifier.property(ToolTipText, "outer") else SwingModifier
-            SwingNode(
-                factory = { JLabel() },
-                modifier =
-                    earlier.styleable {
-                        if (keep) inner.provide(Unit)
-                        mixed.provide(Unit)
-                    },
-            )
-        }
-        val label = onNodeOfType<JLabel>().fetch<JLabel>()
-        label.name = "external name"
-        label.toolTipText = "external tip"
-        val writes = mutableListOf<String>()
-        label.addPropertyChangeListener("name") { writes += "name ${it.newValue}" }
-        label.addPropertyChangeListener("ToolTipText") { writes += "tooltip ${it.newValue}" }
-
-        present = false
-        awaitIdle()
-        assertEquals(listOf("name declared", "tooltip listed"), writes)
-        assertEquals("listed", label.toolTipText)
-    }
-
-    @Test
     fun changingAnEarlierWriterReplaysManualWritesAlongsideAList() = runComposeSwingTest {
         var earlier by mutableStateOf("first")
         val later = ManualName("last", listOf(ComponentProperty(Text, "declared")))
@@ -228,110 +162,6 @@ class ComponentPropertyReplayTest {
     }
 
     @Test
-    fun clearingACustomListReassertsTheStylePropertyBelowIt() = runComposeSwingTest {
-        lateinit var node: PropertyNode
-        val styledName = stylePropertyOf(Name)
-        val custom =
-            stylePropertyOf<Unit> {
-                Declare(listOf(ComponentProperty(Name, "override")), false) { declared -> node = declared }
-            }
-        setContent {
-            SwingNode(
-                factory = { JLabel().apply { name = "original" } },
-                modifier =
-                    SwingModifier.styleable {
-                        styledName.provide("base")
-                        custom.provide(Unit)
-                    },
-            )
-        }
-        onNodeOfType<JLabel>().assertProperty("override") { name }
-
-        node.replace(emptyList())
-        onNodeOfType<JLabel>().assertProperty("base") { name }
-    }
-
-    @Test
-    fun clearingAStyleOwnedListReassertsTheOuterModifierBelowIt() = runComposeSwingTest {
-        lateinit var node: PropertyNode
-        val custom =
-            stylePropertyOf<Unit> { _ ->
-                Declare(listOf(ComponentProperty(OtherName, "override")), false) { node = it }
-            }
-        setContent {
-            SwingNode(
-                factory = { JLabel().apply { name = "original" } },
-                modifier = SwingModifier.property(Name, "base").styleable { custom.provide(Unit) },
-            )
-        }
-        val label = onNodeOfType<JLabel>().fetch<JLabel>()
-        assertEquals("override", label.name)
-        val writes = mutableListOf<String?>()
-        label.addPropertyChangeListener("name") { writes += label.name }
-
-        node.replace(emptyList())
-        assertEquals(listOf<String?>("base"), writes)
-        assertEquals("base", label.name)
-    }
-
-    @Test
-    fun clearingAStyleOwnedListReplaysTheSuffixFromTheOuterManualWriter() = runComposeSwingTest {
-        lateinit var node: PropertyNode
-        val custom =
-            stylePropertyOf<Unit> {
-                Declare(listOf(ComponentProperty(Name, "override")), false) { declared -> node = declared }
-            }
-        setContent {
-            SwingNode(
-                factory = { JLabel() },
-                modifier =
-                    ManualName("base", text = "earlier")
-                        .styleable { custom.provide(Unit) }
-                        .property(Text, "last"),
-            )
-        }
-        val label = onNodeOfType<JLabel>().fetch<JLabel>()
-        assertEquals("override", label.name)
-        assertEquals("last", label.text)
-        val texts = mutableListOf<String?>()
-        label.addPropertyChangeListener("text") { texts += label.text }
-
-        node.replace(emptyList())
-        assertEquals(listOf<String?>("earlier", "last"), texts)
-        assertEquals("base", label.name)
-        assertEquals("last", label.text)
-    }
-
-    @Test
-    fun removingTheTrailingStyleDescriptorKeepsTheUnchangedPrefix() = runComposeSwingTest {
-        var present by mutableStateOf(true)
-        val text = stylePropertyOf(Text)
-        val name = stylePropertyOf(Name)
-        setContent {
-            val keep = present
-            SwingNode(
-                factory = { JLabel().apply { this.name = "own" } },
-                modifier =
-                    SwingModifier.styleable {
-                        text.provide("declared")
-                        if (keep) name.provide("styled")
-                    },
-            )
-        }
-        val label = onNodeOfType<JLabel>().fetch<JLabel>()
-        val texts = mutableListOf<String?>()
-        label.addPropertyChangeListener("name") { if (it.newValue == "own") label.text = "derived" }
-        label.addPropertyChangeListener("text") { texts += label.text }
-        assertEquals("styled", label.name)
-
-        present = false
-        awaitIdle()
-        assertEquals(listOf<String?>("derived"), texts)
-        assertEquals("derived", label.text)
-        assertEquals("own", label.name)
-    }
-
-    @Test
     fun releasingACompanionReplaysFromItsEarlierWriter() = runComposeSwingTest {
         val mode =
             ComponentPropertyDescriptor<JLabel, String?>("toolTipText", { it.toolTipText }) { label, value ->
@@ -359,38 +189,6 @@ class ComponentPropertyReplayTest {
         node.replace(listOf(prefix, earlierName, ComponentProperty(mode, "B")))
         assertEquals(listOf("name earlier", "tooltip B"), writes)
         assertEquals("external", label.text)
-    }
-
-    @Test
-    fun clearingAListAfterStyleDescriptorsReplaysTheirWholeDeclaration() = runComposeSwingTest {
-        lateinit var node: PropertyNode
-        val name = stylePropertyOf(Name)
-        val text = stylePropertyOf(Text)
-        val custom =
-            stylePropertyOf<Unit> {
-                Declare(listOf(ComponentProperty(Name, "override")), false) { declared -> node = declared }
-            }
-        setContent {
-            SwingNode(
-                factory = { JLabel() },
-                modifier =
-                    SwingModifier.styleable {
-                        name.provide("base")
-                        text.provide("declared")
-                        custom.provide(Unit)
-                    },
-            )
-        }
-        val label = onNodeOfType<JLabel>().fetch<JLabel>()
-        val texts = mutableListOf<String?>()
-        label.addPropertyChangeListener("name") { if (it.newValue == "base") label.text = "derived" }
-        label.addPropertyChangeListener("text") { texts += label.text }
-        assertEquals("override", label.name)
-
-        node.replace(emptyList())
-        assertEquals(listOf<String?>("derived", "declared"), texts)
-        assertEquals("base", label.name)
-        assertEquals("declared", label.text)
     }
 
     @Test

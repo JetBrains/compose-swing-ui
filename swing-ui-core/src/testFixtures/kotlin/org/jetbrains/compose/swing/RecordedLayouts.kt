@@ -1,14 +1,21 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionContext
+import androidx.compose.runtime.rememberCompositionContext
+import org.jetbrains.compose.swing.core.OnDemandComposition
 import org.jetbrains.compose.swing.layout.MeasurementLayoutManager
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
+import org.jetbrains.compose.swing.test.ComposeSwingTest
 import java.awt.Component
 import java.awt.Container
 import java.awt.Dimension
 import java.awt.LayoutManager
 import java.awt.LayoutManager2
 import java.util.Objects
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
 
 /**
  * A layout manager that delegates behavior to [delegate] and records calls made by its parent.
@@ -154,4 +161,36 @@ public class LayoutDeclaration(
 
     override fun toString(): String =
         "LayoutDeclaration(component=$component, parentData=$parentData, elements=$elements)"
+}
+
+/** Reports one empty layout declaration for the child when its composition is disposed. */
+public fun ComposeSwingTest.assertSingleLayoutWithdrawal(
+    hostType: Class<out Container>,
+    expectedTags: List<String>,
+    content: @Composable () -> Unit,
+    tagsOf: RecordingMeasurementLayout.(Component) -> List<String>,
+) {
+    lateinit var context: CompositionContext
+    setContent { context = rememberCompositionContext() }
+    val composition = OnDemandComposition(context) { content() }
+    val top = composition.recompose {}
+    val host =
+        if (hostType.isInstance(top)) {
+            hostType.cast(top)
+        } else {
+            hostType.cast(assertIs<Container>(top).components.single())
+        }
+    val child = host.components.single()
+    val recording = assertIs<RecordingMeasurementLayout>(host.layout)
+
+    try {
+        assertEquals(expectedTags, recording.tagsOf(child))
+        recording.declarations.clear()
+    } finally {
+        composition.dispose()
+    }
+
+    assertEquals(listOf(emptyList<ParentLayoutElement>()), recording.declarations.map { it.elements })
+    assertEquals(listOf(child), recording.declarations.map { it.component })
+    assertEquals(emptyList(), recording.elementsOf(child))
 }

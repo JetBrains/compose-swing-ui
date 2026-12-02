@@ -70,6 +70,7 @@ Compare a field that the node registers (a listener or a binding) with `===`, an
 
 Make the whole element equal only to itself (`this === other`) only for a write that must be redone on every pass. Declare an element that carries nothing as an `object`: the same instance is reused every pass and applies once.
 
+
 When a property writer changes, moves, enters or leaves, later property writers can write again even when their elements are equal. This preserves declaration order when they write the same property. For direct writes, a nonempty `heldProperties` set marks an element as a writer. Give an element that only registers a listener an empty set so replacing the listener leaves later writers alone. An equal listener element is skipped.
 
 ### Keyed and additive elements
@@ -96,9 +97,16 @@ A node is created by its element's `create()`, once per slot. Its callbacks then
 
 A node is attached from before `onAttach()` runs until after `onDetach()` returns, and `isAttached` says so. The [node capabilities](#node-capabilities) are available only in between.
 
+
 Core runs `onAttach()`, `update(node)` and `onReset()` in declaration order. It runs `onDetach()` and releases properties in reverse order. From a lifecycle callback, `visitDeclaredNodes` can see attached additive and layout peers whose callbacks are still pending.
 
-A reused component creates every node again from the next modifier applied to it; a component moved to another parent with `movableContent` keeps its nodes. A move within one composition runs no callback. Moved into another composition, such as out of content set with `setContent` into the composition around it, the nodes of every component in the moved content detach as a whole from the one and attach as a whole to the other: each runs `onDetach()`, then `onAttach()` and its element's `update(node)` again. A node keeps its fields across the move, so a node that skips a write equal to the last one it made must forget that write in `onDetach()`, or the `update(node)` after the move skips it. Detaching drops the reads a node observed and the work it requested there, so a node observes again from `onAttach()`, as on its first attach. The nodes of a deactivated component are already detached and run nothing. Once every element that wrote a property has left the modifier, the property is back to the value it had before the modifier wrote it, unless an element declares a narrower `restores` policy.
+A reused component creates every node again from the next modifier applied to it; a component moved to another parent with `movableContent` keeps its nodes. A move within one composition runs no callback. Moved into another composition, such as out of content set with `setContent` into the composition around it, the nodes detach from their source composition. A node keeps its fields across the move, so a node that skips a write equal to the last one it made must forget that write in `onDetach()`, or the `update(node)` after the move skips it. Detaching drops the reads a node observed and the work it requested there, so a node observes again from `onAttach()`, as on its first attach. The nodes of a deactivated component are already detached and run nothing. Once every element that wrote a property has left the modifier, the property is back to the value it had before the modifier wrote it, unless an element declares a narrower `restores` policy.
+
+### Delegating nodes
+
+Use `DelegatingNode` to keep component and layout declarations together at one position in the modifier. Its own properties apply first, then its delegates in declaration order. `declareElements` supplies the component elements as a list.
+
+Use `declareLayoutElements` to replace the delegator's layout declarations as a list. A plain layout element reaches the parent directly. A `ParentLayoutNodeElement` reaches the parent through its attached node. A later non-additive declaration of the same key takes precedence.
 
 ### Rebuilding with `key`
 
@@ -119,11 +127,10 @@ A [`VirtualSwingNode`](CUSTOM-CONTAINERS.md#grouping-children-without-a-componen
 `ComponentNode` and `ParentLayoutNode` both extend `SwingModifier.Node`.
 
 - `coroutineScope` runs on the composition's own effect context, so `withFrameNanos` inside it follows the window's frame clock. The scope is cancelled after `onDetach()`.
-- A node that implements `ObserverModifierNode` can call `observeReads { ... }` to receive changes through `onObservedReadsChanged()`. Any node can call `observeReads(onChanged) { ... }` with its own callback. Call `observeReads` again to register the next set of reads. Use a stable callback instance for each independent set.
+- Call `observeReads` again to register the next set of reads. Use a stable callback instance for each independent set.
 - `findNearestAncestor` and `traverseAncestors` look for attached nodes by key. They start just before the receiver on the same component and visit in reverse declaration order. The walk then follows the composition tree to its root. Return `false` from the visitor to stop the walk.
 - Inside `observeReads`, read a snapshot-backed property of the node returned by `findNearestAncestor` or read it in the `traverseAncestors` visitor to observe changes to that property.
 - `requestAfterValidation(action)` defers work while the component tree lock is held. Reuse a stable callback to coalesce requests; detaching the node cancels pending work.
-- A node that implements `CompositionLocalConsumerModifierNode` can read a composition local with `currentValueOf(local)`. Inside `observeReads`, a change to that local invalidates the callback. A local read by a `ComponentNode` element's `update` is observed automatically. For reads outside observation, replacing the local map reruns the element's `update` or requests layout and repaint for a `ParentLayoutNode`. Automatic local refreshes on one component run together in modifier declaration order.
 
 `visitDeclaredNodes { ... }` visits, in declaration order, the additive `ComponentNode`s and the `ParentLayoutNode`s of the node's modifier. A component that implements `DeclaredNodesListener` receives its `SwingComponentNode` and that list after each modifier pass that attaches, detaches or moves one of those nodes, or writes one with a new element whose node has `shouldAutoInvalidate`, and after a composition-local refresh that rewrites such a node, so it can paint or lay itself out through those nodes. `ComponentNode.shouldAutoInvalidate` is `false` by default because component nodes write or repaint their own component. Override it when the component's `DeclaredNodesListener` must reread this node's state. A `ParentLayoutNode` defaults to `true`, so its parent measures the component again after an update; return `false` when the node requests its own layout invalidation. Structural changes always hand over the node list. Call the extension `SwingComponentNode.invalidateLayout()` when such a node changes the component's measured size. It invalidates immediately; revalidation runs at once, or on the next event-queue turn when the component tree lock is held. `swing-ui-foundation` paints a component through such nodes; see [Writing a decorator or draw node](FOUNDATION.md#writing-a-decorator-or-draw-node).
 
@@ -169,7 +176,7 @@ public fun MyWidget(
 
 <!--- CLEAR -->
 
-Always pass `modifier` to the node. A child's place in its parent (a `BorderLayout` region, `GridBagConstraints`, a cell in your own layout) is declared on its modifier, so a component that drops the parameter cannot be placed. Add your component's own elements after the caller's, as [Order and merge](#order-and-merge) says. Put `styleable` last to give the style precedence. [Components that take a style](STYLES.md#components-that-take-a-style) explains how to write the scope and the kind.
+Always pass `modifier` to the node. A child's place in its parent (a `BorderLayout` region, `GridBagConstraints`, a cell in your own layout) is declared on its modifier, so a component that drops the parameter cannot be placed. Add your component's own elements after the caller's, as [Order and merge](#order-and-merge) says. [Components that take a style](STYLES.md#components-that-take-a-style) explains how to write the scope and the kind.
 
 ## Writing a builder
 

@@ -15,13 +15,11 @@ import org.jetbrains.compose.swing.layout.ChildPlacement
 import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.layout.SlotAttachment
 import org.jetbrains.compose.swing.layout.parentProtocolOf
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.layout.slot
+import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.rawSwingTests
-import org.jetbrains.compose.swing.style.SwingComponentStyleScope
-import org.jetbrains.compose.swing.style.SwingStyle
-import org.jetbrains.compose.swing.style.background
-import org.jetbrains.compose.swing.style.styleable
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.api.DynamicTest
@@ -45,7 +43,7 @@ class ExistingSwingNodeRegionTest {
     fun aClaimNamingARegionFillsIt() = runComposeSwingTest {
         setContent {
             Framed {
-                FramedHeader(style = { background(Color.RED) })
+                FramedHeader(modifier = SwingModifier.property(ComponentProperties.background, Color.RED))
                 Label("body", SwingModifier.slot(FramedProtocol, BODY_REGION, BodyAttachment))
             }
         }
@@ -287,12 +285,9 @@ internal inline fun Framed(crossinline content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun FramedHeader(
-    modifier: SwingModifier = SwingModifier,
-    style: SwingStyle<SwingComponentStyleScope> = SwingStyle,
-) {
+internal fun FramedHeader(modifier: SwingModifier = SwingModifier) {
     ExistingSwingNode(
         claim = FramedPanel::header,
-        modifier = modifier.slot(FramedProtocol, HEADER_REGION).styleable(style),
+        modifier = modifier.slot(FramedProtocol, HEADER_REGION),
     )
 }

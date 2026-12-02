@@ -11,17 +11,12 @@ import org.jetbrains.compose.swing.assumeKeyboardFocusIsPossible
 import org.jetbrains.compose.swing.assumeWindowBecomesFocused
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.text.TextField
-import org.jetbrains.compose.swing.layout.ParentLayoutElement
-import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.layout.parentProtocolOf
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.interaction.FocusRequester
 import org.jetbrains.compose.swing.modifier.interaction.focusRequester
 import org.jetbrains.compose.swing.modifier.interaction.rememberFocusRequester
 import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
-import org.jetbrains.compose.swing.style.NestedProbe
-import org.jetbrains.compose.swing.style.SwingStyle
-import org.jetbrains.compose.swing.style.styleable
 import org.jetbrains.compose.swing.test.SwingMatcher
 import org.jetbrains.compose.swing.test.interaction.assertIsOfType
 import org.jetbrains.compose.swing.test.interaction.assertProperty
@@ -33,12 +28,10 @@ import org.jetbrains.compose.swing.window.Window
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
-import org.junit.jupiter.params.provider.ValueSource
 import java.awt.Container
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
 import javax.swing.JFrame
-import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JTextField
 import javax.swing.SwingUtilities
@@ -197,47 +190,6 @@ class VirtualSwingNodeDeclarationTest {
                 .texts(),
             case,
         )
-    }
-
-    @ParameterizedTest(name = "restore placement: {0}")
-    @ValueSource(booleans = [true, false])
-    fun reapplyingAStyledDeclarationMergesStyleOnlyForPublication(restore: Boolean) = runComposeSwingTest {
-        var keyReads = 0
-        val counted =
-            object : ParentLayoutElement {
-                override val parentProtocol: ParentProtocol<*> get() = MeasuringProtocol
-                override val key: Any
-                    get() {
-                        keyReads++
-                        return "counted"
-                    }
-            }
-        var changed by mutableStateOf(false)
-        setContent {
-            StyledHost("styled", MarkProperty) {
-                SwingNode(
-                    factory = { JLabel("a") },
-                    modifier =
-                        SwingModifier
-                            .then(counted)
-                            .then(Data("data", 1, MeasuringProtocol))
-                            .then(NodeMark(if (changed && !restore) "after" else "before"))
-                            .styleable(NestedProbe, SwingStyle),
-                    update = {
-                        if (changed && restore) reconcileWithChildren { restoreDeclaredPlacement() }
-                    },
-                )
-            }
-        }
-        val host = hostOf()
-        keyReads = 0
-        host.recording.declarations.clear()
-
-        changed = true
-        awaitIdle()
-
-        assertEquals(1, keyReads)
-        assertEquals(1, host.recording.declarations.size)
     }
 }
 

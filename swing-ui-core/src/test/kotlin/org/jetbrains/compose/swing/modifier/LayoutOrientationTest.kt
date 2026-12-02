@@ -5,8 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.node.SwingNode
-import org.jetbrains.compose.swing.style.componentOrientation
-import org.jetbrains.compose.swing.style.styleable
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
@@ -23,8 +21,8 @@ import kotlin.test.assertTrue
  * [componentOrientation] must request a relayout, or its orientation-aware `LINE_START`/`LINE_END`
  * children keep the edges they were last laid out on and the change is invisible.
  *
- * The change is driven through the public API ([SwingNode] plus a style, applied again when the
- * orientation state it reads changes), and the following is observed off-screen: that the
+ * The change is driven through the public API ([SwingNode] plus a [ComponentProperties] declaration, applied
+ * again when the orientation state it reads changes), and the following is observed off-screen: that the
  * container's `revalidate()` was called - counted by a [JPanel] subclass, since Swing's own relayout
  * plumbing is inert without a peer - and that the children then swapped horizontal edges.
  */
@@ -55,11 +53,10 @@ class LayoutOrientationTest {
                     }
                 },
                 modifier =
-                    SwingModifier.styleable {
-                        componentOrientation(
-                            if (rtl) ComponentOrientation.RIGHT_TO_LEFT else ComponentOrientation.LEFT_TO_RIGHT,
-                        )
-                    },
+                    SwingModifier.property(
+                        ComponentProperties.componentOrientation,
+                        if (rtl) ComponentOrientation.RIGHT_TO_LEFT else ComponentOrientation.LEFT_TO_RIGHT,
+                    ),
             )
         }
 
@@ -68,7 +65,7 @@ class LayoutOrientationTest {
             components.single { it.name == "leading" }.x < components.single { it.name == "trailing" }.x
         }
 
-        // Flip orientation through state; the style is applied again with the new value.
+        // Flip orientation through state; the property is applied again with the new value.
         val countBeforeToggle = revalidateCount.get()
         rtl = true
         awaitIdle()

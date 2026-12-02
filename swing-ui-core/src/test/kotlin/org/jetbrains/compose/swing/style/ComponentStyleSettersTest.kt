@@ -1,16 +1,7 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
-package org.jetbrains.compose.swing.modifier
+package org.jetbrains.compose.swing.style
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import org.jetbrains.compose.swing.assertDeclaredChainCarriedOnce
 import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.modifier.layout.RawParentProtocol
-import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
-import org.jetbrains.compose.swing.modifier.layout.slot
-import org.jetbrains.compose.swing.style.background
-import org.jetbrains.compose.swing.style.foreground
-import org.jetbrains.compose.swing.style.opaque
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
@@ -51,13 +42,5 @@ internal class ComponentStyleSettersTest {
         }
         // Repeated setters keep last-wins semantics: the later background wins.
         onNodeOfType<JLabel>().assertProperty(Color.BLUE) { background }
-    }
-
-    @Test
-    fun everyLayoutBuilderAppendsToTheChainWithoutRepeatingIt() {
-        assertDeclaredChainCarriedOnce { layoutConstraint("region") }
-        assertDeclaredChainCarriedOnce {
-            slot(RawParentProtocol, "region", { _, _, _ -> {} })
-        }
     }
 }

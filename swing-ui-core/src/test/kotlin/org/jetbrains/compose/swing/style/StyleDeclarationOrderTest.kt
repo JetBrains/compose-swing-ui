@@ -10,9 +10,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
+import org.jetbrains.compose.swing.modifier.RestorePolicy
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.modifier.additiveName
 import org.jetbrains.compose.swing.node.CompositionLocalConsumerModifierNode
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.currentValueOf
@@ -31,18 +32,16 @@ class StyleDeclarationOrderTest {
     fun removingALaterOverrideReplaysTheCustomStyleNameBeforeItsChangedForeground() = runComposeSwingTest {
         var changed by mutableStateOf(false)
         val writes = mutableListOf<String>()
-        val styledName = stylePropertyOf<Unit> { LocalNameWriter("style") }
-        val styledForeground = stylePropertyOf(::StyledForeground)
         setContent {
             val color = if (changed) Color.BLUE else Color.RED
             val modifier =
                 SwingModifier.styleable {
-                    styledName.provide(Unit)
-                    styledForeground.provide(color)
+                    StyledLocalNameProperty.provide(Unit)
+                    StyledForegroundWriterProperty.provide(color)
                 }
             SwingNode(
                 factory = { recordingLabel(writes).apply { name = "initial" } },
-                modifier = if (changed) modifier else modifier.additiveName("override"),
+                modifier = if (changed) modifier else modifier then AdditiveNameWriter("override"),
             )
         }
         val label = onNodeOfType<RecordingLabel>()
@@ -62,15 +61,14 @@ class StyleDeclarationOrderTest {
     fun removingAnEarlierWriterReplaysTheStyleNameBeforeItsChangedForeground() = runComposeSwingTest {
         var changed by mutableStateOf(false)
         val writes = mutableListOf<String>()
-        val styledName = stylePropertyOf(NameDescriptor)
         setContent {
-            val earlier = if (changed) SwingModifier else SwingModifier.additiveName("additive")
+            val earlier = if (changed) SwingModifier else SwingModifier then AdditiveNameWriter("additive")
             val color = if (changed) Color.BLUE else Color.RED
             SwingNode(
                 factory = { recordingLabel(writes) },
                 modifier =
                     earlier.styleable {
-                        styledName.provide("styled")
+                        StyledNameProperty.provide("styled")
                         foreground(color)
                     },
             )
@@ -92,12 +90,13 @@ class StyleDeclarationOrderTest {
     fun aChangedStaticLocalWritesTheStyleElementBeforeTheDirectAdditiveElementOnceEach() = runComposeSwingTest {
         var value by mutableStateOf("first")
         val writes = mutableListOf<String>()
-        val styledName = stylePropertyOf<Unit> { LocalNameWriter("style") }
-        val style = SwingStyle<ContainerStyleScope> { styledName.provide(Unit) }
-        val modifier = SwingModifier.styleable(style) then LocalNameWriter("direct", additive = true)
+        val style = SwingStyle<ContainerStyleScope> { StyledLocalNameProperty.provide(Unit) }
         setContent {
             CompositionLocalProvider(LocalName provides value) {
-                SwingNode(factory = { recordingLabel(writes) }, modifier = modifier)
+                SwingNode(
+                    factory = { recordingLabel(writes) },
+                    modifier = SwingModifier.styleable(style) then LocalNameWriter("direct", additive = true),
+                )
             }
         }
         val label = onNodeOfType<RecordingLabel>()
@@ -115,17 +114,17 @@ class StyleDeclarationOrderTest {
     fun aChangedStaticLocalResolvesTheStyleBeforeItsLocalConsumerAndLaterWriters() = runComposeSwingTest {
         var value by mutableStateOf("first")
         val writes = mutableListOf<String>()
-        val styledForeground = stylePropertyOf(ForegroundDescriptor)
-        val localName = stylePropertyOf<Unit> { LocalNameWriter("element") }
         val style =
             SwingStyle<ContainerStyleScope> {
-                styledForeground.provide(if (LocalName.currentValue == "second") Color.BLUE else Color.RED)
-                localName.provide(Unit)
+                StyledForegroundProperty.provide(if (LocalName.currentValue == "second") Color.BLUE else Color.RED)
+                ElementLocalNameProperty.provide(Unit)
             }
-        val modifier = SwingModifier.styleable(style) then LocalNameWriter("direct", additive = true)
         setContent {
             CompositionLocalProvider(LocalName provides value) {
-                SwingNode(factory = { recordingLabel(writes) }, modifier = modifier)
+                SwingNode(
+                    factory = { recordingLabel(writes) },
+                    modifier = SwingModifier.styleable(style) then LocalNameWriter("direct", additive = true),
+                )
             }
         }
         val label = onNodeOfType<RecordingLabel>()
@@ -146,8 +145,6 @@ class StyleDeclarationOrderTest {
         val writes = mutableListOf<String>()
         val styledName = stylePropertyOf<Unit> { LocalNameWriter("style", local = inheritedName) }
         val style = SwingStyle<ContainerStyleScope> { styledName.provide(Unit) }
-        val modifier =
-            SwingModifier.styleable(style) then LocalNameWriter("direct", additive = true, local = inheritedName)
         lateinit var parentContext: CompositionContext
         setContent {
             CompositionLocalProvider(inheritedName provides value) {
@@ -157,7 +154,12 @@ class StyleDeclarationOrderTest {
 
         val handle =
             JPanel().setContent(parent = parentContext) {
-                SwingNode(factory = { recordingLabel(writes) }, modifier = modifier)
+                SwingNode(
+                    factory = { recordingLabel(writes) },
+                    modifier =
+                        SwingModifier.styleable(style) then
+                            LocalNameWriter("direct", additive = true, local = inheritedName),
+                )
             }
         try {
             awaitIdle()
@@ -174,33 +176,194 @@ class StyleDeclarationOrderTest {
             handle.dispose()
         }
     }
+
+    @Test
+    fun anElementInsertedBeforeAStandingCustomElementKeepsItsNode() = runComposeSwingTest {
+        var withEarlier by mutableStateOf(false)
+        val events = mutableListOf<String>()
+        val earlier = stylePropertyOf<Unit> { EarlierElement }
+        val standing = stylePropertyOf<Unit> { StandingElement(events) }
+        setContent {
+            SwingNode(
+                factory = { JLabel() },
+                modifier =
+                    SwingModifier.styleable {
+                        if (withEarlier) earlier.provide(Unit)
+                        standing.provide(Unit)
+                    },
+            )
+        }
+        onNodeOfType<JLabel>()
+        assertEquals(listOf("attach"), events)
+
+        withEarlier = true
+        awaitIdle()
+
+        // The node of the unchanged element stays; it is neither detached nor created again.
+        assertEquals(listOf("attach"), events)
+    }
+
+    @Test
+    fun anElementInsertedBetweenTwoStandingElementsLeavesBothNodesAttached() = runComposeSwingTest {
+        var withMiddle by mutableStateOf(false)
+        val events = mutableListOf<String>()
+        val first = stylePropertyOf<String> { TaggedElement("first", it, events) }
+        val middle = stylePropertyOf<String> { TaggedElement("middle", it, events) }
+        val last = stylePropertyOf<String> { TaggedElement("last", it, events) }
+        setContent {
+            SwingNode(
+                factory = { JLabel() },
+                modifier =
+                    SwingModifier.styleable {
+                        first.provide("first")
+                        if (withMiddle) middle.provide("middle")
+                        last.provide("last")
+                    },
+            )
+        }
+        val label = onNodeOfType<JLabel>()
+        assertEquals(listOf("attach:first", "attach:last"), events)
+        events.clear()
+
+        withMiddle = true
+        awaitIdle()
+
+        assertEquals(listOf("attach:middle"), events)
+        label.assertProperty("last") { name }
+    }
+
+    @Test
+    fun removingTheMiddleElementDetachesOnlyItsNode() = runComposeSwingTest {
+        var withMiddle by mutableStateOf(true)
+        val events = mutableListOf<String>()
+        val first = stylePropertyOf<String> { TaggedElement("first", it, events) }
+        val middle = stylePropertyOf<String> { TaggedElement("middle", it, events) }
+        val last = stylePropertyOf<String> { TaggedElement("last", it, events) }
+        setContent {
+            SwingNode(
+                factory = { JLabel() },
+                modifier =
+                    SwingModifier.styleable {
+                        first.provide("first")
+                        if (withMiddle) middle.provide("middle")
+                        last.provide("last")
+                    },
+            )
+        }
+        val label = onNodeOfType<JLabel>()
+        assertEquals(listOf("attach:first", "attach:middle", "attach:last"), events)
+        events.clear()
+
+        withMiddle = false
+        awaitIdle()
+
+        assertEquals(listOf("detach:middle"), events)
+        label.assertProperty("last") { name }
+    }
+
+    @Test
+    fun removingTheFirstOfTwoElementsOfOneClassKeepsTheNodeOfTheOther() = runComposeSwingTest {
+        var withFirst by mutableStateOf(true)
+        val events = mutableListOf<String>()
+        val first = stylePropertyOf<String> { TaggedElement("first", it, events) }
+        val second = stylePropertyOf<String> { TaggedElement("second", it, events) }
+        setContent {
+            SwingNode(
+                factory = { JLabel() },
+                modifier =
+                    SwingModifier.styleable {
+                        if (withFirst) first.provide("first")
+                        second.provide("second")
+                    },
+            )
+        }
+        val label = onNodeOfType<JLabel>()
+        assertEquals(listOf("attach:first", "attach:second"), events)
+        events.clear()
+
+        withFirst = false
+        awaitIdle()
+
+        assertEquals(listOf("detach:first"), events)
+        label.assertProperty("second") { name }
+    }
+
+    @Test
+    fun theLaterOfTwoElementsWritingOnePropertyWinsAfterAnInsertionBeforeBoth() = runComposeSwingTest {
+        var withZero by mutableStateOf(false)
+        val events = mutableListOf<String>()
+        val zero = stylePropertyOf<String> { TaggedElement("zero", it, events) }
+        val one = stylePropertyOf<String> { TaggedElement("one", it, events) }
+        val two = stylePropertyOf<String> { TaggedElement("two", it, events) }
+        setContent {
+            SwingNode(
+                factory = { JLabel() },
+                modifier =
+                    SwingModifier.styleable {
+                        if (withZero) zero.provide("zero")
+                        one.provide("one")
+                        two.provide("two")
+                    },
+            )
+        }
+        val label = onNodeOfType<JLabel>()
+        label.assertProperty("two") { name }
+
+        withZero = true
+        awaitIdle()
+
+        label.assertProperty("two") { name }
+    }
 }
 
 private val LocalName = staticCompositionLocalOf { "default" }
 
+private val StyledLocalNameProperty = stylePropertyOf<Unit> { LocalNameWriter("style") }
+private val ElementLocalNameProperty = stylePropertyOf<Unit> { LocalNameWriter("element") }
+private val StyledForegroundWriterProperty = stylePropertyOf(::StyledForeground)
+private val StyledForegroundProperty = stylePropertyOf(ComponentProperties.foreground)
+
 private val NameDescriptor =
     ComponentPropertyDescriptor<JLabel, String?>("name", { it.name }, { label, value -> label.name = value })
 
-private val ForegroundDescriptor =
-    ComponentPropertyDescriptor<JLabel, Color?>(
-        "foreground",
-        { label -> if (label.isForegroundSet) label.foreground else null },
-        { label, value -> label.foreground = value },
-    )
+private val StyledNameProperty = stylePropertyOf(NameDescriptor)
 
 private data class StyledForeground(
     private val color: Color,
 ) : SwingModifier.NodeElement<JLabel, SwingModifier.ComponentNode<JLabel>>() {
     override val targetType: Class<JLabel> get() = JLabel::class.java
 
-    override val name: String get() = ForegroundDescriptor.name
+    override val name: String get() = ComponentProperties.foreground.name
 
-    override val overwrites: List<ComponentPropertyDescriptor<JLabel, *>> get() = listOf(ForegroundDescriptor)
+    override val overwrites: List<ComponentPropertyDescriptor<JLabel, *>> get() = listOf(ComponentProperties.foreground)
 
     override fun create(): SwingModifier.ComponentNode<JLabel> = SwingModifier.ComponentNode()
 
     override fun update(node: SwingModifier.ComponentNode<JLabel>) {
         node.component.foreground = color
+    }
+}
+
+private data class AdditiveNameWriter(
+    private val value: String,
+) : SwingModifier.NodeElement<JLabel, SwingModifier.ComponentNode<JLabel>>() {
+    override val targetType: Class<JLabel> get() = JLabel::class.java
+
+    override val name: String get() = "additiveName"
+
+    override val declaredValues get() = mapOf("name" to value)
+
+    override val additive: Boolean get() = true
+
+    override val heldProperties: Set<String>
+        get() = setOf(NameDescriptor.name, "nameA", "nameB")
+
+    override val overwrites: List<ComponentPropertyDescriptor<JLabel, *>> get() = listOf(NameDescriptor)
+
+    override fun create(): SwingModifier.ComponentNode<JLabel> = SwingModifier.ComponentNode()
+
+    override fun update(node: SwingModifier.ComponentNode<JLabel>) {
+        node.component.name = value
     }
 }
 
@@ -239,5 +402,85 @@ private class RecordingLabel : JLabel() {
     override fun setForeground(foreground: Color?) {
         super.setForeground(foreground)
         onWrite?.invoke("foreground=$foreground")
+    }
+}
+
+private object EarlierElement : SwingModifier.NodeElement<JLabel, SwingModifier.ComponentNode<JLabel>>() {
+    override val targetType: Class<JLabel> get() = JLabel::class.java
+
+    override val name: String get() = "name"
+
+    override val restores: RestorePolicy get() = RestorePolicy.None
+
+    override fun create(): SwingModifier.ComponentNode<JLabel> = SwingModifier.ComponentNode()
+
+    override fun update(node: SwingModifier.ComponentNode<JLabel>) {
+        node.component.name = "earlier"
+    }
+
+    override fun equals(other: Any?): Boolean = other === this
+
+    override fun hashCode(): Int = System.identityHashCode(this)
+}
+
+private data class StandingElement(
+    private val events: MutableList<String>,
+) : SwingModifier.NodeElement<JLabel, StandingElement.Node>() {
+    override val targetType: Class<JLabel> get() = JLabel::class.java
+
+    override val name: String get() = "toolTipText"
+
+    override val restores: RestorePolicy get() = RestorePolicy.None
+
+    override fun create(): Node = Node(events)
+
+    override fun update(node: Node) {
+        node.component.toolTipText = "standing"
+    }
+
+    class Node(
+        private val events: MutableList<String>,
+    ) : SwingModifier.ComponentNode<JLabel>() {
+        override fun onAttach() {
+            events += "attach"
+        }
+
+        override fun onDetach() {
+            events += "detach"
+        }
+    }
+}
+
+/** Writes [value] to the component name and records the lifecycle of its node under [tag]. */
+private data class TaggedElement(
+    private val tag: String,
+    private val value: String,
+    private val events: MutableList<String>,
+) : SwingModifier.NodeElement<JLabel, TaggedElement.Node>() {
+    override val targetType: Class<JLabel> get() = JLabel::class.java
+
+    override val key: String get() = tag
+
+    override val name: String get() = NameDescriptor.name
+
+    override val overwrites: List<ComponentPropertyDescriptor<JLabel, *>> get() = listOf(NameDescriptor)
+
+    override fun create(): Node = Node(tag, events)
+
+    override fun update(node: Node) {
+        node.component.name = value
+    }
+
+    class Node(
+        private val tag: String,
+        private val events: MutableList<String>,
+    ) : SwingModifier.ComponentNode<JLabel>() {
+        override fun onAttach() {
+            events += "attach:$tag"
+        }
+
+        override fun onDetach() {
+            events += "detach:$tag"
+        }
     }
 }

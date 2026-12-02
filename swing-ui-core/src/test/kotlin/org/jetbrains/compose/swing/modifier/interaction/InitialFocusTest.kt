@@ -15,10 +15,11 @@ import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.text.TextField
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.fixtures.modifier.interaction.InitialFocusFixture
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.name
+import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.rawSwingTests
-import org.jetbrains.compose.swing.style.visible
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.onWindowWithTitle
@@ -126,8 +127,7 @@ class InitialFocusTest {
                     TextField(
                         "second",
                         onValueChange = {},
-                        modifier = SwingModifier.initialFocus(),
-                        style = { visible(shown) },
+                        modifier = SwingModifier.initialFocus().property(ComponentProperties.visible, shown),
                     )
                 }
             }
@@ -216,8 +216,9 @@ class InitialFocusTest {
                     TextField(
                         "second",
                         onValueChange = {},
-                        modifier = if (declared) SwingModifier.initialFocus() else SwingModifier,
-                        style = { visible(shown) },
+                        modifier =
+                            (if (declared) SwingModifier.initialFocus() else SwingModifier)
+                                .property(ComponentProperties.visible, shown),
                     )
                 }
             }
@@ -292,8 +293,7 @@ class InitialFocusTest {
                     TextField(
                         "second",
                         onValueChange = {},
-                        modifier = SwingModifier.initialFocus(),
-                        style = { visible(shown) },
+                        modifier = SwingModifier.initialFocus().property(ComponentProperties.visible, shown),
                     )
                 }
             }

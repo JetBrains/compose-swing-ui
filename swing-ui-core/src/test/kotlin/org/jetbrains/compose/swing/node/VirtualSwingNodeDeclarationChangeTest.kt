@@ -3,7 +3,6 @@ package org.jetbrains.compose.swing.node
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionContext
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReusableContentHost
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
@@ -17,6 +16,7 @@ import org.jetbrains.compose.swing.LayoutDeclaration
 import org.jetbrains.compose.swing.NestedContentHost
 import org.jetbrains.compose.swing.RecordingLayout
 import org.jetbrains.compose.swing.RecordingMeasurementLayout
+import org.jetbrains.compose.swing.assertSingleLayoutWithdrawal
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.core.OnDemandComposition
@@ -31,20 +31,12 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.modifier.applyModifierDiff
 import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
-import org.jetbrains.compose.swing.style.NestedProbe
-import org.jetbrains.compose.swing.style.PlainProbeContainer
-import org.jetbrains.compose.swing.style.Probes
-import org.jetbrains.compose.swing.style.SwingStyle
-import org.jetbrains.compose.swing.style.SwingStyleProperty
-import org.jetbrains.compose.swing.style.stylePropertyOf
-import org.jetbrains.compose.swing.style.styleable
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
-import org.junit.jupiter.params.provider.ValueSource
 import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.Container
@@ -59,10 +51,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
-import kotlin.test.assertTrue
 
 /**
- * Changes to groups, children, layout nodes, styles and protocols reach the standing components without superseded
+ * Changes to groups, children, layout nodes and protocols reach the standing components without superseded
  * or repeated publications, across removals, replacements, moves between compositions and deactivation.
  */
 class VirtualSwingNodeDeclarationChangeTest {
@@ -197,73 +188,6 @@ class VirtualSwingNodeDeclarationChangeTest {
         assertEquals(emptyList(), host.recording.removals, case)
     }
 
-    @ParameterizedTest(name = "changed resolution property: {0}")
-    @ValueSource(strings = ["key", "additive", "protocol", "inheritable"])
-    fun updatingRetainedLayoutNodesResolvesTheirCurrentMetadata(property: String) = runComposeSwingTest {
-        val alternate = parentProtocolOf<Container>("alternate measuring parent") { it is MeasuringHost }
-        val changeResolution = resolutionChange(property, alternate)
-        var version by mutableIntStateOf(0)
-        var styled by mutableStateOf(false)
-        var removed by mutableStateOf(false)
-        setContent {
-            StyledHost("styled", ReplacingMarkProperty) {
-                VirtualSwingNode(SwingModifier.mark("group", slot = 2)) {
-                    val middle = NodeMark("middle-$version", key = 2)
-                    SwingNode(
-                        factory = { JLabel("a") },
-                        modifier =
-                            SwingModifier then NodeMark("first-$version", key = 1) then
-                                (
-                                    if (removed) {
-                                        SwingModifier
-                                    } else if (version == 0) {
-                                        middle
-                                    } else {
-                                        changeResolution(middle)
-                                    }
-                                ) then
-                                NodeMark("last-$version", key = 3) then
-                                (if (styled) SwingModifier.styleable(NestedProbe, SwingStyle) else SwingModifier),
-                    )
-                }
-            }
-        }
-        val host = hostOf()
-        val label = host.components.single()
-        val nodes = host.recording.elementsOf(label)
-        assertEquals(listOf("first-0", "middle-0", "last-0"), host.recording.tagsOf(label))
-        host.recording.declarations.clear()
-
-        version = 1
-        awaitIdle()
-
-        val grouped = property == "key" || property == "additive"
-        val expected = (if (grouped) listOf("group") else emptyList()) + listOf("first-1", "middle-1", "last-1")
-        val standing = listOfNotNull(Mark("group", 2, false, MeasuringProtocol).takeIf { grouped }) + nodes
-        assertEquals(expected, host.recording.tagsOf(label))
-        assertEquals(standing, host.recording.elementsOf(label))
-        assertEquals(listOf(expected), host.recording.declarations.map { it.tags })
-        assertEquals(emptyList(), host.recording.removals)
-
-        version = 2
-        awaitIdle()
-        assertEquals(expected.map { it.replace("-1", "-2") }, host.recording.tagsOf(label))
-        assertEquals(standing, host.recording.elementsOf(label))
-
-        styled = true
-        awaitIdle()
-        assertEquals(expected.dropLast(3) + listOf("middle-2", "last-2", "styled"), host.recording.tagsOf(label))
-
-        styled = false
-        awaitIdle()
-        assertEquals(expected.map { it.replace("-1", "-2") }, host.recording.tagsOf(label))
-        assertEquals(standing, host.recording.elementsOf(label))
-
-        removed = true
-        awaitIdle()
-        assertEquals(listOf("group", "first-2", "last-2"), host.recording.tagsOf(label))
-    }
-
     @Test
     fun aFailedLayoutNodeReplacementPublishesTheSurvivorsAndRevealsTheGroupDeclaration() = runComposeSwingTest {
         val owner = TestCompositionOwner()
@@ -360,79 +284,19 @@ class VirtualSwingNodeDeclarationChangeTest {
         assertEquals(listOf(listOf("own")), arriving.recording.declarations.map { it.tags })
     }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("org.jetbrains.compose.swing.node.VirtualSwingNodeChangeCases#simultaneousChanges")
-    fun aGroupChangePublishesNoSupersededGroup(
-        case: String,
-        content: @Composable (
-            Boolean,
-            String,
-            String,
-            String,
-        ) -> Unit,
-        change: SimultaneousChange,
-    ) = runComposeSwingTest {
-        var changed by mutableStateOf(false)
-        var group by mutableStateOf("g0")
-        var style by mutableStateOf("s0")
-        var own by mutableStateOf("o0")
-        setContent {
-            content(changed, group, own, style)
-        }
-        // The recording layouts are not visible to the harness.
-        val host = hostOf()
-        val departing = onAllNodesWithTag(DEPARTING_TAG).fetchAll().map { it as MeasuringHost }
-        host.recording.declarations.clear()
-        departing.forEach { it.recording.declarations.clear() }
-
-        Snapshot.withMutableSnapshot {
-            changed = true
-            group = change.group
-            style = change.style
-            own = change.own
-        }
-        awaitIdle()
-
-        assertEquals(
-            change.expected,
-            host.recording.declarations
-                .lastOrNull()
-                ?.tags,
-            case,
-        )
-        assertTrue(
-            host.recording.declarations.none { declaration ->
-                declaration.tags.any { it in change.forbidden }
+    @Test
+    fun disposingAVirtualGroupChildUnpublishesItsParentLayout() = runComposeSwingTest {
+        val group = SwingModifier then Mark("G", NodeMark::class.java, false, MeasuringProtocol)
+        assertSingleLayoutWithdrawal(
+            MeasuringHost::class.java,
+            expectedTags = listOf("own"),
+            content = {
+                SwingNode(factory = { MeasuringHost() }) {
+                    VirtualSwingNode(group) { Label("a", SwingModifier then NodeMark("own")) }
+                }
             },
-            case,
+            tagsOf = { child -> tagsOf(child) },
         )
-        change.publications?.let { assertEquals(it, host.recording.declarations.size, case) }
-        assertEquals(emptyList(), departing.flatMap { it.recording.declarations }, case)
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("org.jetbrains.compose.swing.node.VirtualSwingNodeChangeCases#releasedLayoutNodeChildren")
-    internal fun releasingAChildWithdrawsItsLayoutNodesLastPublishedDeclaration(
-        case: String,
-        content: @Composable () -> Unit,
-        before: List<String>,
-    ) = runComposeSwingTest {
-        lateinit var context: CompositionContext
-        setContent { context = rememberCompositionContext() }
-        val composition = OnDemandComposition(context) { content() }
-        val top = composition.recompose {}
-        val host = top as? MeasuringHost ?: (top as Container).components.single() as MeasuringHost
-        val child = host.components.single()
-        try {
-            assertEquals(before, host.recording.tagsOf(child), case)
-            host.recording.declarations.clear()
-        } finally {
-            composition.dispose()
-        }
-
-        assertEquals(listOf(emptyList<String>()), host.recording.declarations.map { it.tags }, case)
-        assertEquals(listOf(child), host.recording.declarations.map { it.component }, case)
-        assertEquals(emptyList(), host.recording.elementsOf(child), case)
     }
 
     @ParameterizedTest(name = "{0}")
@@ -440,23 +304,18 @@ class VirtualSwingNodeDeclarationChangeTest {
     fun aLayoutNodeWrittenInThePassThatChangesItsGroupIsReceivedAfterTheWrite(
         case: String,
         groupKey: Any,
-        styleOwned: Boolean,
         expected: List<String>,
     ) = runComposeSwingTest {
         val layout = SnapshottingLayout()
         var version by mutableIntStateOf(0)
         setContent {
             val group = SwingModifier then Mark("g$version", groupKey, false, MeasuringProtocol)
-            if (styleOwned) {
-                OwnedStyledHost(layout, "n$version", NodeProperty) { VirtualSwingNode(group) { ProbedLabel() } }
-            } else {
-                SwingNode(factory = { MeasuringHost() }, update = { set(layout) { this.layout = it } }) {
-                    VirtualSwingNode(group) {
-                        Label(
-                            "a",
-                            SwingModifier then NodeMark("n$version"),
-                        )
-                    }
+            SwingNode(factory = { MeasuringHost() }, update = { set(layout) { this.layout = it } }) {
+                VirtualSwingNode(group) {
+                    Label(
+                        "a",
+                        SwingModifier then NodeMark("n$version"),
+                    )
                 }
             }
         }
@@ -651,30 +510,6 @@ class VirtualSwingNodeDeclarationChangeTest {
     }
 }
 
-/** [StyledHost] over a [MeasuringHost] that takes the [layout] the test supplies. */
-@Composable
-private fun OwnedStyledHost(
-    layout: LayoutManager,
-    style: String,
-    property: SwingStyleProperty<String>,
-    content: @Composable () -> Unit,
-) {
-    CompositionLocalProvider(LocalMark provides style) {
-        Panel(modifier = SwingModifier.providedMarkStyle(property)) {
-            LayoutMeasuringHost(layout, content)
-        }
-    }
-}
-
-/** A [MeasuringHost] that takes the [layout] the test supplies and hosts [content]. */
-@Composable
-private fun LayoutMeasuringHost(
-    layout: LayoutManager,
-    content: @Composable () -> Unit,
-) {
-    SwingNode(factory = { MeasuringHost() }, update = { set(layout) { this.layout = it } }, content = content)
-}
-
 @Composable
 private fun SettlingHost(
     tag: String,
@@ -760,19 +595,6 @@ internal class MovedGroupState(
     val value: String,
     val texts: List<String>,
     val tags: List<List<String>>,
-)
-
-/**
- * The values one batch sets, the tags the host last receives, or `null` where it receives nothing, and the number of
- * declarations it receives, or `null` where that is not asserted.
- */
-class SimultaneousChange(
-    val group: String,
-    val style: String,
-    val own: String,
-    val expected: List<String>?,
-    val forbidden: List<String>,
-    val publications: Int? = null,
 )
 
 internal object VirtualSwingNodeChangeCases {
@@ -1021,200 +843,11 @@ internal object VirtualSwingNodeChangeCases {
     )
 
     @JvmStatic
-    fun nodeWritesWithGroupChanges(): List<Arguments> = listOf(true, false).flatMap { styleOwned ->
-        val owner = if (styleOwned) "style-owned" else "modifier-owned"
-        listOf(
-            Arguments.of("$owner node, group key it replaces", NodeMark::class.java, styleOwned, listOf("n1")),
-            Arguments.of("$owner node, group key it does not", 1, styleOwned, listOf("g1", "n1")),
-        )
-    }
-
-    @JvmStatic
-    fun releasedLayoutNodeChildren(): List<Arguments> {
-        val group = SwingModifier then Mark("G", NodeMark::class.java, false, MeasuringProtocol)
-        val inGroup: @Composable () -> Unit = {
-            SwingNode(factory = { MeasuringHost() }) {
-                VirtualSwingNode(group) { Label("a", SwingModifier then NodeMark("own")) }
-            }
-        }
-        val styled: @Composable () -> Unit = {
-            StyledHost("styled", NodeProperty) { ProbedLabel() }
-        }
-        return listOf(
-            Arguments.of("a layout node of a group's child", inGroup, listOf("own")),
-            Arguments.of("a style-owned layout node of a child without a group", styled, listOf("styled")),
-        )
-    }
-
-    @JvmStatic
-    fun simultaneousChanges(): List<Arguments> =
-        ordinaryChanges() + styleLayoutChanges() + layoutNodeChanges() + relocatedChanges()
-
-    private fun ordinaryChanges(): List<Arguments> {
-        val ordinary = ordinaryContent(MarkProperty)
-        return listOf(
-            Arguments.of(
-                "group",
-                ordinary,
-                SimultaneousChange("g1", "s0", "o0", listOf("g1", "o0", "s0"), listOf("g0")),
-            ),
-            Arguments.of(
-                "style",
-                ordinary,
-                SimultaneousChange("g0", "s1", "o0", listOf("g0", "o0", "s1"), emptyList(), publications = 1),
-            ),
-            Arguments.of(
-                "own",
-                ordinary,
-                SimultaneousChange("g0", "s0", "o1", listOf("g0", "o1", "s0"), emptyList(), publications = 1),
-            ),
-            Arguments.of(
-                "group and style",
-                ordinary,
-                SimultaneousChange("g1", "s1", "o0", listOf("g1", "o0", "s1"), listOf("g0")),
-            ),
-            Arguments.of(
-                "group and own",
-                ordinary,
-                SimultaneousChange("g1", "s0", "o1", listOf("g1", "o1", "s0"), listOf("g0")),
-            ),
-            Arguments.of(
-                "style and own",
-                ordinary,
-                SimultaneousChange("g0", "s1", "o1", listOf("g0", "o1", "s1"), emptyList(), publications = 2),
-            ),
-            Arguments.of(
-                "group, style and own",
-                ordinary,
-                SimultaneousChange("g1", "s1", "o1", listOf("g1", "o1", "s1"), listOf("g0")),
-            ),
-        )
-    }
-
-    private fun styleLayoutChanges(): List<Arguments> {
-        val replacing = ordinaryContent(ReplacingMarkProperty)
-        val styleAdded: @Composable (
-            Boolean,
-            String,
-            String,
-            String,
-        ) -> Unit = { changed, group, own, style ->
-            StyledHost(
-                style,
-                MarkProperty,
-                modifier =
-                    if (changed) {
-                        SwingModifier.styleable(PlainProbeContainer) {
-                            provideNestedStyle(Probes) { MarkProperty.provide(LocalMark.currentValue) }
-                        }
-                    } else {
-                        SwingModifier
-                    },
-            ) {
-                VirtualSwingNode(SwingModifier.mark(group)) { ProbedLabel(SwingModifier.mark(own, slot = 3)) }
-            }
-        }
-        return listOf(
-            Arguments.of(
-                "group, with a style added",
-                styleAdded,
-                SimultaneousChange("g1", "s1", "o0", listOf("g1", "o0", "s1"), listOf("g0"), publications = 1),
-            ),
-            Arguments.of(
-                "group and style of the group's key",
-                replacing,
-                SimultaneousChange("g1", "s1", "o0", listOf("o0", "s1"), listOf("g0", "g1")),
-            ),
-            Arguments.of(
-                "own, with a style of the group's key",
-                replacing,
-                SimultaneousChange("g1", "s0", "o1", listOf("o1", "s0"), listOf("g0", "g1")),
-            ),
-            Arguments.of(
-                "group only, with a style of the group's key",
-                replacing,
-                SimultaneousChange("g1", "s0", "o0", listOf("o0", "s0"), listOf("g0", "g1")),
-            ),
-        )
-    }
-
-    private fun layoutNodeChanges(): List<Arguments> {
-        val layoutNode: @Composable (
-            Boolean,
-            String,
-            String,
-            String,
-        ) -> Unit = { _, group, own, style ->
-            StyledHost(style, MarkProperty) {
-                VirtualSwingNode(SwingModifier.mark(group)) {
-                    ProbedLabel(SwingModifier then NodeMark(own))
-                }
-            }
-        }
-        return listOf(
-            Arguments.of(
-                "layout node",
-                layoutNode,
-                SimultaneousChange("g1", "s0", "o1", listOf("g1", "o1", "s0"), listOf("g0")),
-            ),
-        )
-    }
-
-    private fun relocatedChanges(): List<Arguments> {
-        val relocated: @Composable (
-            Boolean,
-            String,
-            String,
-            String,
-        ) -> Unit = { changed, group, own, style ->
-            val label =
-                remember {
-                    movableContentOf<String> { value -> ProbedLabel(SwingModifier.mark(value, slot = 3)) }
-                }
-            SwingNode(
-                factory = { MeasuringHost() },
-                modifier = SwingModifier.testTag(DEPARTING_TAG),
-            ) { VirtualSwingNode(SwingModifier.mark("old")) { if (!changed) label(own) } }
-            StyledHost(style, MarkProperty) {
-                VirtualSwingNode(SwingModifier.mark(group)) { if (changed) label(own) }
-            }
-        }
-        return listOf(
-            Arguments.of(
-                "relocated with own change",
-                relocated,
-                SimultaneousChange("g1", "s1", "o1", listOf("g1", "o1", "s1"), listOf("g0", "old")),
-            ),
-            Arguments.of(
-                "relocated without own change",
-                relocated,
-                SimultaneousChange("g1", "s1", "o0", listOf("g1", "o0", "s1"), listOf("g0", "old")),
-            ),
-        )
-    }
-
-    private fun ordinaryContent(
-        property: SwingStyleProperty<String>,
-    ): @Composable (Boolean, String, String, String) -> Unit = { _, group, own, style ->
-        StyledHost(style, property) {
-            VirtualSwingNode(SwingModifier.mark(group)) { ProbedLabel(SwingModifier.mark(own, slot = 3)) }
-        }
-    }
+    fun nodeWritesWithGroupChanges(): List<Arguments> = listOf(
+        Arguments.of("modifier-owned node, group key it replaces", NodeMark::class.java, listOf("n1")),
+        Arguments.of("modifier-owned node, group key it does not", 1, listOf("g1", "n1")),
+    )
 }
-
-/** Changes the one property of a mark's resolution that [property] names. */
-private fun resolutionChange(
-    property: String,
-    alternate: ParentProtocol<Container>,
-): (NodeMark) -> NodeMark = when (property) {
-    "key" -> { mark -> mark.copy(key = 4) }
-    "additive" -> { mark -> mark.copy(additive = true) }
-    "protocol" -> { mark -> mark.copy(parentProtocol = alternate) }
-    else -> { mark -> mark.copy(inheritable = true) }
-}
-
-/** Declares `NodeMark(value)`, a layout node. */
-private val NodeProperty = stylePropertyOf<String> { NodeMark(it) }
 
 private data object MiddleLayoutNodeElement : ParentLayoutNodeElement<NodeMarkNode>() {
     override val key: Int get() = 2

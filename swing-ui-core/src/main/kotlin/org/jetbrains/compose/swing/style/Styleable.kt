@@ -12,8 +12,9 @@ import javax.swing.JComponent
  * Declares [style] as the component's style. The style can set every java.awt.Component and JComponent property
  * and provide nested styles to the components below. Put it last in the modifier.
  *
- * Throws IllegalArgumentException when applied to a component that is not a JComponent; use the overload taking
- * a SwingStyleKind there.
+ * Applying a modifier with this declaration to a component outside the JComponent hierarchy throws
+ * [IllegalArgumentException] before any modifier node is created or attached. Use the overload taking a
+ * [SwingStyleKind] for those components.
  *
  * Multiple styles apply in modifier order.
  *
@@ -26,12 +27,9 @@ import javax.swing.JComponent
 public fun SwingModifier.styleable(style: SwingStyle<ContainerStyleScope>): SwingModifier =
     styleable(ContainerKind, style)
 
-/**
- * The declaration of a component that declares no style of its own, so a style provided for [AllComponents] reaches
- * it. It holds a slot only while an ancestor provides nested styles.
- */
-internal val UnstyledComponent: StyleElement<*, *> =
-    StyleElement(
+/** The declaration through which [AllComponents] reaches components without an explicit style. */
+internal object UnstyledStyleElement :
+    StyleElement<ComponentStyleScope, Unit>(
         nestingStyleKind<ComponentStyleScope, Unit>({ base, _ -> object : ComponentStyleScope by base {} }, SwingStyle),
         SwingStyle,
         Unit,

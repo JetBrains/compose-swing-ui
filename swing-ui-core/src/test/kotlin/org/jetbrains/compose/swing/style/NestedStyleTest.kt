@@ -114,11 +114,12 @@ class NestedStyleTest {
                 }
             }
         setContent {
-            val modifier =
-                SwingModifier
-                    .then(if (includeFirst) SwingModifier.styleable(PlainProbeContainer, firstStyle) else SwingModifier)
-                    .then(if (includeLater) SwingModifier.styleable(PlainProbeContainer, laterStyle) else SwingModifier)
-            SwingNode(factory = { StyleProbe("parent") }, modifier = modifier) {
+            SwingNode(
+                factory = { StyleProbe("parent") },
+                modifier =
+                    (if (includeFirst) SwingModifier.styleable(PlainProbeContainer, firstStyle) else SwingModifier) then
+                        (if (includeLater) SwingModifier.styleable(PlainProbeContainer, laterStyle) else SwingModifier),
+            ) {
                 ProbeLeaf("child", SwingStyle, NestedProbe)
             }
         }
@@ -168,11 +169,13 @@ class NestedStyleTest {
                 applyNestedStyle(OtherProbes)
             }
         setContent {
-            val modifier =
-                SwingModifier
-                    .styleable(PlainProbeContainer, firstStyle)
-                    .then(SwingModifier.styleable(PlainProbeContainer, laterStyle))
-            SwingNode(factory = { StyleProbe("parent") }, modifier = modifier) {
+            SwingNode(
+                factory = { StyleProbe("parent") },
+                modifier =
+                    SwingModifier
+                        .styleable(PlainProbeContainer, firstStyle)
+                        .then(SwingModifier.styleable(PlainProbeContainer, laterStyle)),
+            ) {
                 ProbeLeaf("child", SwingStyle, kind)
             }
         }
@@ -194,10 +197,14 @@ class NestedStyleTest {
                     if (providerPresent) provideNestedStyle(Probes) { ProbeFirst.provide("provided") }
                 },
             ) {
-                val caller = SwingModifier.styleable(PlainProbe, callerStyle)
                 SwingNode(
                     factory = { StyleProbe("child") },
-                    modifier = if (nestedKindDeclared) caller.styleable(NestedProbe, SwingStyle) else caller,
+                    modifier =
+                        if (nestedKindDeclared) {
+                            SwingModifier.styleable(PlainProbe, callerStyle).styleable(NestedProbe, SwingStyle)
+                        } else {
+                            SwingModifier.styleable(PlainProbe, callerStyle)
+                        },
                 )
             }
         }

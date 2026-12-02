@@ -1,6 +1,7 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.modifier
 
+import org.jetbrains.compose.swing.core.collectFailure
 import org.jetbrains.compose.swing.layout.ParentDataModifier
 import org.jetbrains.compose.swing.layout.ParentElement
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
@@ -11,10 +12,10 @@ import org.jetbrains.compose.swing.layout.ParentSlotElement
 import org.jetbrains.compose.swing.layout.requireInheritableIsNotAdditive
 import org.jetbrains.compose.swing.modifier.layout.SlotElement
 import org.jetbrains.compose.swing.node.SwingNodeHolder
-import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.OrderedStyleElement
 import org.jetbrains.compose.swing.style.StyleElement
 import org.jetbrains.compose.swing.style.collectsNothingUnder
+import org.jetbrains.compose.swing.style.requireKindTarget
 import org.jetbrains.compose.swing.util.fastForEach
 import org.jetbrains.compose.swing.util.fastForEachIndexed
 
@@ -25,14 +26,24 @@ internal class ModifierPartition(
 ) {
     private val elementsInOrder = ArrayList<SwingModifier.Element>(capacity)
 
-    /** The retained component and layout elements, excluding parent data. */
+    /** The retained component and layout elements, excluding parent data and empty style positions. */
     val elements: List<SwingModifier.Element>
         get() = elementsInOrder.filterNot { it is ParentDataModifier }
 
     /** The entries the reconciliation encounters, including layout values that carry no record. */
     internal val reconciliationElements: List<SwingModifier.Element> get() = elementsInOrder
 
+    /** Counts every style declaration, including those that install no node. */
+    var styleCount: Int = 0
+        private set
+
+    var rejection: Throwable? = null
+        private set
+
     private val pendingParentDeclarations = ArrayList<ParentElement>()
+
+    internal val hasParentDeclarations: Boolean
+        get() = pendingParentDeclarations.isNotEmpty()
 
     private var resolvedParentDeclarations: ResolvedParentDeclarations? = NoParentDeclarations
 
@@ -97,35 +108,25 @@ internal class ModifierPartition(
         }
     }
 
-    /** How many style declarations the walk has counted, taken or not; the next one's ordinal. */
-    var styleCount: Int = 0
-        private set
-
-    /** Counts a style declaration that holds no slot, so the declarations after it keep their ordinals. */
-    fun skipStyle() {
-        styleCount++
+    /** Adds an imperative delegate whose identity has already been resolved by its declaring node. */
+    internal fun addExplicit(element: SwingModifier.Element) {
+        elementsInOrder.add(element)
     }
 
     private fun takeElement(given: SwingModifier.NodeElement<*, *>) {
         if (given is StyleElement<*, *>) {
-            if (holder != null && given.collectsNothingUnder(holder) &&
-                given.kind.requiredType.isInstance(holder.component)
-            ) {
-                skipStyle()
+            if (holder != null && !given.kind.requiredType.isInstance(holder.component)) {
+                rejection = collectFailure(rejection) { requireKindTarget(given.kind, holder.component) }
+            } else if (holder != null && given.collectsNothingUnder(holder)) {
+                styleCount++
                 return
             }
-            takeStyleAt(given, styleCount++)
+            val ordinal = styleCount++
+            takeComponentElement(if (ordinal == 0) given else OrderedStyleElement(given, ordinal))
         } else {
             takeComponentElement(given)
         }
     }
-
-    private fun <S : ComponentStyleScope, T> takeStyleAt(
-        given: StyleElement<S, T>,
-        ordinal: Int,
-    ) = takeComponentElement(
-        if (ordinal == 0) given else OrderedStyleElement(given.kind, given.style, given.state, ordinal),
-    )
 
     private fun takeComponentElement(element: SwingModifier.NodeElement<*, *>) {
         if (!element.additive) {
@@ -145,6 +146,10 @@ internal class ModifierPartition(
                 }
             element.checkPreviousDeclaration(replaced)
             element.requireRedeclarationAllowed(replaced)
+            val component = holder?.component
+            if (replaced != null && component != null) {
+                rejection = collectFailure(rejection) { checkedTarget(replaced, component) }
+            }
             if (previous >= 0) elementsInOrder.removeAt(previous)
         }
         elementsInOrder.add(element)
@@ -179,12 +184,8 @@ internal class ModifierPartition(
         return resolved
     }
 
-    internal fun inDeclarationOrder(resolved: ResolvedParentDeclarations): List<ParentElement> =
-        if (resolved.slot == null) {
-            resolved.declarations
-        } else {
-            resolved.declarations.filter { it.isParentPlacementElement }
-        }
+    internal val slots: List<ParentSlotElement>
+        get() = pendingParentDeclarations.filterIsInstance<ParentSlotElement>()
 
     /**
      * Declaring again adds keys, so a builder tying its own writes to a key keeps its caller's. One

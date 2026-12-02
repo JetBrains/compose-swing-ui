@@ -13,21 +13,10 @@ import org.jetbrains.compose.swing.fixtures.ComposableFixture
 import org.jetbrains.compose.swing.fixtures.node.RememberMirrorStateFixture
 import org.jetbrains.compose.swing.fixtures.node.SwingNodeContainerFixture
 import org.jetbrains.compose.swing.fixtures.node.SwingNodeFixture
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.rawSwingTests
-import org.jetbrains.compose.swing.style.ComponentStyleScope
-import org.jetbrains.compose.swing.style.FirstDescriptor
-import org.jetbrains.compose.swing.style.PlainProbe
-import org.jetbrains.compose.swing.style.ProbeFirst
-import org.jetbrains.compose.swing.style.ProbeScope
-import org.jetbrains.compose.swing.style.StyleProbe
-import org.jetbrains.compose.swing.style.SwingStyle
-import org.jetbrains.compose.swing.style.SwingStyleKind
-import org.jetbrains.compose.swing.style.background
-import org.jetbrains.compose.swing.style.probeKind
-import org.jetbrains.compose.swing.style.styleable
-import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.interaction.onChildren
 import org.jetbrains.compose.swing.test.interaction.onParent
 import org.jetbrains.compose.swing.test.onNodeOfType
@@ -53,90 +42,17 @@ import kotlin.test.assertTrue
  */
 class SwingNodeTest {
     @Test
-    fun aTrailingStyleOverridesTheCallerModifierAndAnEmptyStyleRestoresIt() = runComposeSwingTest {
-        var styled by mutableStateOf(true)
-        var callerValue by mutableStateOf("modifier")
-        val ownStyle = SwingStyle<ProbeScope> { ProbeFirst.provide("style") }
-        setContent {
-            SwingNode(
-                factory = { StyleProbe() },
-                modifier =
-                    SwingModifier
-                        .property(FirstDescriptor, callerValue)
-                        .styleable(PlainProbe, if (styled) ownStyle else SwingStyle),
-            )
-        }
-
-        onNodeOfType<StyleProbe>().assertProperty("style") { first }
-        callerValue = "changed"
-        awaitIdle()
-        onNodeOfType<StyleProbe>().assertProperty("style") { first }
-        styled = false
-        awaitIdle()
-        onNodeOfType<StyleProbe>().assertProperty("changed") { first }
-        styled = true
-        awaitIdle()
-        onNodeOfType<StyleProbe>().assertProperty("style") { first }
-    }
-
-    @Test
-    fun aStyleKindWhoseDefaultWritesAPropertyAppliesItWithNoProvider() = runComposeSwingTest {
-        val kind = probeKind { ProbeFirst.provide("kind default") }
-        setContent {
-            SwingNode(factory = { StyleProbe() }, modifier = SwingModifier.styleable(kind, SwingStyle))
-        }
-
-        onNodeOfType<StyleProbe>().assertProperty("kind default") { first }
-    }
-
-    @Test
-    fun aTrailingStyleOverridesAStableEarlierStyleableAndAnEmptyStyleRestoresIt() = runComposeSwingTest {
-        var declared by mutableStateOf(false)
-        val kind = SwingStyleKind<ComponentStyleScope, Unit>({ base, _ -> base })
-        val own = SwingStyle<ComponentStyleScope> { background(Color.RED) }
-        val modifier = SwingModifier.styleable { background(Color.BLUE) }
-        setContent {
-            SwingNode(
-                factory = { JLabel() },
-                modifier = modifier.styleable(kind, if (declared) own else SwingStyle),
-            )
-        }
-
-        onNodeOfType<JLabel>().assertProperty(Color.BLUE) { background }
-        declared = true
-        awaitIdle()
-        onNodeOfType<JLabel>().assertProperty(Color.RED) { background }
-        declared = false
-        awaitIdle()
-        onNodeOfType<JLabel>().assertProperty(Color.BLUE) { background }
-    }
-
-    @Test
-    fun aStyleKindRequiringANarrowerTypeThanTheComponentIsRejectedWithNoPublisher() {
-        val kind = SwingStyleKind<ComponentStyleScope, Unit>({ base, _ -> base }, SwingStyle, JLabel::class.java)
-        val failure =
-            assertFailsWith<IllegalArgumentException> {
-                runComposeSwingTest {
-                    setContent {
-                        SwingNode(factory = { JPanel() }, modifier = SwingModifier.styleable(kind, SwingStyle))
-                    }
-                }
-            }
-        assertTrue("JLabel" in failure.message.orEmpty())
-    }
-
-    @Test
     fun theModifierIsAppliedAfterTheUpdateBlockOnBothOverloads() = runComposeSwingTest {
         var color by mutableStateOf(Color.BLUE)
         setContent {
             SwingNode(
                 factory = { JPanel() },
-                modifier = SwingModifier.styleable { background(color) },
+                modifier = SwingModifier.property(ComponentProperties.background, color),
                 update = { set(Unit) { background = Color.RED } },
             ) {
                 SwingNode(
                     factory = { JLabel() },
-                    modifier = SwingModifier.styleable { background(color) },
+                    modifier = SwingModifier.property(ComponentProperties.background, color),
                     update = { set(Unit) { background = Color.RED } },
                 )
             }
@@ -411,7 +327,7 @@ class SwingNodeTest {
     fun theReconcileBlockRunsOnEveryCompositionWhileASettledSetBlockDoesNot() = runComposeSwingTest {
         var tick by mutableStateOf(0)
         var reconciles = 0
-        var settledApplications = 0
+        val settledApplications = mutableListOf<String>()
         var reconciledAgainst: JLabel? = null
         setContent {
             val declared = "tick $tick"
@@ -419,7 +335,7 @@ class SwingNodeTest {
                 factory = { JLabel() },
                 update = {
                     set(declared) { this.toolTipText = it }
-                    set(SETTLED) { settledApplications++ }
+                    set("settled") { settledApplications += it }
                     reconcile {
                         reconciles++
                         reconciledAgainst = this
@@ -432,13 +348,13 @@ class SwingNodeTest {
         val reconciledAtMount = reconciles
         assertTrue(reconciledAtMount > 0, "the block runs on the composition that built the component")
         assertSame(label, reconciledAgainst, "the block runs against the typed component")
-        assertEquals(1, settledApplications, "a set block applies its value once")
+        assertEquals(listOf("settled"), settledApplications, "a set block applies its value once")
 
         tick = 1
         awaitIdle()
 
         assertEquals("tick 1", label.toolTipText, "the node recomposed")
-        assertEquals(1, settledApplications, "a set block whose value did not change is skipped")
+        assertEquals(listOf("settled"), settledApplications, "a set block whose value did not change is skipped")
         assertTrue(reconciles > reconciledAtMount, "reconcile runs again, though nothing it reads changed")
     }
 
@@ -511,6 +427,3 @@ internal object RedundantRepaintFixture : ComposableFixture<RedundantRepaintPara
         component.repaint()
     }
 }
-
-/** A value a `set` block is declared on that never changes, so it settles after the first composition. */
-private const val SETTLED: String = "settled"

@@ -21,14 +21,7 @@ import org.jetbrains.compose.swing.modifier.DeclaredNodesListener
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.applyDeclaredModifier
 import org.jetbrains.compose.swing.modifier.applyModifierDiff
-import org.jetbrains.compose.swing.modifier.layout.slot
 import org.jetbrains.compose.swing.runSwingTest
-import org.jetbrains.compose.swing.style.Inset
-import org.jetbrains.compose.swing.style.InsetLayout
-import org.jetbrains.compose.swing.style.InsetNode
-import org.jetbrains.compose.swing.style.NestedProbe
-import org.jetbrains.compose.swing.style.SwingStyle
-import org.jetbrains.compose.swing.style.styleable
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -48,55 +41,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ParentLayoutNodeTest {
-    @Test
-    fun aModifierUpdateThatChangesKeysAndDropsAStyleDeclaresWithoutTheStyleLayoutElements() = runComposeSwingTest {
-        var dropped by mutableStateOf(false)
-        setContent {
-            StyledHost("styled", MarkProperty) {
-                Label(
-                    "a",
-                    modifier =
-                        if (dropped) {
-                            SwingModifier.mark("own", slot = 6)
-                        } else {
-                            SwingModifier.mark("own", slot = 5).styleable(NestedProbe, SwingStyle)
-                        },
-                )
-            }
-        }
-        val host = hostOf()
-        val label = host.components.single()
-        assertEquals(listOf("own", "styled"), host.recording.tagsOf(label))
-
-        dropped = true
-        awaitIdle()
-
-        assertEquals(listOf("own"), host.recording.tagsOf(label))
-    }
-
-    @Test
-    fun reversingDirectNonAdditiveLayoutElementsKeepsNodesInPosition() = runSwingTest {
-        val owner = TestCompositionOwner()
-        try {
-            val layout = InsetLayout()
-            val child = attachedChild(owner, JPanel(), layout)
-            val a = Inset(3, key = "a")
-            val b = Inset(7, key = "b")
-            child.applyModifierDiff(SwingModifier then a then b)
-            val before = layout.elementsOf(child.component).filterIsInstance<InsetNode>()
-            assertEquals(listOf(3, 7), before.map { it.amount })
-
-            child.applyModifierDiff(SwingModifier then b then a)
-
-            val after = layout.elementsOf(child.component).filterIsInstance<InsetNode>()
-            assertEquals(listOf(7, 3), after.map { it.amount })
-            assertSame(before[0], after[0], "The first layout node should stay in the first position")
-            assertSame(before[1], after[1], "The second layout node should stay in the second position")
-        } finally {
-            owner.dispose()
-        }
-    }
-
     @Test
     fun aLayoutNodeElementCreatesAttachesThenUpdatesItsNodeOnce() {
         val owner = TestCompositionOwner()
@@ -126,6 +70,29 @@ class ParentLayoutNodeTest {
         assertEquals(listOf("update(b)"), events, "a changed declaration of the same kind must not recreate the node")
         assertSame(firstNode, child.declaration.parentLayoutElements.single())
         owner.dispose()
+    }
+
+    @Test
+    fun reversingDirectNonAdditiveLayoutElementsKeepsNodesInPosition() = runSwingTest {
+        val owner = TestCompositionOwner()
+        try {
+            val layout = InsetLayout()
+            val child = attachedChild(owner, JPanel(), layout)
+            val a = Inset(3, key = "a")
+            val b = Inset(7, key = "b")
+            child.applyModifierDiff(SwingModifier then a then b)
+            val before = layout.elementsOf(child.component).filterIsInstance<InsetNode>()
+            assertEquals(listOf(3, 7), before.map { it.amount })
+
+            child.applyModifierDiff(SwingModifier then b then a)
+
+            val after = layout.elementsOf(child.component).filterIsInstance<InsetNode>()
+            assertEquals(listOf(7, 3), after.map { it.amount })
+            assertSame(before[0], after[0], "The first layout node should stay in the first position")
+            assertSame(before[1], after[1], "The second layout node should stay in the second position")
+        } finally {
+            owner.dispose()
+        }
     }
 
     @Test

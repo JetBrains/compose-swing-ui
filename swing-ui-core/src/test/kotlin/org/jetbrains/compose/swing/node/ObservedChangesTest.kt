@@ -2,6 +2,9 @@
 package org.jetbrains.compose.swing.node
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -206,6 +209,86 @@ class ObservedChangesTest {
     }
 
     @Test
+    fun aStandingChildDeclaresAgainstThePublishedGroupDeclaration() = runComposeSwingTest {
+        var tag by mutableStateOf("old")
+        val element = LocalDeclaringElement(LocalObservedName, slot = 2, observed = true)
+        setContent {
+            CompositionLocalProvider(LocalObservedName provides tag) {
+                SwingNode(factory = { MeasuringHost() }) {
+                    VirtualSwingNode(SwingModifier.mark(tag)) {
+                        Label("child", modifier = SwingModifier then element)
+                    }
+                }
+            }
+        }
+        val host = onNodeOfType<MeasuringHost>().fetch()
+        val child = host.components.single()
+        assertEquals(listOf("old", "slot 2 old"), host.recording.tagsOf(child))
+        host.recording.declarations.clear()
+
+        tag = "new"
+        awaitIdle()
+
+        assertSame(child, host.components.single())
+        assertEquals(listOf("new", "slot 2 new"), host.recording.tagsOf(child))
+        assertEquals(listOf(listOf("new", "slot 2 new")), host.recording.declarations.map { it.tags })
+    }
+
+    @Test
+    fun aLocalInvalidationWaitsForTheGroupInputBeforeCallbackAndRefresh() = runComposeSwingTest {
+        val local = compositionLocalOf { "old" }
+        var tag by mutableStateOf("old")
+        val modifier =
+            SwingModifier then
+                LocalDeclaringElement(local, slot = 2, observed = false) then
+                LocalDeclaringElement(local, slot = 3, observed = true)
+        setContent {
+            CompositionLocalProvider(local provides tag) {
+                SwingNode(factory = { MeasuringHost() }) {
+                    VirtualSwingNode(SwingModifier.mark(tag)) {
+                        Label("child", modifier = modifier)
+                    }
+                }
+            }
+        }
+        val host = onNodeOfType<MeasuringHost>().fetch()
+        assertEquals(listOf("old", "slot 2 old", "slot 3 old"), host.recording.tagsOf(host.components.single()))
+        host.recording.declarations.clear()
+
+        tag = "new"
+        awaitIdle()
+
+        assertEquals(
+            listOf(listOf("new", "slot 2 new", "slot 3 new")),
+            host.recording.declarations.map { it.tags },
+        )
+    }
+
+    @Test
+    fun aWaitingChildObservesContentSideEffectsBeforeItsFirstHostHandoff() = runComposeSwingTest {
+        var insert by mutableStateOf(false)
+        val own = mutableStateOf("old child")
+        val modifier = SwingModifier then ObservedLayoutElement(own)
+        setContent {
+            SwingNode(factory = { MeasuringHost() }) {
+                VirtualSwingNode(SwingModifier.mark(if (insert) "new group" else "old group")) {
+                    if (insert) {
+                        Label("child", modifier = modifier)
+                        SideEffect { own.value = "new child" }
+                    }
+                }
+            }
+        }
+        val host = onNodeOfType<MeasuringHost>().fetch()
+
+        insert = true
+        awaitIdle()
+
+        val declared = host.recording.declarations.single()
+        assertEquals(listOf("new group", "new child"), declared.tags)
+    }
+
+    @Test
     fun aFailureHandlerInvalidationRunsAfterGroupPublication() = runComposeSwingTest {
         var tag by mutableStateOf("old")
         val written = mutableStateOf(false)
@@ -259,6 +342,75 @@ class ObservedChangesTest {
 
 private val LocalObservedName = staticCompositionLocalOf { "default" }
 private val LocalUnrelated = staticCompositionLocalOf { 0 }
+
+/** Declares `slot N <value of local>` to the parent, from `update` unless [observed], else from its observed reads. */
+private data class LocalDeclaringElement(
+    val local: ProvidableCompositionLocal<String>,
+    val slot: Int,
+    val observed: Boolean,
+) : SwingModifier.NodeElement<Component, LocalDeclaringNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("slot" to slot, "observed" to observed)
+
+    override val targetType: Class<Component> get() = Component::class.java
+
+    override val key: Int get() = slot
+
+    override fun create(): LocalDeclaringNode = LocalDeclaringNode(local, slot, observed)
+
+    override fun update(node: LocalDeclaringNode) {
+        if (!observed) node.declareFromRead()
+    }
+}
+
+private class LocalDeclaringNode(
+    private val local: ProvidableCompositionLocal<String>,
+    private val slot: Int,
+    private val observed: Boolean,
+) : DelegatingNode<Component>(),
+    ObserverModifierNode,
+    CompositionLocalConsumerModifierNode {
+    override fun onAttach() {
+        if (observed) onObservedReadsChanged() else declareFromRead()
+    }
+
+    override fun onObservedReadsChanged() {
+        var value = ""
+        observeReads { value = currentValueOf(local) }
+        declare(value)
+    }
+
+    fun declareFromRead() = declare(currentValueOf(local))
+
+    private fun declare(value: String) {
+        val mark = Mark("slot $slot $value", slot = slot, inheritable = false, protocol = MeasuringProtocol)
+        declareLayoutElements(listOf(mark))
+    }
+}
+
+private data class ObservedLayoutElement(
+    val tag: State<String>,
+) : SwingModifier.NodeElement<Component, ObservedLayoutNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("tag" to tag)
+
+    override val targetType: Class<Component> get() = Component::class.java
+
+    override fun create(): ObservedLayoutNode = ObservedLayoutNode(tag)
+
+    override fun update(node: ObservedLayoutNode) = Unit
+}
+
+private class ObservedLayoutNode(
+    private val tag: State<String>,
+) : DelegatingNode<Component>(),
+    ObserverModifierNode {
+    override fun onAttach() = onObservedReadsChanged()
+
+    override fun onObservedReadsChanged() {
+        var current = ""
+        observeReads { current = tag.value }
+        declareLayoutElements(listOf(Mark(current, slot = 2, inheritable = false, protocol = MeasuringProtocol)))
+    }
+}
 
 internal class ObservedCallbackElement(
     private val read: ObservedCallbackNode.() -> Unit,

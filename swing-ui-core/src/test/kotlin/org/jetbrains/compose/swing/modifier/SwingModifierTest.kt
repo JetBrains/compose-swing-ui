@@ -20,25 +20,24 @@ import org.jetbrains.compose.swing.modifier.interaction.onFocus
 import org.jetbrains.compose.swing.modifier.interaction.onHover
 import org.jetbrains.compose.swing.modifier.interaction.onPointerEvent
 import org.jetbrains.compose.swing.modifier.interaction.orderedFocusTraversal
+import org.jetbrains.compose.swing.modifier.layout.RawParentProtocol
+import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
+import org.jetbrains.compose.swing.modifier.layout.slot
 import org.jetbrains.compose.swing.modifier.listener.ListenerRegistration
 import org.jetbrains.compose.swing.modifier.listener.listener
 import org.jetbrains.compose.swing.modifier.listener.mouseListener
 import org.jetbrains.compose.swing.modifier.listener.mouseMotionListener
 import org.jetbrains.compose.swing.node.SwingNode
-import org.jetbrains.compose.swing.style.alignmentX
-import org.jetbrains.compose.swing.style.alignmentY
-import org.jetbrains.compose.swing.style.background
-import org.jetbrains.compose.swing.style.foreground
-import org.jetbrains.compose.swing.style.maximumSize
-import org.jetbrains.compose.swing.style.styleable
 import org.jetbrains.compose.swing.test.SwingMatcher
+import org.jetbrains.compose.swing.test.interaction.assertIsOfType
 import org.jetbrains.compose.swing.test.interaction.assertProperty
+import org.jetbrains.compose.swing.test.interaction.onChild
 import org.jetbrains.compose.swing.test.interaction.onParent
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import java.awt.Color
 import java.awt.Component
-import java.awt.Dimension
+import java.awt.Font
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.awt.event.MouseListener
@@ -47,6 +46,7 @@ import javax.swing.BoxLayout
 import javax.swing.JButton
 import javax.swing.JComponent
 import javax.swing.JLabel
+import javax.swing.JPanel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -81,7 +81,11 @@ class SwingModifierTest {
     fun appearanceStyleAppliesAndReactsToState() = runComposeSwingTest {
         var accent by mutableStateOf(true)
         setContent {
-            Label("X", style = { foreground(if (accent) Color.RED else Color.BLUE) })
+            Label(
+                "X",
+                modifier =
+                    SwingModifier.property(ComponentProperties.foreground, if (accent) Color.RED else Color.BLUE),
+            )
         }
         val label = onNodeOfType<JLabel>()
         label.assertProperty(Color.RED, "the style should apply the initial color") { foreground }
@@ -96,7 +100,11 @@ class SwingModifierTest {
         var styled by mutableStateOf(true)
         setContent {
             Label("untouched")
-            Label("styled", style = { if (styled) background(Color.YELLOW) })
+            Label(
+                "styled",
+                modifier =
+                    if (styled) SwingModifier.property(ComponentProperties.background, Color.YELLOW) else SwingModifier,
+            )
         }
         val styledLabel = onNodeWithText("styled")
         val default = onNodeWithText("untouched").fetch<JLabel>().background
@@ -113,6 +121,75 @@ class SwingModifierTest {
             default,
             "removing the element should restore the prior default",
         ) { background }
+    }
+
+    @Test
+    fun removingBackgroundRestoresInheritance() = runComposeSwingTest {
+        var declared by mutableStateOf(false)
+        setContent {
+            SwingNode(factory = { JPanel().apply { background = Color.GREEN } }) {
+                SwingNode(
+                    factory = { JPanel().apply { background = null } },
+                    modifier =
+                        if (declared) {
+                            SwingModifier.property(ComponentProperties.background, Color.RED)
+                        } else {
+                            SwingModifier
+                        },
+                )
+            }
+        }
+        val node = onRoot().onChild().onChild().assertIsOfType<JPanel>()
+        val panel = onRoot().onChild().onChild().fetch<JPanel>()
+        node.assertProperty(false) { isBackgroundSet }
+        node.assertProperty(Color.GREEN) { background }
+
+        declared = true
+        awaitIdle()
+        node.assertProperty(true) { isBackgroundSet }
+        node.assertProperty(true) { this === panel }
+        node.assertProperty(Color.RED) { background }
+
+        declared = false
+        awaitIdle()
+        node.assertProperty(false) { isBackgroundSet }
+        panel.parent.background = Color.YELLOW
+        node.assertProperty(true) { this === panel }
+        node.assertProperty(Color.YELLOW) { background }
+    }
+
+    @Test
+    fun removingFontRestoresInheritance() = runComposeSwingTest {
+        val inheritedFont = Font.decode(Font.DIALOG)
+        val declaredFont = inheritedFont.deriveFont(Font.BOLD)
+        var declared by mutableStateOf(false)
+        setContent {
+            SwingNode(factory = { JPanel().apply { font = inheritedFont } }) {
+                SwingNode(
+                    factory = { JPanel().apply { font = null } },
+                    modifier =
+                        if (declared) SwingModifier.property(ComponentProperties.font, declaredFont) else SwingModifier,
+                )
+            }
+        }
+        val node = onRoot().onChild().onChild().assertIsOfType<JPanel>()
+        val panel = onRoot().onChild().onChild().fetch<JPanel>()
+        node.assertProperty(false) { isFontSet }
+        node.assertProperty(inheritedFont) { font }
+
+        declared = true
+        awaitIdle()
+        node.assertProperty(true) { isFontSet }
+        node.assertProperty(true) { this === panel }
+        node.assertProperty(declaredFont) { font }
+
+        declared = false
+        awaitIdle()
+        node.assertProperty(false) { isFontSet }
+        val nextFont = inheritedFont.deriveFont(Font.ITALIC)
+        panel.parent.font = nextFont
+        node.assertProperty(true) { this === panel }
+        node.assertProperty(nextFont) { font }
     }
 
     @Test
@@ -163,43 +240,27 @@ class SwingModifierTest {
     }
 
     @Test
-    fun maximumSizeWidthHeightOverloadAppliesTheDimension() = runComposeSwingTest {
-        setContent {
-            Label("X", style = { maximumSize(200, 80) })
-        }
-        val label = onNodeOfType<JLabel>()
-        label.assertProperty(Dimension(200, 80), "the overload should apply the dimension") { maximumSize }
-        label.assertProperty(true, "the overload should set the maximum-size-set flag") { isMaximumSizeSet }
-    }
-
-    @Test
-    fun alignmentXModifierAppliesTheSetValue() = runComposeSwingTest {
-        setContent {
-            Label("X", style = { alignmentX(0.0f) })
-        }
-        onNodeOfType<JLabel>().assertProperty(
-            0.0f,
-            "the style should set the x alignment",
-        ) { alignmentX }
-    }
-
-    @Test
-    fun alignmentYModifierAppliesTheSetValue() = runComposeSwingTest {
-        setContent {
-            Label("X", style = { alignmentY(1.0f) })
-        }
-        onNodeOfType<JLabel>().assertProperty(
-            1.0f,
-            "the style should set the y alignment",
-        ) { alignmentY }
-    }
-
-    @Test
     fun alignmentXStyleRestoresTheLayoutDerivedAlignmentOnRemoval() = runComposeSwingTest {
         var declared by mutableStateOf(true)
         setContent {
-            Panel(PanelLayout.Box(), style = { if (declared) alignmentX(0.5f) }) {
-                Label("child", style = { alignmentX(1.0f) })
+            Panel(
+                PanelLayout.Box(),
+                modifier =
+                    if (declared) {
+                        SwingModifier.property(ComponentProperties.alignmentX, 0.5f, restores = RestorePolicy.None)
+                    } else {
+                        SwingModifier
+                    },
+            ) {
+                Label(
+                    "child",
+                    modifier =
+                        SwingModifier.property(
+                            ComponentProperties.alignmentX,
+                            1.0f,
+                            restores = RestorePolicy.None,
+                        ),
+                )
             }
         }
         val panel = onNodeWithText("child").onParent()
@@ -216,25 +277,38 @@ class SwingModifierTest {
     }
 
     @Test
-    fun alignmentYStyleRestoresTheLayoutDerivedAlignmentOnRemoval() = runComposeSwingTest {
+    fun removingTheAlignmentYPropertyRevealsBoxLayoutsAlignment() = runComposeSwingTest {
         var declared by mutableStateOf(true)
         setContent {
             Panel(
                 PanelLayout.Box(axis = BoxLayout.X_AXIS),
-                style = { if (declared) alignmentY(0.5f) },
+                modifier =
+                    if (declared) {
+                        SwingModifier.property(ComponentProperties.alignmentY, 0.5f, restores = RestorePolicy.None)
+                    } else {
+                        SwingModifier
+                    },
             ) {
-                Label("child", style = { alignmentY(1.0f) })
+                Label(
+                    "child",
+                    modifier =
+                        SwingModifier.property(
+                            ComponentProperties.alignmentY,
+                            1.0f,
+                            restores = RestorePolicy.None,
+                        ),
+                )
             }
         }
         val panel = onNodeWithText("child").onParent()
-        panel.assertProperty(0.5f, "the style should set the y alignment") { alignmentY }
+        panel.assertProperty(0.5f, "the modifier sets the y alignment") { alignmentY }
 
         declared = false
         awaitIdle()
         // A horizontal BoxLayout derives the y alignment from its children.
         panel.assertProperty(
             1.0f,
-            "a style that stops setting the y alignment should hand it back to the one the layout derives",
+            "removing the modifier gives back the y alignment that BoxLayout derives",
         ) { alignmentY }
     }
 
@@ -246,7 +320,8 @@ class SwingModifierTest {
             // holding none reports, so only the label's own alignment can restore it.
             SwingNode(
                 factory = { JLabel("pinned").apply { alignmentX = 0.25f } },
-                modifier = SwingModifier.styleable { if (declared) alignmentX(1.0f) },
+                modifier =
+                    if (declared) SwingModifier.property(ComponentProperties.alignmentX, 1.0f) else SwingModifier,
             )
         }
         val label = onNodeOfType<JLabel>()
@@ -483,8 +558,8 @@ class SwingModifierTest {
                     "X",
                     modifier =
                         SwingModifier
+                            .property(ComponentProperties.background, Color.GREEN)
                             .onHover(onEnter = { enterCount++ }),
-                    style = { background(Color.GREEN) },
                 )
             }
         }
@@ -687,5 +762,13 @@ class SwingModifierTest {
         assertDeclaredChainCarriedOnce { onHover { } }
         assertDeclaredChainCarriedOnce { onFocus { } }
         assertDeclaredChainCarriedOnce { onPointerEvent { } }
+    }
+
+    @Test
+    fun everyLayoutBuilderAppendsToTheChainWithoutRepeatingIt() {
+        assertDeclaredChainCarriedOnce { layoutConstraint("region") }
+        assertDeclaredChainCarriedOnce {
+            slot(RawParentProtocol, "region", { _, _, _ -> {} })
+        }
     }
 }

@@ -23,7 +23,6 @@ import org.jetbrains.compose.swing.node.TraversalKeys
 import org.jetbrains.compose.swing.node.attachedTo
 import org.jetbrains.compose.swing.node.deliverSnapshotChanges
 import org.jetbrains.compose.swing.node.sharedAfterValidationCoordinator
-import org.jetbrains.compose.swing.style.StyleCollector
 import org.jetbrains.compose.swing.tooling.InspectedContent
 import org.jetbrains.compose.swing.tooling.InspectionGate
 import org.jetbrains.compose.swing.tooling.publishCompositionData
@@ -171,8 +170,6 @@ internal class SwingContentComposition internal constructor(
         }
 
     override val traversalKeys: TraversalKeys = TraversalKeys()
-
-    override val styleCollector: StyleCollector by lazy(LazyThreadSafetyMode.NONE) { StyleCollector() }
 
     private val afterValidationActions = AfterValidationActions(this, sharedAfterValidationCoordinator)
 

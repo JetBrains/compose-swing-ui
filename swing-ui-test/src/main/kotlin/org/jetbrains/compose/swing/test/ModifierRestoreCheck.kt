@@ -22,6 +22,9 @@ import java.util.IdentityHashMap
  * [report] is handed one failure per departing declaration, naming every property that declaration left where
  * the modifier did not find it.
  *
+ * A declaration whose element restores nothing and holds no property is transparent here: what changes between
+ * its nested actions is neither the baseline of a property nor a hold on it.
+ *
  * Each declaration is held to what its element's [SwingModifier.NodeElement.restores] undertakes.
  * [RestorePolicy.None] is owed nothing of its own on the way out, and
  * [RestorePolicy.DeclaredPropertyOnly] only the one property the element declares. What such an element
@@ -98,6 +101,7 @@ private class WatchedComponent(
         var before: PropertyValues?,
         val held: Set<String>,
         val slot: MutableSet<String>,
+        val transparent: Boolean,
     )
 
     /** Whether no declaration of this component's modifier writes any property, so nothing is watched here. */
@@ -129,7 +133,8 @@ private class WatchedComponent(
             landed.filter { it !in found }.associateWithTo(found) { before[it] }
             slot += landed
         }
-        val current = Write(before, held, slot)
+        val transparent = element.restores == RestorePolicy.None && held.isEmpty()
+        val current = Write(before, held, slot, transparent)
         activeWrite = current
         try {
             write()
@@ -148,7 +153,7 @@ private class WatchedComponent(
 
     private fun Write.recordChanges(after: PropertyValues?) {
         val before = before ?: return
-        if (after == null) return
+        if (after == null || transparent) return
         for ((property, value) in after) {
             if (property !in held && value == before[property]) continue
             if (property !in found) found[property] = before[property]

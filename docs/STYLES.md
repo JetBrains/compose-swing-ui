@@ -27,7 +27,7 @@ To style a composable that does not take a `style` parameter, put `SwingModifier
 
 Multiple `styleable` declarations are allowed in a modifier and apply in modifier order. Each declaration applies its kind's default, then its own style. A later declaration wins when it sets the same property; removing it reveals the earlier declaration's value. Removing the final declaration restores the value held before styling. Ordinary modifier elements between style declarations keep their place between them.
 
-A component's `style` parameter is applied after its modifier declarations. Each declaration provides its nested styles and locals to descendants, not to sibling declarations on the same component. Providers declared at the same component are applied in declaration order; later providers win for overlapping nested properties and locals. A parent-layout declaration from a style follows the component's modifier parent-layout declarations; other keyed modifier elements keep their declared order.
+Providers declared at the same component are applied in declaration order. Later providers win for overlapping nested properties and locals.
 
 A style runs when the component is applied, on the event dispatch thread, and never in composition. It sets properties and reads state. It does not call composables or start work, and it must not throw: an exception there stops the composition (see [Failure](MODIFIERS.md#failure)).
 
@@ -549,7 +549,7 @@ A style runs again, and only then, when:
 - the component declares an unequal style, a different `style` instance, a different kind or a different state holder, on a later pass;
 - a snapshot state the style reads changes, including the styles, keys and locals a styled ancestor publishes, or a dynamic composition local the style reads through `currentValue`;
 - the component, or a component above it, moves under another parent, or a style is added above it;
-- a static composition local where the component was declared changes its value, or a local starts or stops being provided there. A modifier that reads composition locals follows the same rule: see [Node capabilities](MODIFIERS.md#node-capabilities).
+- a static composition local the style reads changes its value or starts or stops being provided. A modifier that reads composition locals follows the same rule: see [Node capabilities](MODIFIERS.md#node-capabilities).
 
 A recomposition that declares an equal style does not run it, and neither does a frame. Two styles are equal when the same `kind` and the same state instance come with an equal `style`. A style that is not equal runs again. A property whose value did not change can still be written again, so that the declaration order keeps holding; a setter must accept being called again with the value it already wrote. To keep a style equal across recompositions, keep it in a top-level `val` or `remember` it. Read snapshot state inside the style to update it without recomposition or a new style instance. The `Player` example instead takes a plain Boolean input: changing it recomposes the caller and runs the style again, even when the style instance is unchanged and does not read `isPlaying`.
 

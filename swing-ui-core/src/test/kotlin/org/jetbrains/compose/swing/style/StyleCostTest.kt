@@ -205,10 +205,9 @@ internal class StyleCostTest {
         var providing by mutableStateOf(false)
         val runs = List(3) { mockk<Runnable>(relaxUnitFun = true) }
         val writes = ArrayList<String>()
-        val unrelatedKey = NestedStyleKey<ProbeScope>("Unrelated")
         val parentStyle =
             SwingStyle<ProbeContainerScope> {
-                provideNestedStyle(unrelatedKey) { ProbeFourth.provide("unrelated") }
+                provideNestedStyle(UnrelatedProbes) { ProbeFourth.provide("unrelated") }
             }
         val firstStyle =
             countedProbeStyle("first", runs[0], writes, StyleProbe::first) {
@@ -676,6 +675,8 @@ internal class StyleCostTest {
         fun firstFrames(): List<FirstFrameCase> = listOf(FirstFrameCase.Inherited, FirstFrameCase.Nested)
     }
 }
+
+private val UnrelatedProbes = NestedStyleKey<ProbeScope>("Unrelated")
 
 /** A modifier entry that counts each time its key is asked, which partitioning the modifier does per entry. */
 private class KeyAskCountingElement(

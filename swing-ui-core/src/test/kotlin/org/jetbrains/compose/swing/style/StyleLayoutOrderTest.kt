@@ -8,6 +8,10 @@ import org.jetbrains.compose.swing.layout.ParentLayoutElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.listener.mouseListener
+import org.jetbrains.compose.swing.node.Inset
+import org.jetbrains.compose.swing.node.InsetLayout
+import org.jetbrains.compose.swing.node.InsetNode
+import org.jetbrains.compose.swing.node.InsetProtocol
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.test.SwingMatcher
 import org.jetbrains.compose.swing.test.interaction.assertProperty
@@ -42,6 +46,27 @@ class StyleLayoutOrderTest {
         assertEquals("create failed", assertFailsWith<IllegalStateException> { awaitIdle() }.message)
 
         assertEquals(listOf("parent [7]", "parent []"), trace)
+    }
+
+    @Test
+    fun removingTheWinningNodePublishesTheStyleBeforeTheNextUpdate() = runComposeSwingTest {
+        var remove by mutableStateOf(false)
+        val trace = mutableListOf<String>()
+        val layout = TracedInsetLayout(trace)
+        val style = SwingModifier.styleable(PlainProbe) { InsetProperty.provide(7) }
+        val read = layout.reader
+        setContent {
+            SwingNode(factory = { JPanel(layout) }) {
+                val modifier = if (remove) style else style.then(Inset(5))
+                SwingNode(factory = { JLabel("child") }, modifier = modifier.then(ReadLayout(remove, read)))
+            }
+        }
+        awaitIdle()
+
+        remove = true
+        awaitIdle()
+
+        assertEquals(listOf("parent [5]", "parent [7]", "update [7]"), trace)
     }
 
     @Test
@@ -155,6 +180,27 @@ class StyleLayoutOrderTest {
     }
 
     @Test
+    fun theParentReceivesTheLayoutValueFromTheLaterModifier() = runComposeSwingTest {
+        val layout = InsetLayout()
+        setContent {
+            SwingNode(factory = { JPanel(layout) }) {
+                SwingNode(
+                    factory = { JLabel("styled") },
+                    modifier = SwingModifier.styleable(PlainProbe) { InsetProperty.provide(7) }.then(Inset(5)),
+                )
+            }
+        }
+
+        onNodeWithText("styled").assertProperty(5) {
+            layout
+                .elementsOf(this)
+                .filterIsInstance<InsetNode>()
+                .single()
+                .amount
+        }
+    }
+
+    @Test
     fun theParentReceivesTheLayoutValueFromTheLaterStyle() = runComposeSwingTest {
         val layout = InsetLayout()
         setContent {
@@ -167,6 +213,112 @@ class StyleLayoutOrderTest {
         }
 
         onNodeWithText("styled").assertProperty(7) { layout.insetOf(this) }
+    }
+
+    @Test
+    fun anInsertedStyleDoesNotPublishOverALaterLayoutNode() = runComposeSwingTest {
+        var insertStyle by mutableStateOf(false)
+        val layout = InsetLayout()
+        val style = SwingModifier.styleable(PlainProbe) { InsetProperty.provide(7) }
+        val reads = mutableListOf<Int>()
+        val read: (JLabel) -> Unit = { reads += layout.insetOf(it) }
+        setContent {
+            SwingNode(factory = { JPanel(layout) }) {
+                val modifier = if (insertStyle) style else SwingModifier
+                SwingNode(
+                    factory = { JLabel("styled") },
+                    modifier = modifier.then(Inset(5)).then(ReadLayout(insertStyle, read)),
+                )
+            }
+        }
+        awaitIdle()
+        val declarations = layout.declarations.size
+
+        insertStyle = true
+        awaitIdle()
+
+        assertEquals(listOf(5), reads)
+        assertEquals(declarations, layout.declarations.size)
+    }
+
+    @Test
+    fun writingAShadowedStyleNodeDoesNotRepublishTheWinner() = runComposeSwingTest {
+        var amount by mutableStateOf(7)
+        val layout = InsetLayout()
+        val writes = mutableListOf<Int>()
+        val property = stylePropertyOf<Int> { Inset(it) { written -> writes += written } }
+        setContent {
+            SwingNode(factory = { JPanel(layout) }) {
+                SwingNode(
+                    factory = { JLabel("styled") },
+                    modifier = SwingModifier.styleable(PlainProbe) { property.provide(amount) }.then(Inset(5)),
+                )
+            }
+        }
+        awaitIdle()
+        val declarations = layout.declarations.size
+
+        amount = 8
+        awaitIdle()
+
+        assertEquals(listOf(7, 8), writes)
+        onNodeWithText("styled").assertProperty(5) { layout.insetOf(this) }
+        assertEquals(declarations, layout.declarations.size)
+    }
+
+    @Test
+    fun movingALayoutNodeAcrossAStylePublishesBeforeTheNextUpdate() = runComposeSwingTest {
+        var moved by mutableStateOf(false)
+        val layout = InsetLayout()
+        val style = SwingModifier.styleable(PlainProbe) { InsetProperty.provide(7) }
+        val inset = Inset(5)
+        val reads = mutableListOf<Int>()
+        setContent {
+            SwingNode(factory = { JPanel(layout) }) {
+                val modifier = if (moved) inset.then(style) else style.then(inset)
+                SwingNode(
+                    factory = { JLabel("styled") },
+                    modifier = modifier.then(ReadLayout(moved) { if (moved) reads += layout.insetOf(it) }),
+                )
+            }
+        }
+        awaitIdle()
+        val declarations = layout.declarations.size
+
+        moved = true
+        awaitIdle()
+
+        assertEquals(listOf(7), reads)
+        assertEquals(declarations + 1, layout.declarations.size)
+    }
+
+    @Test
+    fun additiveDeclarationsWithTheStyleKeyReachTheParentInOrder() = runComposeSwingTest {
+        val layout = InsetLayout()
+        val first = AdditiveInset(8)
+        val second = AdditiveInset(9)
+        setContent {
+            SwingNode(factory = { JPanel(layout) }) {
+                SwingNode(
+                    factory = { JLabel("styled") },
+                    modifier =
+                        SwingModifier
+                            .styleable(PlainProbe) { InsetProperty.provide(7) }
+                            .then(first)
+                            .then(second),
+                )
+            }
+        }
+
+        onNodeWithText("styled").assertProperty(listOf(7, 8, 9)) {
+            layout.elementsOf(this).map {
+                when (it) {
+                    is InsetNode -> it.amount
+                    is AdditiveInset -> it.amount
+                    else -> error("Unexpected layout element: $it")
+                }
+            }
+        }
     }
 
     @Test
@@ -211,6 +363,15 @@ private data class ReadLayout(
     override fun update(node: SwingModifier.ComponentNode<JLabel>) {
         if (enabled) read(node.component)
     }
+}
+
+private data class AdditiveInset(
+    val amount: Int,
+) : ParentLayoutElement {
+    override val key get() = Inset::class.java
+    override val additive: Boolean get() = true
+    override val parentProtocol: ParentProtocol<*> get() = InsetProtocol
+    override val declaredValues get() = mapOf("amount" to amount)
 }
 
 private val ImmutableInsetProperty = stylePropertyOf<Int> { ImmutableInset(it, "style") }

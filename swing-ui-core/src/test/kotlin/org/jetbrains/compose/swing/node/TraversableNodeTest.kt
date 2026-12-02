@@ -18,6 +18,7 @@ import org.jetbrains.compose.swing.setContent
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import javax.swing.JComponent
+import javax.swing.JLabel
 import javax.swing.JPanel
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -219,6 +220,22 @@ class TraversableNodeTest {
     }
 
     @Test
+    fun aLaterOuterNodeIsNearerThanAnEarlierDelegateOfTheSameKey() = runComposeSwingTest {
+        lateinit var receiver: ObservedCallbackNode
+        val receiverElement = ObservedCallbackElement { receiver = this }
+        val modifier = SwingModifier then TextProviderDelegatorElement then AdditiveTextProviderElement("outer")
+        setContent {
+            SwingNode(factory = ::JPanel, modifier = modifier) {
+                SwingNode(factory = ::JLabel, modifier = SwingModifier then receiverElement)
+            }
+        }
+        awaitIdle()
+
+        val nearest = receiver.findNearestAncestor(DELEGATE_TRAVERSAL_KEY) as AdditiveTextProviderNode
+        assertEquals("outer", nearest.text)
+    }
+
+    @Test
     fun aProviderAppearingInAnotherCompositionDoesNotInvalidateTheObserver() = runComposeSwingTest {
         lateinit var context: CompositionContext
         lateinit var observer: ObservedCallbackNode
@@ -355,6 +372,48 @@ private class TextProviderNode(
     override fun onAttach() = attached()
 }
 
+private data object TextProviderDelegatorElement : SwingModifier.NodeElement<JPanel, TextProviderDelegatorNode>() {
+    override val targetType: Class<JPanel> get() = JPanel::class.java
+    override val heldProperties: Set<String> get() = emptySet()
+
+    override fun create(): TextProviderDelegatorNode = TextProviderDelegatorNode()
+
+    override fun update(node: TextProviderDelegatorNode) = node.install()
+}
+
+private class TextProviderDelegatorNode : DelegatingNode<JPanel>() {
+    private var installed = false
+
+    fun install() {
+        if (installed) return
+        installed = true
+        delegate(AdditiveTextProviderElement("delegate"))
+    }
+}
+
+internal data class AdditiveTextProviderElement(
+    val text: String,
+) : SwingModifier.NodeElement<JPanel, AdditiveTextProviderNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("text" to text)
+
+    override val targetType: Class<JPanel> get() = JPanel::class.java
+    override val additive: Boolean get() = true
+    override val heldProperties: Set<String> get() = emptySet()
+
+    override fun create(): AdditiveTextProviderNode = AdditiveTextProviderNode(text)
+
+    override fun update(node: AdditiveTextProviderNode) = Unit
+}
+
+internal class AdditiveTextProviderNode(
+    val text: String,
+) : SwingModifier.ComponentNode<JPanel>(),
+    TraversableNode {
+    override val traverseKey: String get() = DELEGATE_TRAVERSAL_KEY
+}
+
+internal const val DELEGATE_TRAVERSAL_KEY = "matching"
+
 private class DetachRecordingElement(
     private val onDetach: SwingModifier.Node.(TraversableNode?) -> Unit,
 ) : SwingModifier.NodeElement<JComponent, DetachRecordingNode>() {
@@ -373,5 +432,5 @@ private class DetachRecordingElement(
 private class DetachRecordingNode(
     private val recorded: SwingModifier.Node.(TraversableNode?) -> Unit,
 ) : SwingModifier.ComponentNode<JComponent>() {
-    override fun onDetach() = recorded(findNearestAncestor("matching"))
+    override fun onDetach() = recorded(findNearestAncestor(DELEGATE_TRAVERSAL_KEY))
 }

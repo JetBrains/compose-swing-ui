@@ -14,11 +14,12 @@ import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.layout.ParentLayoutNode
 import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
-import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.RestorePolicy
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.node.CompositionLocalConsumerModifierNode
+import org.jetbrains.compose.swing.node.MeasuringParent
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.currentValueOf
 import org.jetbrains.compose.swing.test.interaction.assertProperty
@@ -35,7 +36,6 @@ import java.awt.FlowLayout
 import java.awt.Rectangle
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
-import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JPanel
 import kotlin.test.Test
@@ -44,14 +44,13 @@ import kotlin.test.assertEquals
 class StyleSlotLocalConsumerTest {
     @Test
     fun aStyleTooltipRefreshPreservesALaterDirectTooltip() = runComposeSwingTest {
-        val tooltip = stylePropertyOf<Unit> { MouseToolTipElement }
         setContent {
             Label(
                 text = "",
                 modifier =
                     SwingModifier
-                        .styleable(PlainProbe) { tooltip.provide(Unit) }
-                        .property(DirectToolTipDescriptor, "later"),
+                        .styleable(PlainProbe) { MouseToolTipProperty.provide(Unit) }
+                        .property(ComponentProperties.toolTipText, "later"),
             )
         }
         onNodeOfType<JLabel>().assertProperty("later") { toolTipText }
@@ -67,8 +66,7 @@ class StyleSlotLocalConsumerTest {
     fun styleElementFollowsLocalOnce(local: ProvidableCompositionLocal<String>) = runComposeSwingTest {
         var value by mutableStateOf("first")
         val names = mutableListOf<String?>()
-        val property = stylePropertyOf { read: CompositionLocal<String> -> LocalNameElement(read) }
-        val style = SwingStyle<ProbeScope> { property.provide(local) }
+        val style = SwingStyle<ProbeScope> { LocalNameProperty.provide(local) }
         setContent {
             CompositionLocalProvider(local provides value) {
                 SwingNode(
@@ -116,7 +114,6 @@ class StyleSlotLocalConsumerTest {
     fun layoutLocalChangeRepaintsParent() = runComposeSwingTest {
         var value by mutableStateOf("first")
         val repaints = mutableListOf<Rectangle>()
-        val layoutProperty = stylePropertyOf<Unit> { LocalReadingLayoutElement }
         setContent {
             CompositionLocalProvider(LocalValue provides value) {
                 SwingNode(
@@ -135,7 +132,10 @@ class StyleSlotLocalConsumerTest {
                         }
                     },
                 ) {
-                    Label("styled", modifier = SwingModifier.styleable(PlainProbe) { layoutProperty.provide(Unit) })
+                    Label(
+                        "styled",
+                        modifier = SwingModifier.styleable(PlainProbe) { LocalReadingLayoutProperty.provide(Unit) },
+                    )
                 }
             }
         }
@@ -207,6 +207,12 @@ private class LocalNameElement(
 
 private val LocalValue = staticCompositionLocalOf { "default" }
 
+private val LocalNameProperty = stylePropertyOf { read: CompositionLocal<String> -> LocalNameElement(read) }
+
+private val LocalReadingLayoutProperty = stylePropertyOf<Unit> { LocalReadingLayoutElement }
+
+private val MouseToolTipProperty = stylePropertyOf<Unit> { MouseToolTipElement }
+
 private object MouseToolTipElement : SwingModifier.NodeElement<JLabel, MouseToolTipElement.Node>() {
     override val targetType: Class<JLabel> get() = JLabel::class.java
 
@@ -246,10 +252,3 @@ private object MouseToolTipElement : SwingModifier.NodeElement<JLabel, MouseTool
         }
     }
 }
-
-private val DirectToolTipDescriptor =
-    ComponentPropertyDescriptor<JComponent, String?>(
-        "toolTipText",
-        { it.toolTipText },
-        { component, value -> component.toolTipText = value },
-    )

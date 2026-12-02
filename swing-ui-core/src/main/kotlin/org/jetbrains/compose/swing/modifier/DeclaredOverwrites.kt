@@ -36,6 +36,7 @@ internal class DeclaredOverwrites<T : Component>(
     /** Whether a replay is running, which keeps [sequence] where the last apply put it. */
     private var replaying = false
 
+    /** Updates the rewrite order only after the declaration has been applied. */
     fun positionRewrite(ordering: PropertyRewrites) {
         if (sequence != 0L) sequence = ordering.next()
     }
@@ -83,9 +84,9 @@ internal class DeclaredOverwrites<T : Component>(
         failure =
             collectFailure(failure) {
                 if (ordering == null) {
-                    node.runDetachLifecycle(reportCallbackFailure)
+                    node.lifecycleState.detachNode(node, reportCallbackFailure)
                 } else {
-                    inOrder(ordering) { node.runDetachLifecycle(reportCallbackFailure) }
+                    inOrder(ordering) { node.lifecycleState.detachNode(node, reportCallbackFailure) }
                 }
             }
         captured.fastForEach { original ->

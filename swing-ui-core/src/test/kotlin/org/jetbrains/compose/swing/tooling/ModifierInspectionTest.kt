@@ -10,8 +10,6 @@ import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.menu.MenuItem
-import org.jetbrains.compose.swing.components.style.LabelStyleScope
-import org.jetbrains.compose.swing.components.style.Labels
 import org.jetbrains.compose.swing.components.text.TextField
 import org.jetbrains.compose.swing.composeMenu
 import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
@@ -34,11 +32,8 @@ import org.jetbrains.compose.swing.modifier.keyboard.onKeyStroke
 import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
 import org.jetbrains.compose.swing.modifier.listener.mouseListener
 import org.jetbrains.compose.swing.node.SwingComponentNode
-import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.setContent
-import org.jetbrains.compose.swing.style.SwingStyle
-import org.jetbrains.compose.swing.style.background
 import org.jetbrains.compose.swing.test.ComposeSwingTest
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
@@ -54,7 +49,6 @@ import javax.swing.TransferHandler
 import javax.swing.border.LineBorder
 import kotlin.test.AfterTest
 import kotlin.test.Test
-import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
@@ -128,66 +122,6 @@ class ModifierInspectionTest {
             emptyList<String>(),
             "a modifier-free label under no publisher carries no style slot in its inspected chain",
         ) { declaredChain().map { it.first } }
-        label.assertProperty(
-            false,
-            "and installs no style node, whatever the inspected chain filters out",
-        ) { holdsStyleNode() }
-    }
-
-    @Test
-    fun aProviderAddedAndRemovedInstallsAndUninstallsTheStyleNodeOfEachLabelBelowIt() = runComposeSwingTest {
-        isDebugInspectorInfoEnabled = true
-        var providing by mutableStateOf(false)
-        setContent {
-            Panel(style = { if (providing) provideNestedStyle(Labels) { background(Color.RED) } }) {
-                Label("first")
-                Label("second")
-            }
-        }
-        val texts = listOf("first", "second")
-        texts.forEach { text ->
-            onNodeWithText(text).assertProperty(false, "no provider installs no style node") { holdsStyleNode() }
-        }
-
-        providing = true
-        awaitIdle()
-        texts.forEach { text ->
-            onNodeWithText(text).assertProperty(true, "a provider installs one") { holdsStyleNode() }
-        }
-
-        providing = false
-        awaitIdle()
-        texts.forEach { text ->
-            onNodeWithText(text).assertProperty(false, "removing the provider uninstalls it") { holdsStyleNode() }
-        }
-
-        providing = true
-        awaitIdle()
-        texts.forEach { text ->
-            onNodeWithText(text).assertProperty(true, "and adding it again installs it again") { holdsStyleNode() }
-        }
-    }
-
-    @Test
-    fun unstyledComponentsOfOneKindShareTheirStyleSlot() = runComposeSwingTest {
-        isDebugInspectorInfoEnabled = true
-        setContent {
-            Panel(style = { provideNestedStyle(Labels) { background(Color.RED) } }) {
-                Label(text = "first")
-                Label(text = "second")
-            }
-        }
-
-        val (first, second) =
-            listOf("first", "second").map { text ->
-                elementsOf(
-                    onNodeWithText(text)
-                        .fetch()
-                        .declaringNode()
-                        .modifier,
-                ).last()
-            }
-        assertSame(first, second, "labels declaring no style stand under one style declaration")
     }
 
     @Test
@@ -412,41 +346,6 @@ class ModifierInspectionTest {
     }
 
     @Test
-    fun aProvidedStyleAddsNoElementToTheChain() = runComposeSwingTest {
-        isDebugInspectorInfoEnabled = true
-        setContent {
-            Panel(style = { provideNestedStyle(Labels) { background(Color.RED) } }) {
-                Label("hello", modifier = SwingModifier.testTag(CHAIN_LABEL_TAG).name("greeting"))
-            }
-        }
-
-        onNodeWithTag(CHAIN_LABEL_TAG).apply {
-            assertProperty(Color.RED, "the provided style reaches the label") { background }
-            assertProperty(
-                listOf("testTag", "name", "styleable"),
-                "the chain is the caller's modifier and the style slot; a provided style adds nothing to it",
-            ) { declaredChain().map { it.first } }
-        }
-    }
-
-    @Test
-    fun aStyledComponentReportsItsStyleAsTheLastElementOfItsChain() = runComposeSwingTest {
-        isDebugInspectorInfoEnabled = true
-        val style = SwingStyle<LabelStyleScope> { background(Color.RED) }
-        setContent { Label("hello", modifier = SwingModifier.testTag(CHAIN_LABEL_TAG), style = style) }
-
-        onNodeWithTag(CHAIN_LABEL_TAG).fetch().declaredChain().let { chain ->
-            assertEquals(
-                listOf("testTag", "styleable"),
-                chain.map { it.first },
-                "the style stands after the modifier as one element; the properties it sets are not elements",
-            )
-            assertSame(style, chain.last().second["style"], "the style element reports the style the caller passed")
-        }
-        onNodeWithTag(CHAIN_LABEL_TAG).assertProperty(Color.RED) { background }
-    }
-
-    @Test
     fun oneInstalledDeclarationIsReportedUnderOneIdentityAcrossItsWritesAndItsRestore() = runSwingTest {
         val diagnostics = RecordingDiagnostics()
         var propertyValue by mutableStateOf<String?>("first")
@@ -485,8 +384,20 @@ class ModifierInspectionTest {
     fun eachDeclarationOfAComponentIsReportedUnderAnIdentityOfItsOwn() = runSwingTest {
         val diagnostics = RecordingDiagnostics()
         var declared by mutableStateOf(true)
-        val both = SwingModifier.clientProperty("testKey", "first").name("declared")
-        mounted(diagnostics, { Label("target", modifier = if (declared) both else SwingModifier) }) {
+        mounted(
+            diagnostics,
+            {
+                Label(
+                    "target",
+                    modifier =
+                        if (declared) {
+                            SwingModifier.clientProperty("testKey", "first").name("declared")
+                        } else {
+                            SwingModifier
+                        },
+                )
+            },
+        ) {
             declared = false
             awaitUntil("both declarations are restored") { diagnostics.restored.size == 2 }
 
@@ -497,32 +408,6 @@ class ModifierInspectionTest {
                 diagnostics.restored.toSet(),
                 "each restore reports the identity its declaration was written under",
             )
-        }
-    }
-
-    @Test
-    fun aStyleBearingChainAttachedWholeReportsEachDeclarationUnderAnIdentityOfItsOwn() = runSwingTest {
-        val diagnostics = RecordingDiagnostics()
-        var declared by mutableStateOf(true)
-        mounted(
-            diagnostics,
-            {
-                Label(
-                    "target",
-                    modifier = if (declared) SwingModifier.name("declared") else SwingModifier,
-                    style = { if (declared) background(Color.RED) },
-                )
-            },
-        ) {
-            assertEquals(2, diagnostics.declared.size, "the modifier and the style property are each declared once")
-            assertNotSame(diagnostics.declared[0], diagnostics.declared[1])
-            val components = diagnostics.declared.mapTo(HashSet()) { it.component }
-            assertEquals(1, components.size)
-            assertContains(diagnostics.modifiers.map { it.name }, "name")
-
-            declared = false
-            awaitUntil("both declarations are restored") { diagnostics.restored.size == 2 }
-            assertEquals(diagnostics.declared.toSet(), diagnostics.restored.toSet())
         }
     }
 }
@@ -536,8 +421,6 @@ private fun ComposeSwingTest.declaredBy(
 /** The chain this component carries, as the name and values each element reports. */
 private fun Component.declaredChain(): List<Pair<String, Map<String, Any?>>> =
     elementsOf(declaringNode().modifier).map { it.name to it.declaredValues }
-
-private fun Component.holdsStyleNode(): Boolean = (declaringNode() as SwingNodeHolder<*>).styleNode != null
 
 private fun Component.declaringNode(): SwingComponentNode<*> =
     assertNotNull(findDeclaringGroup()?.node as? SwingComponentNode<*>, "no composition declared $this")

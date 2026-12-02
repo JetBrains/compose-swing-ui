@@ -228,7 +228,7 @@ internal class MeasurePolicyLayout(
                 if (!child.isPlacedByParent) child.hide()
             }
             measurables.fitContainerPaintOutsets()
-            measurables.layoutPass.fastForEach { it.endPlacement() }
+            placementScope.finish(measurables.layoutPass)
             if (measurables.zIndexChanged) {
                 measurables.zIndexChanged = false
                 measurables.panel.stackingOrder.restack()
@@ -441,6 +441,11 @@ internal class ChildMeasurables(
     private val measurables = IdentityHashMap<Component, ChildMeasurable>(2)
     private val intrinsicWalk = ArrayList<ChildMeasurable>(0)
 
+    internal var pendingDepartures: Int = 0
+
+    /** Returns true if a detached layout node was withdrawn, invalidating the saved placement. */
+    internal fun withdrawDetachedNodes(): Boolean = pendingDepartures != 0 && withdrawDepartedLayoutNodes()
+
     /** The receiver [alignmentLinesOf] replays the placement in. */
     internal val lineScope = LineMergingPlacementScope()
 
@@ -637,23 +642,28 @@ internal class ChildMeasurables(
      */
     fun forget(child: Component) {
         val measurable = measurables.remove(child) ?: return
-        owner.intrinsics.invalidate()
-        layoutPass.remove(measurable)
-        measurable.decoratable?.let {
-            val held = it.decoration
-            if (held.parentMeasurables === this) {
-                held.steps.containerLayer?.placedWithoutLayer()
-                val steps = held.steps.inContainerLayer(null)
-                val opaque = if (steps === held.steps) held.hasOpaqueSteps else steps.isOpaque
-                val value = held.fitted(child, steps, opaque, parentMeasurables = null)
-                it.decoration = value
-                if (value.heldPaintOutsets != held.heldPaintOutsets) child.revalidate()
+        try {
+            owner.intrinsics.invalidate()
+            layoutPass.remove(measurable)
+            measurable.decoratable?.let {
+                val held = it.decoration
+                if (held.parentMeasurables === this) {
+                    held.steps.containerLayer?.placedWithoutLayer()
+                    val steps = held.steps.inContainerLayer(null)
+                    val opaque = if (steps === held.steps) held.hasOpaqueSteps else steps.isOpaque
+                    val value = held.fitted(child, steps, opaque, parentMeasurables = null)
+                    it.decoration = value
+                    if (value.heldPaintOutsets != held.heldPaintOutsets) child.revalidate()
+                }
             }
+            measurable.forEachLayoutNode { if (it.child === measurable) it.child = null }
+            measurable.show()
+            child.postComponentMoved()
+            measured = null
+        } finally {
+            measurable.releaseDepartureListeners()
+            measurable.departure = null
         }
-        measurable.forEachLayoutNode { if (it.child === measurable) it.child = null }
-        measurable.show()
-        child.postComponentMoved()
-        measured = null
     }
 
     /**
@@ -685,12 +695,6 @@ internal class ChildMeasurables(
         } finally {
             if (added) runningCauses.remove(cause)
         }
-    }
-
-    /** The children a layout pass hands its policy, in declaration order. */
-    fun layoutPassOf(): List<Measurable> {
-        measured = null
-        return gather(layoutPass)
     }
 
     /**
@@ -836,6 +840,15 @@ internal fun ChildMeasurables.settledOn(
     return result
 }
 
+private fun ChildMeasurables.replaysPlacement(parent: Container): Boolean =
+    !withdrawDetachedNodes() && isPlacingAgain && parent.isValid
+
+/** The children a layout pass hands its policy, in declaration order. */
+internal fun ChildMeasurables.layoutPassOf(): List<Measurable> {
+    measured = null
+    return gather(layoutPass)
+}
+
 private fun ChildMeasurables.gather(into: ArrayList<ChildMeasurable>): List<Measurable> {
     into.clear()
     panel.stackingOrder.order.fastForEach { into.add(of(it)) }
@@ -904,6 +917,17 @@ internal class ChildMeasurable(
     /** [outerMeasurable] as the last declaration built it, which may still hold a node that has left since. */
     internal var chain: Measurable? = null
 
+    /**
+     * A non-null record counts this child once in [ChildMeasurables.pendingDepartures], even after more nodes leave.
+     */
+    internal var departure: PendingDeparture? = null
+        set(value) {
+            if ((field == null) != (value == null)) {
+                owner.pendingDepartures += if (value == null) -1 else 1
+            }
+            field = value
+        }
+
     /** The z-index this child was last placed with, summed over its container and its layout modifiers. */
     var zIndex: Float = 0f
 
@@ -946,25 +970,6 @@ internal class ChildMeasurable(
     var lastLayoutBox: Rectangle? = null
 
     var placementChangedBounds: Boolean = false
-
-    /**
-     * Ends a run of the placement block over this child. Where the box changed and the component bounds did not, Swing
-     * repaints nothing for the child, so it repaints itself: what it paints from the box may move. The request is the
-     * child's own, so a decorated child's decoration records its steps again and its caches are invalidated.
-     */
-    fun endPlacement() {
-        val box = placedLayoutBox
-        if (!isPlacedByParent || box == null) return
-        val previous = lastLayoutBox
-        if (previous == null) {
-            lastLayoutBox = Rectangle(box)
-        } else if (box != previous) {
-            previous.setBounds(box)
-            if (!placementChangedBounds) {
-                component.repaint()
-            }
-        }
-    }
 
     /**
      * Whether the running or last run of its container's placement block placed this child, as androidx's
@@ -1050,25 +1055,43 @@ internal class ChildMeasurable(
         parentData: Any?,
         elements: List<ParentLayoutElement>,
     ) {
+        if (canDeclareParentDataOnly(elements)) {
+            this.parentData = parentData
+            invalidateMeasurementIf(parentData != null)
+            departure = null
+            return
+        }
+
+        val pending = departure
+        val version = pending?.version ?: 0
         elements.fastForEach {
             require(it is LayoutModifierNode) {
                 "Foundation layout received an unsupported parent-layout modifier: ${it.name}."
             }
             it.child = this
         }
-        var kept = 0
+        var compared = 0
         var chainChanged = false
         forEachLayoutNode {
-            if (chainChanged) return@forEachLayoutNode
-            if (kept < elements.size && elements[kept] == it) kept++ else chainChanged = true
+            if (!chainChanged) chainChanged = elements.getOrNull(compared++) != it
         }
-        chainChanged = chainChanged || kept != elements.size
+        chainChanged = chainChanged || compared != elements.size
         if (chainChanged) {
-            forEachLayoutNode { if (it.child === this && it !in elements) it.child = null }
+            if (chain != null) {
+                forEachLayoutNode { if (it.child === this && it !in elements) it.child = null }
+                releaseDepartureListeners()
+            }
             chain = chainOf(elements, this)
         }
         val changed = this.parentData != parentData || chainChanged
         this.parentData = parentData
+        invalidateMeasurementIf(changed)
+        // Parent-data validation can reenter layout or run a nested declaration that detaches another node.
+        // A new detachment can replace the record or advance its version, so the outer declaration leaves it pending.
+        if (pending != null && departure === pending && pending.version == version) departure = null
+    }
+
+    private fun invalidateMeasurementIf(changed: Boolean) {
         if (changed) {
             owner.owner.intrinsics.invalidate()
             owner.measured = null
@@ -1152,15 +1175,6 @@ private val ChildMeasurable.notDecoratableMessage: String
         "A decoration step requires a ${Decoratable::class.java.name} target, but the component is a " +
             "${component.javaClass.name}"
 
-/** Runs [action] on each layout modifier node this child is measured through, outermost first. */
-private inline fun ChildMeasurable.forEachLayoutNode(action: (LayoutModifierNode) -> Unit) {
-    var measurable = outerMeasurable
-    while (measurable is LayoutModifierMeasurable) {
-        action(measurable.modifier)
-        measurable = measurable.measurable
-    }
-}
-
 /** The unmodified child, which its innermost layout modifier measures through. */
 internal class UnmodifiedChildMeasurable(
     internal val child: ChildMeasurable,
@@ -1242,91 +1256,6 @@ internal class UnmodifiedIntrinsicPlaceable(
     }
 }
 
-/** One layout modifier of a child, measuring through [measurable]. */
-internal class LayoutModifierMeasurable(
-    val modifier: LayoutModifierNode,
-    val measurable: Measurable,
-    internal val placement: ChildMeasurable,
-) : PreferencesMeasurable {
-    private val attachedWhenDeclared = modifier.isAttached
-
-    /** Whether [modifier] was attached when this child declared it, and is not now. */
-    val hasLeft: Boolean get() = attachedWhenDeclared && !modifier.isAttached
-
-    override val parentData: Any? get() = measurable.parentData
-
-    override fun measure(constraints: Constraints): Placeable =
-        LayoutModifierPlaceable(
-            modifier,
-            with(PolicyMeasureScope) { with(modifier) { measure(measurable, constraints) } },
-            constraints,
-            placement.owner.panel.componentOrientation.isLeftToRight,
-            placement,
-        )
-
-    override fun measureWithStockChildSizing(
-        constraints: Constraints,
-        maySizeStockChildren: Boolean,
-    ): Placeable =
-        LayoutModifierPlaceable(
-            modifier,
-            with(PolicyMeasureScope) {
-                with(modifier) { measure(OfferedMinWidthMeasurable(measurable, maySizeStockChildren), constraints) }
-            },
-            constraints,
-            placement.owner.panel.componentOrientation.isLeftToRight,
-            placement,
-        )
-
-    override fun intrinsicHeightUnder(
-        intrinsicSize: IntrinsicSize,
-        minWidth: Int,
-        maxWidth: Int,
-        maySizeStockChildren: Boolean,
-    ): Int {
-        val offered = OfferedMinWidthMeasurable(measurable, maySizeStockChildren, minWidth.coerceAtMost(maxWidth))
-        return with(widthOfferScope(minWidth.coerceAtMost(maxWidth))) {
-            with(modifier) {
-                if (intrinsicSize == IntrinsicSize.Min) {
-                    minIntrinsicHeight(offered, maxWidth)
-                } else {
-                    maxIntrinsicHeight(offered, maxWidth)
-                }
-            }
-        }
-    }
-
-    override fun intrinsicPlaceable(
-        width: Int,
-        height: Int,
-        maySizeStockChildren: Boolean,
-    ): Placeable? =
-        with(PolicyMeasureScope) {
-            with(modifier) {
-                intrinsicPlaceable(OfferedMinWidthMeasurable(measurable, maySizeStockChildren), width, height)
-            }
-        }
-
-    override fun minIntrinsicWidth(height: Int): Int =
-        with(PolicyMeasureScope) { with(modifier) { minIntrinsicWidth(measurable, height) } }
-
-    override fun maxIntrinsicWidth(height: Int): Int =
-        with(PolicyMeasureScope) { with(modifier) { maxIntrinsicWidth(measurable, height) } }
-
-    override fun minIntrinsicHeight(width: Int): Int =
-        with(PolicyMeasureScope) { with(modifier) { minIntrinsicHeight(measurable, width) } }
-
-    override fun maxIntrinsicHeight(width: Int): Int =
-        with(PolicyMeasureScope) { with(modifier) { maxIntrinsicHeight(measurable, width) } }
-
-    override fun intrinsicPlaceable(
-        width: Int,
-        height: Int,
-    ): Placeable? = with(PolicyMeasureScope) { with(modifier) { intrinsicPlaceable(measurable, width, height) } }
-
-    override fun maximumSize(): Dimension? = measurable.maximumSize()
-}
-
 /**
  * One independent measurement of a Swing child. It holds the [lines][Constrainable.alignmentLines] a [Constrainable]
  * child provided for this measurement: for a non-container child, that answers for its own measurement after the
@@ -1375,7 +1304,7 @@ internal class ChildPlaceable(
         // A constrainable child answers its constraints whatever its size.
         val readable = resized && child.constrainable == null
         val previousWidth = child.layoutWidth
-        val read = if (readable) child.preferredAtOldSize() else null
+        val read = if (readable) preferredAtOldSize() else null
         if (resized) child.invalidateSizePreferences()
         val placedAgain = child.lastPlacement != ChildPlacement.Placed
         // Where this child is already visible, showing it below reports nothing on its own: it owes this report itself.
@@ -1398,7 +1327,7 @@ internal class ChildPlaceable(
         }
         if (readable) {
             child.layOutMarkupIfWidthChanged(previousWidth)
-            if (child.answersOtherwiseThan(read)) child.owner.measured = null
+            if (answersOtherwiseThan(read)) child.owner.measured = null
         }
         updatePlacedLayoutBox(layoutX, layoutY)
         child.placedInRun = child.owner.placementRun
@@ -1441,6 +1370,17 @@ internal class ChildPlaceable(
         return saturateLineCoordinate(coordinate)
     }
 
+    private fun preferredAtOldSize(): Dimension? =
+        when {
+            child.component.isDisplayable -> child.preferred
+            child.outerMeasurable == null -> child.layoutPreferredSize
+            else -> null
+        }
+
+    // Minimum sizes are not cached, so a modifier may have read one even when no preferred size is cached.
+    private fun answersOtherwiseThan(read: Dimension?): Boolean =
+        if (read == null) child.outerMeasurable != null else child.preferredExtent() != read
+
     /**
      * Where the child puts [alignmentLine] within the extent it measured, or [AlignmentLine.UNSPECIFIED] where it
      * puts none.
@@ -1464,23 +1404,10 @@ internal class ChildPlaceable(
     }
 }
 
-/** What the result its container settled on read from this child, or null where there is nothing to compare. */
-private fun ChildMeasurable.preferredAtOldSize(): Dimension? =
-    when {
-        component.isDisplayable -> preferred
-        outerMeasurable == null -> layoutPreferredSize
-        else -> null
-    }
-
-/**
- * Whether this child, resized by its placement, no longer answers what the result its container settled on read:
- * [read], its [preferredAtOldSize]. A child whose width follows its height, or that was read at a size other than the
- * one it is placed at, may return a different result. A minimum is never held, so a
- * child whose layout modifiers may have read
- * for one returns a different result whenever nothing else was read.
- */
-private fun ChildMeasurable.answersOtherwiseThan(read: Dimension?): Boolean =
-    if (read == null) outerMeasurable != null else preferredExtent() != read
+private fun ChildMeasurable.canDeclareParentDataOnly(elements: List<ParentLayoutElement>): Boolean {
+    val bare = chain == null && elements === emptyList<ParentLayoutElement>()
+    return bare && parentData == null && owner.owner.parentDataProtocol == null
+}
 
 /** A [MeasureResult] held with the reading order it must replay its placement under. */
 internal class LayoutModifierPlaceable(
@@ -1651,6 +1578,25 @@ internal class InnerPlacementScope : PlacementScope() {
         this.originY = originY
         this.parentWidth = parentWidth
         this.isLeftToRight = isLeftToRight
+    }
+
+    fun finish(children: List<ChildMeasurable>) {
+        children.fastForEach { it.endPlacement() }
+    }
+
+    // A changed layout box can move the painted content while Swing sees unchanged component bounds.
+    private fun ChildMeasurable.endPlacement() {
+        val box = placedLayoutBox
+        if (!isPlacedByParent || box == null) return
+        val previous = lastLayoutBox
+        if (previous == null) {
+            lastLayoutBox = Rectangle(box)
+        } else if (box != previous) {
+            previous.setBounds(box)
+            if (!placementChangedBounds) {
+                component.repaint()
+            }
+        }
     }
 
     override fun Placeable.place(

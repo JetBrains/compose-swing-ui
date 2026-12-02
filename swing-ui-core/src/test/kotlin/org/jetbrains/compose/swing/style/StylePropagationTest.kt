@@ -37,6 +37,9 @@ import javax.swing.UIManager
 import kotlin.test.Test
 import kotlin.test.assertNotEquals
 
+private val labelNameDescriptor =
+    ComponentPropertyDescriptor<JLabel, String?>("name", { it.name }, { label, name -> label.name = name })
+
 /**
  * A nested style reaches what is composed inside the component that provides it. A style that reads a state reaches
  * them again when it changes. Popup and context menus, secondary windows, window menu bars and explicitly parented
@@ -180,14 +183,44 @@ class StylePropagationTest {
     }
 
     @Test
+    fun dormantDescendantsTakeAProviderAgainAfterTheLastProviderLeaves() = runComposeSwingTest {
+        var provider by mutableStateOf<SwingModifier>(SwingModifier)
+        val first = SwingModifier.styleable { provideNestedStyle(AllComponents) { background(Color.RED) } }
+        val next = SwingModifier.styleable { provideNestedStyle(AllComponents) { background(Color.GREEN) } }
+        setContent {
+            SwingNode(factory = ::JPanel, modifier = provider) {
+                SwingNode(factory = { JLabel("first").apply { background = Color.BLUE } })
+                SwingNode(factory = { JLabel("second").apply { background = Color.BLUE } })
+            }
+        }
+        val firstChild = onNodeWithText("first")
+        val secondChild = onNodeWithText("second")
+        firstChild.assertProperty(Color.BLUE) { background }
+        secondChild.assertProperty(Color.BLUE) { background }
+
+        provider = first
+        awaitIdle()
+        firstChild.assertProperty(Color.RED) { background }
+        secondChild.assertProperty(Color.RED) { background }
+
+        provider = SwingModifier
+        awaitIdle()
+        firstChild.assertProperty(Color.BLUE) { background }
+        secondChild.assertProperty(Color.BLUE) { background }
+
+        provider = next
+        awaitIdle()
+        firstChild.assertProperty(Color.GREEN) { background }
+        secondChild.assertProperty(Color.GREEN) { background }
+    }
+
+    @Test
     fun aKeyedWriteDeclaredBeforeTheStyleDoesNotStopAProvidedBlockFromRestylingOnItsStateRead() = runComposeSwingTest {
         var pass by mutableIntStateOf(0)
         var shade by mutableStateOf(Color.RED)
-        val nameDescriptor =
-            ComponentPropertyDescriptor<JLabel, String?>("name", { it.name }, { label, name -> label.name = name })
         setContent {
             Panel(style = { provideNestedStyle(Labels) { background(shade) } }) {
-                Label("label", modifier = SwingModifier.property(nameDescriptor, "chain $pass"))
+                Label("label", modifier = SwingModifier.property(labelNameDescriptor, "chain $pass"))
             }
         }
         onNodeOfType<JLabel>().assertProperty(Color.RED, "the provided background reaches the label") { background }

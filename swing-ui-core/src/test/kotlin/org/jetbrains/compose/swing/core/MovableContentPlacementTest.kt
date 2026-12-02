@@ -10,14 +10,16 @@ import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.layout.ScrollPane
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
-import org.jetbrains.compose.swing.style.preferredSize
+import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.test.SwingMatcher
 import org.jetbrains.compose.swing.test.interaction.onAncestors
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.jetbrains.compose.swing.withRecordedRepaints
 import java.awt.Component
+import java.awt.Dimension
 import javax.swing.JPanel
 import javax.swing.JScrollPane
 import kotlin.test.Test
@@ -212,14 +214,21 @@ class MovableContentPlacementTest : TracedTest() {
 
     @Test
     fun contentMovedToAHostThatPlacesItAtTheSameBoundsIsPaintedThere() = runComposeSwingTest {
+        val hostPreferredSize = Dimension(120, 40)
         var inFirst by mutableStateOf(true)
         setContent {
             val content = remember { movableContentOf { Label("body") } }
             Panel {
-                Panel(PanelLayout.Flow(), SwingModifier.testTag("first"), style = { preferredSize(120, 40) }) {
+                Panel(
+                    PanelLayout.Flow(),
+                    SwingModifier.testTag("first").property(ComponentProperties.preferredSize, hostPreferredSize),
+                ) {
                     if (inFirst) content()
                 }
-                Panel(PanelLayout.Flow(), SwingModifier.testTag("second"), style = { preferredSize(120, 40) }) {
+                Panel(
+                    PanelLayout.Flow(),
+                    SwingModifier.testTag("second").property(ComponentProperties.preferredSize, hostPreferredSize),
+                ) {
                     if (!inFirst) content()
                 }
             }

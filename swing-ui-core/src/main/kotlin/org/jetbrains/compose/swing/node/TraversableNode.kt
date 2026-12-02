@@ -6,10 +6,7 @@ package org.jetbrains.compose.swing.node
 
 import org.jetbrains.compose.swing.core.checkEventDispatchThread
 import org.jetbrains.compose.swing.modifier.NodeRecord
-import org.jetbrains.compose.swing.modifier.ParentLayoutNodeType
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.style.StyleNode
-import org.jetbrains.compose.swing.util.fastForEach
 
 /** A modifier node that later nodes on its component and descendants in the same composition can find by key. */
 public interface TraversableNode {
@@ -38,7 +35,7 @@ public fun SwingModifier.Node.findNearestAncestor(key: Any?): TraversableNode? {
  * the same component and then walking outward through ancestor components in the same composition.
  *
  * Within each component, visits attached declarations in reverse order, including during attach callbacks.
- * A style's attached nodes take the style's position in that order.
+ * A delegator's component and layout delegates participate at their declared positions.
  * The walk follows the composition tree through virtual groups and ends at the composition root.
  * Return `false` from [block] to stop.
  * Inside [observeReads], only snapshot reads during the walk can invalidate the observation.
@@ -52,13 +49,15 @@ public fun SwingModifier.Node.traverseAncestors(
     checkEventDispatchThread()
     val holder = checkNotNull(holder) { "Node is not attached" }
     if (key == null) return
-    val records = holder.recordsInTraversalOrder()
-    val own = records.indexOfFirst { it.node === this }
-    if (own >= 0 && !records.visitBefore(own, key, block)) return
+    val records = holder.modifierState?.records
+    if (records != null) {
+        val own = records.indexOfFirst { it.node === this }
+        if (own >= 0 && !records.visitRecordsBefore(own) { it.visitIfMatching(key, block) }) return
+    }
     holder.visitAncestorNodes(key, block)
 }
 
-internal fun SwingNodeHolder<*>.visitAncestorNodes(
+internal inline fun SwingNodeHolder<*>.visitAncestorNodes(
     key: Any?,
     block: (TraversableNode) -> Boolean,
 ) {
@@ -67,60 +66,20 @@ internal fun SwingNodeHolder<*>.visitAncestorNodes(
     var ancestor = if (owner?.traversalKeys?.hasNodes(key) == false) null else parent
     while (ancestor != null && ancestor.owner === owner) {
         if (ancestor is SwingNodeHolder<*>) {
-            val records = ancestor.recordsInTraversalOrder()
-            if (!records.visitBefore(records.size, key, block)) return
+            val records = ancestor.modifierState?.records
+            if (records != null && !records.visitTraversalCandidates { it.visitIfMatching(key, block) }) return
         }
         ancestor = ancestor.parent
     }
 }
 
-private fun SwingNodeHolder<*>.recordsInTraversalOrder(): List<NodeRecord<*, *>> {
-    val state = modifierState
-    val installed = state?.records ?: return emptyList()
-    val batch = owner?.updateBatch
-    val outer = batch?.takeIf { it.diffingState === state }?.diffingRecords ?: installed
-    return if (state.firstStyle == null && outer === installed) {
-        installed
-    } else {
-        buildList {
-            outer.fastForEach { record ->
-                if (record != null && record.declaringNode == null) {
-                    add(record)
-                    val style = record.node as? StyleNode
-                    if (style != null) addStyleRecords(style, installed)
-                }
-            }
-        }
-    }
-}
-
-private fun MutableList<NodeRecord<*, *>>.addStyleRecords(
-    style: StyleNode,
-    installed: List<NodeRecord<*, *>>,
-) {
-    val applying = style.applyingComponentRecords
-    (applying ?: installed).fastForEach { nested ->
-        if (nested != null && nested.declaringNode === style) add(nested)
-    }
-    if (applying != null) {
-        installed.fastForEach { nested ->
-            if (nested.declaringNode === style && nested.nodeType === ParentLayoutNodeType) add(nested)
-        }
-    }
-}
-
-/** Visits the attached nodes with [key] before position [end], last first; returns `false` once stopped. */
-private fun List<NodeRecord<*, *>>.visitBefore(
-    end: Int,
+private inline fun NodeRecord<*, *>.visitIfMatching(
     key: Any,
     block: (TraversableNode) -> Boolean,
 ): Boolean {
-    repeat(end) { offset ->
-        val record = get(end - 1 - offset)
-        if (record.isAttached) {
-            val node = record.node
-            if (node is TraversableNode && node.traverseKey == key && !block(node)) return false
-        }
+    if (isStanding && isAttached) {
+        val node = node
+        if (node is TraversableNode && node.traverseKey == key) return block(node)
     }
     return true
 }

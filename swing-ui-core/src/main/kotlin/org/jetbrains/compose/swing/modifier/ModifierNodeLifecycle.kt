@@ -5,8 +5,9 @@ import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
 import org.jetbrains.compose.swing.core.collectFailure
 import org.jetbrains.compose.swing.core.runEveryStep
 import org.jetbrains.compose.swing.node.SwingNodeHolder
+import org.jetbrains.compose.swing.util.fastAny
+import org.jetbrains.compose.swing.util.fastFilter
 import org.jetbrains.compose.swing.util.fastForEach
-import org.jetbrains.compose.swing.util.fastForEachReversed
 
 /**
  * Detaches every node of the modifier from its composition, in [SwingModifierState.standingInUnwindOrder]:
@@ -30,43 +31,55 @@ internal fun SwingModifierState.attachNodes(
     holder: SwingNodeHolder<*>,
     diagnostics: SwingCompositionDiagnostics?,
 ) {
-    writeModifier {
-        val records = records
-        val standing = records?.standing(null, null).orEmpty()
-        standing.fastForEach { record ->
-            if (record is ComponentNodeRecord<*, *>) checkedTarget(record.element, holder.component)
-        }
-        standing.fastForEach { record -> records?.withdraw(record) }
-        val batch = holder.owner?.updateBatch
-        val outerState = batch?.diffingState
-        val outerRecords = batch?.diffingRecords
-        batch?.diffingState = this
-        batch?.diffingRecords = standing
-        try {
+    val standing = records?.fastFilter { it.isStanding && !it.isAttached }.orEmpty()
+    if (standing.isEmpty()) return
+    standing.fastForEach { record ->
+        if (record is ComponentNodeRecord<*, *>) checkedTarget(record.element, holder.component)
+    }
+    val batch = holder.owner?.updateBatch
+    val outerState = batch?.diffingState
+    batch?.diffingState = this
+    val previous = beginWrite()
+    var failure =
+        collectFailure(null) {
             holder.declaration.duringLayoutPass {
-                runEveryStep(
-                    {
-                        standing.fastForEach { it.node.attach(holder) }
-                        standing.fastForEach { it.runAttachLifecycle(this, diagnostics) }
-                    },
-                    {
-                        var failure: Throwable? = null
-                        standing.fastForEachReversed { record ->
-                            if (!record.isStanding && record.isAttached) {
-                                failure = collectFailure(failure) { record.node.detach() }
+                val attachFailure =
+                    collectFailure(null) reattach@{
+                        val replay = WriterReplay()
+                        standing.fastForEach { it.markAttachment(holder) }
+                        standing.fastForEach { record ->
+                            record.runAttachLifecycle(this, diagnostics, replay)
+                            if (record.node.delegatingNode
+                                    ?.declarations
+                                    ?.hasPending == true
+                            ) {
+                                return@reattach
                             }
                         }
-                        failure?.let { throw it }
-                    },
-                    { records?.order?.commit(null, standing) },
-                )
+                    }
+                if (attachFailure != null) {
+                    collectFailure(attachFailure) { MarkedChain.detachOrphaned(standing, records) }
+                    throw attachFailure
+                }
             }
-        } finally {
-            batch?.diffingState = outerState
-            batch?.diffingRecords = outerRecords
         }
-        null
+    batch?.diffingState = outerState
+    if (failure == null) {
+        endWrite(previous, null)
+        if (standing.fastAny { it.node.delegatingNode != null }) {
+            failure =
+                collectFailure(null) {
+                    holder.applyModifierDiff(declared, declarationOnly = true, notifyNodes = false)
+                }
+        }
+    } else {
+        failure = collectFailure(failure) { MarkedChain.detachOrphaned(standing, records) }
     }
+    failure =
+        collectFailure(failure) {
+            holder.notifyDeclaredNodes(chainChanged = true, handedNodes = false, initialAttachment = true)
+        }
+    failure?.let { throw it }
 }
 
 /**
@@ -94,6 +107,10 @@ internal fun NodeRecords.detachAndRemove(
     record: NodeRecord<*, *>,
     diagnostics: SwingCompositionDiagnostics?,
 ) {
+    if (record.pendingAttach) {
+        removeOrphan(record)
+        return
+    }
     withdraw(record)
     val node = record.node
     try {
@@ -104,4 +121,21 @@ internal fun NodeRecords.detachAndRemove(
         remove(record)
         record.clear()
     }
+}
+
+internal fun NodeRecords.removeOrphan(record: NodeRecord<*, *>) {
+    if (!record.isAttached || !record.pendingAttach) return
+    val node = record.node
+    withdraw(record)
+    remove(record)
+    record.declaringNode
+        ?.delegatingNode
+        ?.declarations
+        ?.removeFailedRecord(record)
+    runEveryStep(
+        { node.detach() },
+        { clear(ComponentNodeType, node) },
+        { clear(ParentLayoutNodeType, node) },
+        record::clear,
+    )
 }

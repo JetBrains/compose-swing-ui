@@ -2,12 +2,17 @@
 package org.jetbrains.compose.swing.node
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.setValue
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.spyk
 import io.mockk.verify
 import io.mockk.verifyOrder
 import org.jetbrains.compose.swing.LayoutDeclaration
+import org.jetbrains.compose.swing.NestedContentHost
 import org.jetbrains.compose.swing.RecordingLayout
 import org.jetbrains.compose.swing.RecordingMeasurementLayout
 import org.jetbrains.compose.swing.components.Label
@@ -31,6 +36,7 @@ import org.jetbrains.compose.swing.modifier.resolveParentDeclarations
 import org.jetbrains.compose.swing.test.interaction.assertIsOfType
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.interaction.onChild
+import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -40,6 +46,7 @@ import java.awt.Component
 import java.awt.Container
 import java.awt.FlowLayout
 import java.awt.LayoutManager
+import java.beans.PropertyChangeListener
 import javax.swing.JButton
 import javax.swing.JLabel
 import javax.swing.JLayeredPane
@@ -53,6 +60,33 @@ import kotlin.test.assertTrue
 
 /** Holds the parent-layout protocol to the core runtime behavior without depending on Foundation. */
 class ParentDeclarationTest {
+    @Test
+    fun anEventDeclaredLayoutSurvivesACompositionMove() = runComposeSwingTest {
+        val source = InsetLayout()
+        val destination = InsetLayout()
+        var inDestination by mutableStateOf(false)
+        val moved = movableContentOf { SwingNode(factory = { JLabel() }, modifier = SwingModifier then EventLayout) }
+        setContent {
+            val context = rememberCompositionContext()
+            NestedContentHost(layout = source, parent = context) { if (!inDestination) moved() }
+            SwingNode(factory = { JPanel(destination) }) { if (inDestination) moved() }
+        }
+        awaitIdle()
+        val label = onNodeOfType<JLabel>().fetch()
+
+        label.name = "declare"
+        awaitIdle()
+        assertEquals(1, source.elementsOf(label).filterIsInstance<InsetNode>().size)
+        assertEquals(true, source.elementsOf(label).contains(MeasuredAnywhere))
+
+        inDestination = true
+        awaitIdle()
+
+        val arrived = destination.elementsOf(label)
+        assertEquals(true, arrived.contains(MeasuredAnywhere), "the destination parent should receive MeasuredAnywhere")
+        assertEquals(1, arrived.filterIsInstance<InsetNode>().size, "the destination parent should receive the inset")
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("layoutNodeChanges")
     fun aModifierUpdatePublishesOnceAtPassEndAndBeforeAComponentUpdate(
@@ -86,6 +120,35 @@ class ParentDeclarationTest {
         assertEquals(expectedParentData, layout.declarations.map { it.parentData }, case)
         assertEquals(expectedParentData.last(), layout.parentDataOf(child), case)
         assertEquals(emptyList(), layout.removals, case)
+    }
+
+    @Test
+    fun aLayoutRedeclaredDuringPublicationReachesTheParentOnTheNextPass() = runComposeSwingTest {
+        val first = TestParentLayoutElement("first")
+        val replacement = TestParentLayoutElement("replacement")
+        lateinit var declarer: LayoutDeclaringNode
+        val layout = spyk(RecordingMeasurementLayout())
+        setContent {
+            SwingNode(factory = { JPanel(layout) }) {
+                Label("child", modifier = SwingModifier then LayoutDeclarer { declarer = it })
+            }
+        }
+        awaitIdle()
+        val child = onNodeOfType<JLabel>().fetch()
+        layout.declarations.clear()
+        every { layout.declareComponentLayout(child, null, listOf(first)) } answers {
+            callOriginal()
+            declarer.declare(replacement)
+        }
+
+        declarer.declare(first)
+        awaitIdle()
+        assertEquals(listOf(listOf(first)), layout.declarations.map { it.elements })
+
+        declarer.declare(replacement)
+        awaitIdle()
+        assertEquals(listOf(listOf(first), listOf(replacement)), layout.declarations.map { it.elements })
+        assertEquals(listOf(replacement), layout.elementsOf(child))
     }
 
     @Test
@@ -474,6 +537,47 @@ class ParentDeclarationTest {
             assertEquals(200, root.getLayer(child.component))
         } finally {
             owner.dispose()
+        }
+    }
+
+    private class LayoutDeclarer(
+        private val onCreate: (LayoutDeclaringNode) -> Unit,
+    ) : SwingModifier.NodeElement<JLabel, LayoutDeclaringNode>() {
+        override val targetType: Class<JLabel> get() = JLabel::class.java
+        override val heldProperties: Set<String> get() = emptySet()
+
+        override fun create(): LayoutDeclaringNode = LayoutDeclaringNode().also(onCreate)
+
+        override fun update(node: LayoutDeclaringNode) = Unit
+
+        override fun equals(other: Any?): Boolean = other is LayoutDeclarer
+
+        override fun hashCode(): Int = LayoutDeclarer::class.hashCode()
+    }
+
+    private class LayoutDeclaringNode : DelegatingNode<JLabel>() {
+        fun declare(element: ParentLayoutElement) = declareLayoutElements(listOf(element))
+    }
+
+    private data object EventLayout : SwingModifier.NodeElement<JLabel, EventLayoutNode>() {
+        override val targetType: Class<JLabel> get() = JLabel::class.java
+        override val heldProperties: Set<String> get() = emptySet()
+        override val name: String get() = "eventLayout"
+
+        override fun create(): EventLayoutNode = EventLayoutNode()
+
+        override fun update(node: EventLayoutNode) = Unit
+    }
+
+    private class EventLayoutNode : DelegatingNode<JLabel>() {
+        private val listener = PropertyChangeListener { declareLayoutElements(listOf(MeasuredAnywhere, Inset(3))) }
+
+        override fun onAttach() {
+            component.addPropertyChangeListener("name", listener)
+        }
+
+        override fun onDetach() {
+            component.removePropertyChangeListener("name", listener)
         }
     }
 

@@ -6,14 +6,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import org.jetbrains.compose.swing.RecordingMeasurementLayout
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.layout.ParentLayoutNode
 import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.modifier.appearance.name
-import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
 import org.jetbrains.compose.swing.modifier.listener.CallbackRegistration
 import org.jetbrains.compose.swing.modifier.listener.ListenerRegistration
 import org.jetbrains.compose.swing.modifier.listener.listener
@@ -21,16 +19,11 @@ import org.jetbrains.compose.swing.modifier.listener.mouseListener
 import org.jetbrains.compose.swing.node.RecordingLayoutNodeElement
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.TestMeasurementParentProtocol
-import org.jetbrains.compose.swing.style.SwingStyle
-import org.jetbrains.compose.swing.style.stylePropertyOf
-import org.jetbrains.compose.swing.style.styleable
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
-import java.awt.BorderLayout
-import java.awt.Color
 import java.awt.Component
 import java.awt.event.MouseAdapter
 import java.beans.PropertyChangeListener
@@ -130,49 +123,6 @@ class ModifierRecordWalkTest {
         awaitIdle()
 
         assertEquals(listOf("last"), writes)
-    }
-
-    @Test
-    fun aReplayedStyleAddsItsHeldPropertiesAndOverwritesToTheSharedFootprint() = runComposeSwingTest {
-        var generation = 0
-        val opaqueWrites = mutableListOf<Boolean>()
-        val namePrefix = staticCompositionLocalOf { "styled" }
-        val styledName = stylePropertyOf(NameProperty)
-        val styledForeground = stylePropertyOf(::ForegroundWriter)
-        val modifier =
-            NameWriter("modifier", mutableListOf(), rewriteOn = listOf("enabled"))
-                .styleable {
-                    styledName.provide("${namePrefix.currentValue}: $generation")
-                    styledForeground.provide(Color.RED)
-                }.property(ForegroundProperty, Color.BLUE)
-                .property(Opaque, true)
-        setContent {
-            SwingNode(
-                factory = {
-                    object : JLabel() {
-                        override fun setOpaque(isOpaque: Boolean) {
-                            opaqueWrites += isOpaque
-                            super.setOpaque(isOpaque)
-                        }
-                    }
-                },
-                modifier = modifier,
-            )
-        }
-        val child = onNodeOfType<JLabel>()
-        child.assertProperty("styled: 0") { name }
-        child.assertProperty(Color.BLUE) { foreground }
-        child.assertProperty(true) { isOpaque }
-        opaqueWrites.clear()
-
-        generation = 1
-        child.fetch().isEnabled = false
-        awaitIdle()
-
-        child.assertProperty("styled: 1") { name }
-        child.assertProperty(Color.BLUE) { foreground }
-        child.assertProperty(true) { isOpaque }
-        assertEquals(listOf(false, true), opaqueWrites)
     }
 
     @Test
@@ -368,29 +318,6 @@ class ModifierRecordWalkTest {
         awaitIdle()
 
         assertEquals(listOf("reset additive", "reset keyed", "detach keyed", "detach additive"), calls)
-    }
-
-    @Test
-    fun incompatibleStyleTargetDetachesTheListenerAndPreservesTheMountedConstraint() = runComposeSwingTest {
-        val listener = object : MouseAdapter() {}
-        val listening = SwingModifier.mouseListener(listener).layoutConstraint(BorderLayout.NORTH)
-        val styled = SwingModifier.styleable(SwingStyle)
-        val layout = BorderLayout()
-        var replace by mutableStateOf(false)
-        setContent {
-            SwingNode(factory = { JPanel(layout) }) {
-                SwingNode(factory = ::AwtOnlyComponent, modifier = if (replace) styled else listening)
-            }
-        }
-        val canvas = checkNotNull(layout.getLayoutComponent(BorderLayout.NORTH))
-        onNodeOfType<AwtOnlyComponent>().assertProperty(true) { this === canvas }
-        assertTrue(listener in canvas.mouseListeners)
-
-        replace = true
-        assertFailsWith<IllegalArgumentException> { awaitIdle() }
-
-        assertFalse(listener in canvas.mouseListeners)
-        assertSame(canvas, layout.getLayoutComponent(BorderLayout.NORTH))
     }
 
     @Test
@@ -611,32 +538,6 @@ private val NameProperty =
         write = { label, value -> label.name = value },
     )
 
-private val ForegroundProperty =
-    ComponentPropertyDescriptor<JLabel, Color?>(
-        name = "foreground",
-        read = { if (it.isForegroundSet) it.foreground else null },
-        write = { label, value -> label.foreground = value },
-    )
-
-private data class ForegroundWriter(
-    private val color: Color,
-) : SwingModifier.NodeElement<JLabel, SwingModifier.ComponentNode<JLabel>>() {
-    override val name: String get() = ForegroundProperty.name
-
-    override val declaredValues get() = mapOf("color" to color)
-
-    override val targetType: Class<JLabel> get() = JLabel::class.java
-
-    override val overwrites: List<ComponentPropertyDescriptor<JLabel, *>> get() = listOf(ForegroundProperty, Opaque)
-
-    override fun create(): SwingModifier.ComponentNode<JLabel> = SwingModifier.ComponentNode()
-
-    override fun update(node: SwingModifier.ComponentNode<JLabel>) {
-        node.component.foreground = color
-        node.component.isOpaque = false
-    }
-}
-
 private class CallbackPayload(
     private val handler: () -> Unit,
     private val onIdentityRead: () -> Unit,
@@ -700,9 +601,6 @@ private data object CreateFailing : SwingModifier.NodeElement<Component, LabelNo
 
     override fun update(node: LabelNode) = Unit
 }
-
-/** A lightweight AWT component, which no Swing style can target. */
-private class AwtOnlyComponent : Component()
 
 private data class Probe(
     private val revision: Int = 0,

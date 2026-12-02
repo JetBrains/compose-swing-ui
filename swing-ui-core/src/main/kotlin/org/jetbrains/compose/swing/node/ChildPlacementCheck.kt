@@ -127,8 +127,8 @@ internal fun SwingNodeHolder<*>.constraintInRegionRefusal(host: Container): Stri
  * the region its component is really in. The children installed through the host's content attachment name
  * no region and are counted together.
  *
- * A parked child is not one of them: it gave its region up in [onDeactivate][SwingNodeHolder] and stands in
- * [SwingNodeHolder.children] only until the composition removes it for good, so it carries no installation.
+ * Parking clears the child's installation before teardown. Its holder keeps its composition
+ * index in [SwingNodeHolder.children] until the composition removes it for good.
  */
 internal fun SwingNodeHolder<*>.checkOneChildPerRegion(
     contentFilledTwice: (Component, Component, Component) -> String = ::contentFilledTwice,

@@ -5,10 +5,10 @@ import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
 import org.jetbrains.compose.swing.core.collectFailure
 import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.node.runReportingUncaught
-import org.jetbrains.compose.swing.style.StyleNode
 import org.jetbrains.compose.swing.util.fastAny
 import org.jetbrains.compose.swing.util.fastFirstOrNull
 import org.jetbrains.compose.swing.util.fastForEach
+import org.jetbrains.compose.swing.util.fastForEachIn
 import org.jetbrains.compose.swing.util.fastForEachIndexed
 import org.jetbrains.compose.swing.util.fastForEachReversed
 import java.awt.Component
@@ -384,11 +384,10 @@ internal class CallbackPropertyWrites(
         records: NodeRecords,
         ordering: PropertyRewrites,
         elements: List<PropertyElement<*, *>>,
-        style: StyleNode? = null,
     ): Long {
         var first = 0L
-        (style?.applyingComponentRecords ?: records).fastForEach { record ->
-            if (record is ComponentNodeRecord<*, *> && record.isStandingFor(ComponentNodeType, style)) {
+        records.fastForEach { record ->
+            if (record is ComponentNodeRecord<*, *> && record.isStanding && record.isAttached) {
                 val node = record.node
                 node.declared?.positionRewrite(ordering)
                 (node as? PropertyNode<*, *>)?.positionRewrite(ordering)
@@ -397,10 +396,6 @@ internal class CallbackPropertyWrites(
                     first = positionReplacement(checkNotNull(table), ordering, elements)
                 } else {
                     table?.entries?.fastForEach { it.positionRewrite(ordering) }
-                }
-                if (node is StyleNode) {
-                    val nested = position(records, ordering, elements, node)
-                    if (nested != 0L) first = nested
                 }
             }
         }
@@ -413,10 +408,35 @@ internal class CallbackPropertyWrites(
         incoming: List<PropertyElement<*, *>>,
     ): Long {
         val first = ordering.reserve(incoming.size)
+        val standing = if (incoming.isNotEmpty()) table.entries else null
+        val firstStanding = standing?.firstOrNull() ?: return first
+        val firstName = firstStanding.element.name
+        val standingByName = standingByName(standing, firstName)
         incoming.fastForEachIndexed { index, element ->
-            table.entries?.getOrNull(table.findEntry(0, element))?.sequence = first + index
+            val name = element.name
+            val entry = if (name == firstName) firstStanding else standingByName?.get(name)
+            entry?.sequence = first + index
         }
         return first
+    }
+
+    private fun standingByName(
+        standing: List<PropertyEntry>,
+        firstName: String,
+    ): Map<String, PropertyEntry>? {
+        standing.fastForEachIndexed { index, entry ->
+            val name = entry.element.name
+            if (name != firstName) {
+                val byName = HashMap<String, PropertyEntry>(standing.size)
+                byName[name] = entry
+                standing.fastForEachIn(index + 1..standing.lastIndex) { remaining ->
+                    val remainingName = remaining.element.name
+                    if (remainingName != firstName) byName.putIfAbsent(remainingName, remaining)
+                }
+                return byName
+            }
+        }
+        return null
     }
 }
 
@@ -431,7 +451,7 @@ internal class PropertyLookup<V>(
     fun read(): V? {
         val holder = checkNotNull(source.holder) { "Node is not attached" }
         val state = checkNotNull(holder.modifierState)
-        state.visitComponentRecords(holder) { record ->
+        state.visitComponentRecords { record ->
             if (record.node === source) return@visitComponentRecords true
             recordWriter(record)
             false
@@ -444,7 +464,7 @@ internal class PropertyLookup<V>(
                     (listedWriter ?: record.element).declaredPropertyValue(name)
                 }
 
-                hasDirectWriterAtOrAfterSource(state, holder) -> {
+                hasDirectWriterAtOrAfterSource(state) -> {
                     null
                 }
 
@@ -463,9 +483,9 @@ internal class PropertyLookup<V>(
         return value as V?
     }
 
-    private fun hasDirectWriterAtOrAfterSource(state: SwingModifierState, holder: SwingNodeHolder<*>): Boolean {
+    private fun hasDirectWriterAtOrAfterSource(state: SwingModifierState): Boolean {
         var reachedSource = false
-        state.visitComponentRecords(holder) { record ->
+        state.visitComponentRecords { record ->
             if (record.node === source) reachedSource = true
             if (!reachedSource || record.pendingAttach || record.element.isClientProperty) {
                 return@visitComponentRecords false
@@ -495,23 +515,24 @@ internal class PropertyLookup<V>(
 }
 
 internal fun SwingModifierState.isDiffing(holder: SwingNodeHolder<*>): Boolean =
-    holder.owner?.updateBatch?.diffingState === this
+    applyingChain || holder.owner?.updateBatch?.diffingState === this
 
 internal val ComponentNodeRecord<*, *>.managesPropertyList: Boolean
-    get() = node !is StyleNode && node.propertyDeclarations != null
+    get() = node.propertyDeclarations != null
 
-private val ComponentNodeRecord<*, *>.replaysListOnly: Boolean
-    get() = managesPropertyList && !node.needsLocalRefresh && !needsUpdate && elementHeldProperties.isEmpty()
-
-internal val NodeRecord<*, *>?.declaresPropertyList: Boolean
-    get() = this is ComponentNodeRecord<*, *> && node.propertyDeclarations?.hasEntries == true
+private val ComponentNodeRecord<*, *>.replaysWithoutUpdate: Boolean
+    get() =
+        elementHeldProperties.isEmpty() &&
+            (managesPropertyList || node.delegatingNode != null) &&
+            !node.needsLocalRefresh &&
+            !needsUpdate
 
 /** Whether [element] equals the one this record holds and [mode] only asks its declared list to write again. */
 internal fun NodeRecord<*, *>.replaysInPlace(
     element: SwingModifier.Element,
     mode: WriteMode,
 ): Boolean {
-    val replays = mode.rewritesEqual && this is ComponentNodeRecord<*, *> && replaysListOnly
+    val replays = mode.rewritesEqual && this is ComponentNodeRecord<*, *> && replaysWithoutUpdate
     val unchanged = !needsUpdate && this.element == element
     return replays && unchanged && reuse(element)
 }
@@ -520,13 +541,16 @@ internal fun NodeRecord<*, *>.refreshOrReplay(
     target: Component,
     diagnostics: SwingCompositionDiagnostics?,
     mode: WriteMode,
-    footprint: PropertyFootprint? = null,
+    replay: PropertyReplay? = null,
 ): Boolean {
-    if (mode.rewritesEqual && this is ComponentNodeRecord<*, *> && replaysListOnly) {
-        node.propertyDeclarations?.refresh(mode, footprint)
+    if (mode.rewritesEqual && this is ComponentNodeRecord<*, *> && replaysWithoutUpdate) {
+        val node = node
+        if (node.delegatingNode?.declarations?.hasStagedProperties != true) {
+            node.propertyDeclarations?.refresh(mode, replay?.ownFootprint)
+        }
         return false
     }
-    return refresh(target, diagnostics, mode, footprint)
+    return refresh(target, diagnostics, mode, propertyReplay = replay)
 }
 
 /** Replays the suffix before [source] starting at the first declaration holding a released name. */
@@ -540,8 +564,15 @@ internal fun SwingModifierState.reassertPropertiesBefore(
     val standing = records?.fastFirstOrNull { it.isStanding && it.node === source }
     if (holder == null || standing == null) return false
     val diagnostics = holder.owner?.diagnostics
+    val collectWrites = affected != null || footprint != null
+
+    fun includeWritten(written: Set<String>) {
+        affected?.addAll(written)
+        footprint?.add(written)
+    }
+
     var replaying = false
-    visitComponentRecords(holder) { record ->
+    visitComponentRecords { record ->
         val node = record.node
         if (node === source) return@visitComponentRecords true
         if (!replaying) {
@@ -550,65 +581,24 @@ internal fun SwingModifierState.reassertPropertiesBefore(
                 node.propertyDeclarations?.holdsAny(names) == true
         }
         if (replaying && record.writesProperties) {
-            if (node is StyleNode) {
-                node.propertyDeclarations?.refresh(WriteMode.RewriteEqual)
+            if (node.delegatingNode != null) {
+                node.propertyDeclarations?.refresh(WriteMode.RewriteEqual) { element ->
+                    if (collectWrites) includeWritten(element.heldProperties)
+                }
             } else {
                 record.refreshOrReplay(holder.component, diagnostics, WriteMode.RewriteEqual)
+                if (collectWrites) includeWritten(record.heldProperties)
             }
-            affected?.addAll(record.heldProperties)
-            footprint?.add(record.heldProperties)
         }
         false
     }
     return replaying
 }
 
-private fun SwingModifierState.visitComponentRecords(
-    holder: SwingNodeHolder<*>,
-    stopAt: (ComponentNodeRecord<*, *>) -> Boolean,
-) {
-    val records = records ?: return
-    val batch = holder.owner?.updateBatch
-    val ordered = batch?.takeIf { it.diffingState === this }?.diffingRecords
-    records.visitComponentRecords(ordered ?: records, null, stopAt)
-}
-
-private fun NodeRecords.visitComponentRecords(
-    order: List<NodeRecord<*, *>?>,
-    declaringNode: StyleNode?,
-    stopAt: (ComponentNodeRecord<*, *>) -> Boolean,
-): Boolean {
-    order.fastForEach { record ->
-        if (record is ComponentNodeRecord<*, *> && record.isStandingFor(ComponentNodeType, declaringNode)) {
-            val shouldStop =
-                stopAt(record) ||
-                    (record.node as? StyleNode)?.let { style ->
-                        visitComponentRecords(style.applyingComponentRecords ?: this, style, stopAt)
-                    } == true
-            if (shouldStop) return true
-        }
-    }
-    return false
-}
-
-/** Restores values a later modifier declaration still owns after a style's release of a property failed. */
-internal fun SwingModifierState.reassertPropertiesAfter(source: SwingModifier.ComponentNode<*>) {
-    val records = records ?: return
-    val owner = source.holder?.owner
-    val batch = owner?.updateBatch
-    val ordered = batch?.takeIf { it.diffingState === this }?.diffingRecords
-    val sourceRecord = records.fastFirstOrNull { it.isStanding && it.node === source } ?: return
-    val declaringNode = sourceRecord.declaringNode
-    val style = declaringNode as? StyleNode
-    var passed = false
-    val order = if (style == null) ordered else style.applyingComponentRecords
-    (order ?: records).fastForEach { record ->
-        if (record is ComponentNodeRecord<*, *> && record.isStandingFor(ComponentNodeType, declaringNode)) {
-            if (record === sourceRecord) {
-                passed = true
-            } else if (passed && record.writesProperties) {
-                record.refreshOrReplay(source.component, owner?.diagnostics, WriteMode.RewriteEqual)
-            }
+private inline fun SwingModifierState.visitComponentRecords(stopAt: (ComponentNodeRecord<*, *>) -> Boolean) {
+    records?.fastForEach { record ->
+        if (record is ComponentNodeRecord<*, *> && record.isStanding && record.isAttached) {
+            if (stopAt(record)) return
         }
     }
 }

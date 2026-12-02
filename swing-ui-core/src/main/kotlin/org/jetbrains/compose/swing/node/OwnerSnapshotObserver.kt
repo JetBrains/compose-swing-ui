@@ -25,12 +25,13 @@ internal class OwnerSnapshotObserver(
     val isStarted: Boolean get() = lazyObserver.isInitialized()
 
     /** The modifier nodes' read scopes and forwarders. */
-    private val modifiers = ScopeRegistry<SwingModifier.Node>(lazyObserver)
+    private val modifiers = ScopeRegistry(lazyObserver, SwingModifier.Node::isAttached)
 
     /**
-     * The component nodes' read scopes and forwarders, which one `onChanged` may share with [modifiers].
+     * The component nodes' read scopes and forwarders, which one `onChanged` may share with [modifiers]. Style
+     * slots register here beside a caller, on the one scope the component has.
      */
-    private val components = ScopeRegistry<SwingComponentNode<*>>(lazyObserver)
+    private val components = ScopeRegistry(lazyObserver, SwingComponentNode<*>::isAttached)
 
     private var queue: ObservedChanges? = null
     private var localReads: ObservedCompositionLocalReads? = null
@@ -52,7 +53,7 @@ internal class OwnerSnapshotObserver(
         onChanged: (T) -> Unit,
         block: () -> Unit,
     ) {
-        observeScopeReads(modifiers, node, onChanged, SwingModifier.Node::isAttached, block)
+        observeScopeReads(modifiers, node, onChanged, block)
     }
 
     /** Runs [block], recording its reads under the component [node] and [onChanged]. */
@@ -61,7 +62,7 @@ internal class OwnerSnapshotObserver(
         onChanged: (N) -> Unit,
         block: () -> Unit,
     ) {
-        observeScopeReads(components, node, onChanged, SwingComponentNode<*>::isAttached, block)
+        observeScopeReads(components, node, onChanged, block)
     }
 
     /** Runs [block], recording its reads under [registry]'s scope for [node] and [onChanged]. */
@@ -69,12 +70,11 @@ internal class OwnerSnapshotObserver(
         registry: ScopeRegistry<in T>,
         node: T,
         onChanged: (T) -> Unit,
-        isAttached: (T) -> Boolean,
         block: () -> Unit,
     ) {
         val forwarder =
             registry.forwarders.getOrPut(onChanged) {
-                Forwarder(onChanged, isAttached, guardedReads) { checkNotNull(queue) }
+                Forwarder(onChanged, registry.isAttached, guardedReads) { checkNotNull(queue) }
             }
         val scope = registry.scopes.getOrPut(node) { ReadScope(node) }
         forwarder.scopes += scope
@@ -100,8 +100,10 @@ internal class OwnerSnapshotObserver(
     /** Drops every read recorded under the modifier [node], without creating the observer where none was created. */
     fun clear(node: SwingModifier.Node) = modifiers.clear(node, clearsNow)
 
-    /** Drops every read recorded under the component [node]. */
-    fun clear(node: SwingComponentNode<*>) = components.clear(node, clearsNow)
+    /** Drops every read recorded under the component [node], without creating the observer where none was created. */
+    fun clear(node: SwingComponentNode<*>) {
+        components.clear(node, clearsNow)
+    }
 
     /**
      * Runs [callback], deferring read removal until the outermost delivery ends, even if a callback throws.
@@ -143,15 +145,13 @@ internal class OwnerSnapshotObserver(
     companion object {
         private val activeObservation = ThreadLocal<OwnerSnapshotObserver>()
 
-        val isObservingReads: Boolean get() = activeObservation.get() != null
-
         fun <T> readLocal(
-            node: SwingModifier.Node?,
+            node: SwingModifier.Node,
             holder: SwingNodeHolder<*>,
             local: CompositionLocal<T>,
         ): T {
             val observation = activeObservation.get()
-            if (node != null) node.localReadMode = node.localReadMode.afterRead(observed = observation != null)
+            node.localReadMode = node.localReadMode.afterRead(observed = observation != null)
             if (observation == null) return holder.compositionLocalMap[local]
             val reads = observation.localReads ?: ObservedCompositionLocalReads().also { observation.localReads = it }
             return reads.read(holder, local)
@@ -170,6 +170,7 @@ internal class OwnerSnapshotObserver(
  */
 private class ScopeRegistry<T>(
     private val lazyObserver: Lazy<SnapshotStateObserver>,
+    val isAttached: (T) -> Boolean,
 ) {
     val scopes = IdentityHashMap<T, ReadScope>()
     val forwarders = IdentityHashMap<(Nothing) -> Unit, Forwarder<*>>()

@@ -7,8 +7,9 @@ import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.button.CheckBox
 import org.jetbrains.compose.swing.components.layout.Panel
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.style.enabled
+import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.test.interaction.performClick
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
@@ -88,8 +89,8 @@ class LambdaListenerModifierTest {
                 onClick = {},
                 modifier =
                     SwingModifier
-                        .propertyChangeListener<JButton>("enabled") { receiver = this },
-                style = { enabled(enabled) },
+                        .propertyChangeListener<JButton>("enabled") { receiver = this }
+                        .property(ComponentProperties.enabled, enabled),
             )
         }
 

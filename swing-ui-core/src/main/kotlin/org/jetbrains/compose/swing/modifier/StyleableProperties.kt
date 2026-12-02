@@ -20,8 +20,6 @@ internal class StyleableProperties(
 ) {
     var activeUpdate: DeclaredPropertyUpdate? = null
 
-    val hasEntries: Boolean get() = size != 0
-
     val heldProperties: Set<String>
         get() =
             buildSet {
@@ -71,7 +69,7 @@ internal class StyleableProperties(
         incoming: List<ComponentProperty<*>>,
         mode: WriteMode,
         within: PropertyFootprint? = null,
-    ): Boolean = resolve(incoming.toElements(owner.component), mode, within)
+    ): Boolean = resolve(incoming.toElements(null), mode, within)
 
     private fun replayAfterRelease(
         incoming: List<PropertyElement<*, *>>,
@@ -258,12 +256,19 @@ internal class DeclaredPropertyUpdate(
         table.refresh(mode, footprint)
     }
 
+    /** Takes the write mode and footprint a declaration made now carries, which the caller applies later. */
+    fun stage(elements: List<PropertyElement<*, *>>): StagedProperties {
+        val staged = StagedProperties(elements, pendingMode ?: WriteMode.ReuseEqual, replayFootprint)
+        pendingMode = null
+        replayFootprint = null
+        return staged
+    }
+
+    /** A declaration made during a replacement is queued and applied after the current replacement succeeds. */
     fun declare(
-        component: Component,
-        incoming: List<ComponentProperty<*>>,
+        elements: List<PropertyElement<*, *>>,
         callbacks: CallbackPropertyWrites?,
     ) {
-        val elements = incoming.toElements(component)
         if (declaring) {
             val pending =
                 pendingDeclarations ?: ArrayDeque<List<PropertyElement<*, *>>>().also {
@@ -272,13 +277,33 @@ internal class DeclaredPropertyUpdate(
             pending.addLast(elements)
             return
         }
+        replacing(callbacks) {
+            replace(elements, callbacks)
+        }
+    }
+
+    fun resolveStaged(
+        elements: List<PropertyElement<*, *>>,
+        mode: WriteMode,
+        footprint: PropertyFootprint?,
+    ): Boolean =
+        replacing(null) {
+            queuedFootprint = footprint
+            table.resolve(elements, mode, footprint)
+        }
+
+    private inline fun <R> replacing(
+        callbacks: CallbackPropertyWrites?,
+        replaceFirst: () -> R,
+    ): R {
         declaring = true
         try {
-            replace(elements, callbacks)
+            val result = replaceFirst()
             val pending = pendingDeclarations
             while (pending?.isNotEmpty() == true) {
                 replace(pending.removeFirst(), callbacks)
             }
+            return result
         } finally {
             pendingDeclarations = null
             queuedFootprint = null
@@ -292,6 +317,7 @@ internal class DeclaredPropertyUpdate(
     ) {
         val mode = pendingMode ?: WriteMode.ReuseEqual
         pendingMode = null
+        // A replacement queued during an event replay writes under that event's footprint and adds to it.
         val footprint = replayFootprint ?: queuedFootprint
         replayFootprint = null
         queuedFootprint = footprint
@@ -321,8 +347,21 @@ internal class DeclaredPropertyUpdate(
     }
 }
 
-/** Builds the property elements after checking duplicate names and their component targets. */
-private fun List<ComponentProperty<*>>.toElements(component: Component): List<PropertyElement<*, *>> {
+/** A declared list a delegating node applies once its departing delegates have detached. */
+internal class StagedProperties(
+    val elements: List<PropertyElement<*, *>>,
+    val mode: WriteMode,
+    val footprint: PropertyFootprint?,
+) {
+    /** The list [later] declares, applied under the mode and footprint this declaration took first. */
+    fun replacedBy(later: StagedProperties): StagedProperties = StagedProperties(later.elements, mode, footprint)
+}
+
+/**
+ * Builds the elements [incoming] declares, refusing a repeated name, and an unsupported [component] where one is
+ * given.
+ */
+internal fun List<ComponentProperty<*>>.toElements(component: Component?): List<PropertyElement<*, *>> {
     val names = HashSet<String>(size)
     val elements = ArrayList<PropertyElement<*, *>>(size)
     fastForEach { property ->
@@ -336,7 +375,7 @@ private fun List<ComponentProperty<*>>.toElements(component: Component): List<Pr
 
 private fun <V> MutableList<PropertyElement<*, *>>.addElementOf(
     property: ComponentProperty<V>,
-    component: Component,
+    component: Component?,
 ) {
     addTyped(property.descriptor, property, component)
 }
@@ -344,7 +383,7 @@ private fun <V> MutableList<PropertyElement<*, *>>.addElementOf(
 private fun <T : Component, V> MutableList<PropertyElement<*, *>>.addTyped(
     descriptor: ComponentPropertyDescriptor<T, V>,
     property: ComponentProperty<V>,
-    component: Component,
+    component: Component?,
 ) {
     val element =
         PropertyElement(
@@ -354,7 +393,7 @@ private fun <T : Component, V> MutableList<PropertyElement<*, *>>.addTyped(
             property.rewriteOn,
             property.alsoOverwrites.toList(),
         )
-    element.checkTarget(component)
+    if (component != null) element.checkTarget(component)
     add(element)
 }
 

@@ -9,16 +9,21 @@ import org.jetbrains.compose.swing.components.desktop.LayeredPane
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
+import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.test.interaction.assertIsOfType
 import org.jetbrains.compose.swing.test.interaction.assertProperty
+import org.jetbrains.compose.swing.test.interaction.onChild
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
+import org.jetbrains.compose.swing.withRecordedRepaints
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.TestFactory
+import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.ComponentOrientation
 import javax.swing.JLabel
 import javax.swing.JLayeredPane
+import javax.swing.JPanel
 import kotlin.test.Test
 
 class LayoutStylesTest {
@@ -43,6 +48,45 @@ class LayoutStylesTest {
         awaitIdle()
         onNodeOfType<JLabel>().assertProperty(ComponentOrientation.UNKNOWN, "the label gives back its own once unset") {
             componentOrientation
+        }
+    }
+
+    @Test
+    fun togglingComponentOrientationRequestsRelayoutAndSwapsLineStartLineEndEdges() = runComposeSwingTest {
+        var rtl by mutableStateOf(false)
+
+        setContent {
+            SwingNode(
+                factory = {
+                    JPanel(BorderLayout()).also {
+                        it.add(JLabel("leading").apply { name = "leading" }, BorderLayout.LINE_START)
+                        it.add(JLabel("trailing").apply { name = "trailing" }, BorderLayout.LINE_END)
+                    }
+                },
+                modifier =
+                    SwingModifier.styleable {
+                        componentOrientation(
+                            if (rtl) ComponentOrientation.RIGHT_TO_LEFT else ComponentOrientation.LEFT_TO_RIGHT,
+                        )
+                    },
+            )
+        }
+
+        val panel = onRoot().onChild().assertIsOfType<JPanel>()
+        panel.assertProperty(true, "Under LTR, LINE_START should sit left of LINE_END.") {
+            components.single { it.name == "leading" }.x < components.single { it.name == "trailing" }.x
+        }
+
+        withRecordedRepaints { recorded ->
+            rtl = true
+            awaitIdle()
+            panel.assertProperty(true, "Toggling componentOrientation must request a layout pass.") {
+                this in recorded.relayouts
+            }
+        }
+
+        panel.assertProperty(true, "After toggling to RTL, LINE_START should sit right of LINE_END.") {
+            components.single { it.name == "leading" }.x > components.single { it.name == "trailing" }.x
         }
     }
 }

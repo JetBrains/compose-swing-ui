@@ -11,16 +11,18 @@ import java.awt.LayoutManager2
  * The runtime gives a manager the child's folded `parentData` and all remaining parent-layout
  * `elements` in one call, after the child has been added to the parent. It leaves out an
  * [inheritable][ParentLayoutElement.inheritable] element whose protocol refuses this parent. It calls
- * again when either declaration changes, without removing and adding the child, so implementations
- * retain whatever per-child state belongs to the component. `elements` are in modifier declaration
+ * again when either declaration changes and when a retained [ParentLayoutNode] among the elements is written,
+ * without removing and adding the child, so implementations retain whatever per-child state belongs to the
+ * component. `elements` are in modifier declaration
  * order, outermost first, after those of every
  * [VirtualSwingNode][org.jetbrains.compose.swing.node.VirtualSwingNode] between the child and this parent,
- * outermost group first. Every [ParentLayoutNode] among them is attached when delivered. During a modifier pass, the
- * runtime checks pending layout changes just before a component record runs `onAttach` or `update`
- * and once at the end, including on failure. A reused component record leaves changes pending.
- * The runtime adopts layout values and their order as it reaches them. At each check it calls again
- * if layout changed and either the resolved declaration differs or a node the manager receives was
- * written. This includes changes from styles and departures.
+ * outermost group first. Every [ParentLayoutNode] among them is attached when delivered. The runtime
+ * adopts layout values and their order as it reaches them. It calls again when the declaration changes, from any
+ * source, and when a retained layout node is written, and at no other time. A change made during a modifier pass
+ * reaches the manager before the component's `onAttach` or `update` runs that depends on it, and once more when
+ * the pass ends, including a pass that fails.
+ * After a child moves to another composition, the destination manager receives the child's initial layout declaration
+ * after its modifier nodes reattach.
  * Swing calls [LayoutManager2.removeLayoutComponent] when parking removes a child.
  *
  * Until the modifier pass ends, the last publication can contain a layout node that detached earlier

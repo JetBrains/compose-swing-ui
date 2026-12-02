@@ -3,6 +3,8 @@ package org.jetbrains.compose.swing.style
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionContext
+import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.ReusableContentHost
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
@@ -12,33 +14,41 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.yield
 import org.jetbrains.compose.swing.NestedContentHost
 import org.jetbrains.compose.swing.RecordingMeasurementLayout
+import org.jetbrains.compose.swing.annotations.SwingComposable
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.menu.Menu
 import org.jetbrains.compose.swing.components.style.Labels
+import org.jetbrains.compose.swing.core.SwingRecomposer
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.RestorePolicy
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.node.SwingNode
+import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.setContent
 import org.jetbrains.compose.swing.test.ComposeSwingTest
 import org.jetbrains.compose.swing.test.SwingMatcher.Companion.hasTestTag
 import org.jetbrains.compose.swing.test.interaction.SwingNodeInteraction
 import org.jetbrains.compose.swing.test.interaction.assertProperty
+import org.jetbrains.compose.swing.test.interaction.onChild
 import org.jetbrains.compose.swing.test.onAllNodesOfType
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.api.Named
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.awt.Color
+import java.awt.Container
 import java.awt.FlowLayout
 import javax.swing.BorderFactory
 import javax.swing.JComponent
@@ -50,7 +60,10 @@ import javax.swing.UIManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotSame
+import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.time.Duration.Companion.seconds
 
 internal class StyleCompositionMoveTest {
     @Test
@@ -434,6 +447,13 @@ internal class StyleCompositionMoveTest {
         onProbe("leaf").assertProperty("second provider") { first }
     }
 
+    @ParameterizedTest(name = "a restyle in the pass that parks a leaf [{0}]")
+    @EnumSource
+    fun aRestyleInThePassThatParksALeaf(runtime: Runtime) {
+        val fixture = RestyledLeaf()
+        runtime.check({ fixture.Content() }, fixture::checkParking)
+    }
+
     companion object {
         @JvmStatic
         fun movedComponents(): List<Arguments> {
@@ -476,6 +496,140 @@ internal class StyleCompositionMoveTest {
                 Arguments.of(Named.of("menu", menuNode), menuHost, findMenu, menuText),
             )
         }
+    }
+}
+
+internal enum class Runtime {
+    Production,
+    TestHarness,
+    ;
+
+    fun check(
+        content:
+            @Composable @SwingComposable
+            () -> Unit,
+        assertions: suspend (harness: ComposeSwingTest?, host: () -> JPanel, awaitIdle: suspend () -> Unit) -> Unit,
+    ) {
+        when (this) {
+            Production -> {
+                runSwingTest(timeout = 10.seconds) {
+                    val root = JPanel()
+                    val recomposer = SwingRecomposer.create(root)
+                    try {
+                        val mounted = root.setContent(parent = recomposer.compositionContext, content = content)
+                        try {
+                            val compose = recomposer.compositionContext as Recomposer
+                            val awaitIdle: suspend () -> Unit = {
+                                Snapshot.sendApplyNotifications()
+                                yield()
+                                compose.awaitIdle()
+                                // Parking posts its settle to the event queue.
+                                yield()
+                            }
+                            awaitIdle()
+                            assertions(null, { root.components.filterIsInstance<JPanel>().single() }, awaitIdle)
+                        } finally {
+                            mounted.dispose()
+                        }
+                    } finally {
+                        recomposer.dispose()
+                    }
+                }
+            }
+
+            TestHarness -> {
+                runComposeSwingTest {
+                    setContent(content)
+                    awaitIdle()
+                    mainClock.autoAdvance = false
+                    assertions(this, { onRoot().onChild().fetch<JPanel>() }) {
+                        mainClock.advanceTimeByFrame()
+                        awaitIdle()
+                    }
+                }
+            }
+        }
+    }
+}
+
+private class RestyledLeaf {
+    private var active by mutableStateOf(true)
+    private var color by mutableStateOf(Color.RED)
+
+    @Composable
+    fun Content(modifier: SwingModifier = SwingModifier) {
+        val inheritedColor = color
+        Host(
+            modifier =
+                modifier
+                    .styleable { provideNestedStyle(AllComponents) { background(Color.RED) } }
+                    .styleable {
+                        // A newly provided nested style makes mounted descendants restyle within this batch.
+                        if (inheritedColor != Color.RED) {
+                            provideNestedStyle(AllComponents) { background(inheritedColor) }
+                        }
+                    },
+        ) {
+            ReusableContentHost(active = active) {
+                Leaf()
+            }
+        }
+    }
+
+    @Composable
+    private fun Host(
+        modifier: SwingModifier = SwingModifier,
+        content:
+            @Composable @SwingComposable
+            () -> Unit,
+    ) {
+        SwingNode(factory = ::JPanel, modifier = modifier, content = content)
+    }
+
+    @Composable
+    private fun Leaf(modifier: SwingModifier = SwingModifier) {
+        SwingNode(factory = { JLabel().apply { background = Color.YELLOW } }, modifier = modifier)
+    }
+
+    suspend fun checkParking(
+        harness: ComposeSwingTest?,
+        host: () -> JPanel,
+        awaitIdle: suspend () -> Unit,
+    ) {
+        fun mountedLeaf(): JLabel = host().components.filterIsInstance<JLabel>().single()
+
+        val leafNode = harness?.onNodeOfType<JLabel>()
+        val mountedHost = host()
+        val oldLeaf = mountedLeaf()
+        assertEquals(Color.RED, oldLeaf.background)
+        assertSame(mountedHost, oldLeaf.parent)
+        val oldWrites = mutableListOf<Pair<Color?, Container?>>()
+        oldLeaf.addPropertyChangeListener("background") { event ->
+            oldWrites += (event.newValue as Color?) to oldLeaf.parent
+        }
+
+        color = Color.BLUE
+        active = false
+        awaitIdle()
+
+        val parkingWrites: List<Pair<Color?, Container?>> = listOf(Color.BLUE to mountedHost, Color.YELLOW to null)
+        assertEquals(parkingWrites, oldWrites)
+        assertNull(oldLeaf.parent)
+        assertEquals(Color.YELLOW, oldLeaf.background)
+        leafNode?.assertDoesNotExist()
+
+        color = Color.GREEN
+        awaitIdle()
+        assertEquals(parkingWrites, oldWrites)
+
+        active = true
+        awaitIdle()
+        val newLeaf = mountedLeaf()
+        assertNotSame(oldLeaf, newLeaf)
+        assertSame(mountedHost, newLeaf.parent)
+        assertEquals(Color.GREEN, newLeaf.background)
+        assertNull(oldLeaf.parent)
+        assertEquals(parkingWrites, oldWrites)
     }
 }
 

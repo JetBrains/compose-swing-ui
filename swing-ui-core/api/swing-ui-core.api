@@ -498,6 +498,16 @@ public final class org/jetbrains/compose/swing/node/CreatedNodeHolder : org/jetb
 	public fun getComponent ()Ljava/awt/Component;
 }
 
+public class org/jetbrains/compose/swing/node/DelegatingNode : org/jetbrains/compose/swing/modifier/SwingModifier$ComponentNode {
+	public static final field $stable I
+	public fun <init> ()V
+	protected final fun declareElements (Ljava/util/List;)V
+	protected final fun declareLayoutElements (Ljava/util/List;)V
+	protected final fun delegate (Lorg/jetbrains/compose/swing/modifier/SwingModifier$NodeElement;)Lorg/jetbrains/compose/swing/modifier/SwingModifier$ComponentNode;
+	protected final fun undelegate (Lorg/jetbrains/compose/swing/modifier/SwingModifier$Node;)V
+	protected final fun updateDelegate (Lorg/jetbrains/compose/swing/modifier/SwingModifier$ComponentNode;Lorg/jetbrains/compose/swing/modifier/SwingModifier$NodeElement;)V
+}
+
 public final class org/jetbrains/compose/swing/node/ExistingNodeHolder : org/jetbrains/compose/swing/node/SwingNodeHolder {
 	public static final field $stable I
 	public fun <init> (Ljava/lang/Class;Ljava/lang/Class;Landroidx/compose/runtime/State;Lkotlin/jvm/functions/Function1;)V

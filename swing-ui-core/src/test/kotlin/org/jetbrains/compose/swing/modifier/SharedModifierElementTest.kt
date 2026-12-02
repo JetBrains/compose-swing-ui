@@ -13,6 +13,8 @@ import org.jetbrains.compose.swing.test.runComposeSwingTest
 import javax.swing.JLabel
 import kotlin.test.Test
 
+private const val SHARED_CLIENT_PROPERTY_KEY = "shared"
+
 /**
  * One modifier value handed to several components: each keeps its own applied state, follows the
  * shared declaration on every change, and is restored on its own when the declaration leaves.
@@ -27,12 +29,11 @@ class SharedModifierElementTest {
 
     @Test
     fun oneModifierInstanceDrivesEveryComponentItIsGivenTo() = runComposeSwingTest {
-        val key = "shared"
         var shown by mutableStateOf(true)
         setContent {
             // One instance on purpose: rebuilt each pass with no per-node state, so the multi-node report is expected.
             @Suppress("RememberedSwingModifier")
-            val gated = SwingModifier.property(opaque, shown).clientProperty(key, "value")
+            val gated = SwingModifier.property(opaque, shown).clientProperty(SHARED_CLIENT_PROPERTY_KEY, "value")
             Label(text = "a", modifier = SwingModifier.name("a") then gated)
             Label(text = "b", modifier = SwingModifier.name("b") then gated)
             Label(text = "c", modifier = SwingModifier.name("c") then gated)
@@ -41,7 +42,9 @@ class SharedModifierElementTest {
         for (id in listOf("a", "b", "c")) {
             onNodeWithName(id).assertIsOfType<JLabel>().apply {
                 assertProperty(true, "$id starts opaque") { isOpaque }
-                assertProperty("value", "$id took the shared client property") { getClientProperty(key) }
+                assertProperty("value", "$id took the shared client property") {
+                    getClientProperty(SHARED_CLIENT_PROPERTY_KEY)
+                }
             }
         }
 
@@ -62,10 +65,9 @@ class SharedModifierElementTest {
 
     @Test
     fun aSharedElementLeavingTheChainRestoresEveryComponentThatCarriedIt() = runComposeSwingTest {
-        val key = "shared"
         var styled by mutableStateOf(true)
         setContent {
-            val shared = SwingModifier.clientProperty(key, "value")
+            val shared = SwingModifier.clientProperty(SHARED_CLIENT_PROPERTY_KEY, "value")
             Label(text = "a", modifier = SwingModifier.name("a").let { if (styled) it then shared else it })
             Label(text = "b", modifier = SwingModifier.name("b").let { if (styled) it then shared else it })
         }
@@ -73,7 +75,9 @@ class SharedModifierElementTest {
         for (id in listOf("a", "b")) {
             onNodeWithName(id)
                 .assertIsOfType<JLabel>()
-                .assertProperty("value", "$id took the shared client property") { getClientProperty(key) }
+                .assertProperty("value", "$id took the shared client property") {
+                    getClientProperty(SHARED_CLIENT_PROPERTY_KEY)
+                }
         }
 
         styled = false
@@ -84,7 +88,7 @@ class SharedModifierElementTest {
                 null,
                 "$id is restored to the client property it had before the shared element",
             ) {
-                getClientProperty(key)
+                getClientProperty(SHARED_CLIENT_PROPERTY_KEY)
             }
         }
     }

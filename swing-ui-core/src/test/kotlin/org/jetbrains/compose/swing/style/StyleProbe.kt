@@ -2,12 +2,12 @@
 package org.jetbrains.compose.swing.style
 
 import androidx.compose.runtime.Composable
-import org.jetbrains.compose.swing.layout.MeasurementLayoutManager
 import org.jetbrains.compose.swing.layout.ParentLayoutNode
 import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.node.MeasuringParent
 import org.jetbrains.compose.swing.node.ObserverModifierNode
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.observeReads
@@ -16,7 +16,6 @@ import org.jetbrains.compose.swing.test.interaction.SwingNodeInteraction
 import org.jetbrains.compose.swing.test.interaction.assertIsOfType
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import java.awt.Component
-import java.awt.Container
 import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JPanel
@@ -133,8 +132,6 @@ internal fun ProbeLeaf(
     )
 }
 
-internal val MeasuringParent: ParentProtocol<Container> = MeasurementLayoutManager.parentProtocol("measuring parent")
-
 internal class ObservingElement(
     private val read: () -> Int,
     private val onDetach: () -> Unit,
@@ -205,15 +202,27 @@ internal class ObservingLayoutElement(
     }
 }
 
+private val ToolTipText =
+    ComponentPropertyDescriptor<JComponent, String?>(
+        "toolTipText",
+        { it.toolTipText },
+        { component, value -> component.toolTipText = value },
+    )
+
 internal class LifecycleElement(
     private val value: String,
     private val events: MutableList<String>,
     private val updateFailure: Throwable? = null,
     private val detachFailure: Throwable? = null,
+    private val overwritesToolTip: Boolean = false,
 ) : SwingModifier.NodeElement<JComponent, LifecycleElement.Node>() {
     override val targetType: Class<JComponent> get() = JComponent::class.java
 
     override val name: String get() = "toolTipText"
+
+    // Declared only on request: a declaration of the same property beside it then shares the value found.
+    override val overwrites: List<ComponentPropertyDescriptor<JComponent, *>>
+        get() = if (overwritesToolTip) listOf(ToolTipText) else emptyList()
 
     override fun create(): Node = Node(events, detachFailure)
 

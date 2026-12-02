@@ -18,11 +18,11 @@ import org.jetbrains.compose.swing.layout.ChildPlacement
 import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.layout.SlotAttachment
 import org.jetbrains.compose.swing.layout.parentProtocolOf
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
 import org.jetbrains.compose.swing.modifier.layout.slot
-import org.jetbrains.compose.swing.style.background
-import org.jetbrains.compose.swing.style.styleable
+import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import java.awt.BorderLayout
@@ -50,7 +50,7 @@ class ExistingSwingNodeTest {
             SwingNode(factory = { PartsPanel() }) {
                 ExistingSwingNode(
                     claim = PartsPanel::part,
-                    modifier = SwingModifier.styleable { background(Color.RED) },
+                    modifier = SwingModifier.property(ComponentProperties.background, Color.RED),
                     update = { set("declared") { toolTipText = it } },
                 )
             }
@@ -70,7 +70,7 @@ class ExistingSwingNodeTest {
                 if (claimed) {
                     ExistingSwingNode(
                         claim = PartsPanel::pane,
-                        modifier = SwingModifier.styleable { background(Color.RED) },
+                        modifier = SwingModifier.property(ComponentProperties.background, Color.RED),
                         update = { set("declared") { toolTipText = it } },
                     ) {
                         Label("child")
@@ -104,7 +104,7 @@ class ExistingSwingNodeTest {
                 ReusableContentHost(active = active) {
                     ExistingSwingNode(
                         claim = PartsPanel::part,
-                        modifier = SwingModifier.styleable { background(Color.RED) },
+                        modifier = SwingModifier.property(ComponentProperties.background, Color.RED),
                     )
                 }
             }
@@ -474,7 +474,7 @@ class ExistingSwingNodeTest {
                 ExistingSwingNode(
                     claim = PartsPanel::part,
                     modifier =
-                        SwingModifier.styleable { background(Color.RED) }.let {
+                        SwingModifier.property(ComponentProperties.background, Color.RED).let {
                             if (constrained) it.layoutConstraint(BorderLayout.NORTH) else it
                         },
                 )
@@ -534,7 +534,7 @@ class ExistingSwingNodeTest {
             SwingNode(factory = { PartsPanel() }) {
                 ExistingSwingNode<PartsPanel, _, JLabel>(
                     claim = { loose },
-                    modifier = SwingModifier.styleable { background(Color.RED) },
+                    modifier = SwingModifier.property(ComponentProperties.background, Color.RED),
                 )
                 Label("sibling")
             }

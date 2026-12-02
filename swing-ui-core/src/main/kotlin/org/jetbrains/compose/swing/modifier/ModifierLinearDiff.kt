@@ -2,9 +2,11 @@
 package org.jetbrains.compose.swing.modifier
 
 import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
+import org.jetbrains.compose.swing.node.DelegatingNode
 import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.style.StyleElement
 import org.jetbrains.compose.swing.style.collectsNothingUnder
+import org.jetbrains.compose.swing.util.fastAny
 
 /**
  * Diffs [modifier] onto this node unless the slots take it in place, which is what [linearDiff] answers -
@@ -32,13 +34,15 @@ internal fun SwingNodeHolder<*>.applyDeclaredModifier(modifier: SwingModifier) {
                 if (plan.aborted) return@writeModifier null
                 if (plan.hasWrites) {
                     declaration.duringLayoutPass {
-                        needsDeclaredNodes = linearDiff(before, modifier, LinearDiff.Writing).needsDeclaredNodes
+                        needsDeclaredNodes =
+                            linearDiff(before, modifier, LinearDiff.Writing).needsDeclaredNodes
                     }
                 }
                 success = true
                 modifier
             }
         if (success) {
+            settleDelegateDeclarations()
             notifyDeclaredNodes(needsDeclaredNodes, handed)
             return
         }
@@ -81,12 +85,11 @@ private value class LinearDiff private constructor(
 
     fun withWrite(): LinearDiff = LinearDiff(bits or HAS_WRITES)
 
-    /** The walk parting ways here, keeping [needsDeclaredNodes]. */
-    fun abort(): LinearDiff = LinearDiff(bits or Int.MIN_VALUE)
-
-    /** The same position, [needsDeclaredNodes] from here on where the last write holds a node the listener needs. */
     fun withNeedsDeclaredNodes(needsDeclaredNodes: Boolean): LinearDiff =
         LinearDiff(bits or (if (needsDeclaredNodes) NEEDS_DECLARED_NODES else 0))
+
+    /** The walk parting ways here, keeping [needsDeclaredNodes]. */
+    fun abort(): LinearDiff = LinearDiff(bits or Int.MIN_VALUE)
 
     companion object {
         private const val NEEDS_DECLARED_NODES: Int = 1
@@ -141,22 +144,19 @@ private fun SwingNodeHolder<*>.linearDiff(
         }
     }
 
-/**
- * Hands [next] the slot of [applied], the last element of the chain, in place. Nothing keyed is written after the
- * last element, so the slot is written as the diff would write it. A declaration that held no slot because it could
- * collect nothing is reused while [next] can collect nothing either. Answers [LinearDiff.aborted] where the node
- * holds more than one style slot or the slot holds another element.
- */
 private fun SwingNodeHolder<*>.reuseLastStyle(
     applied: StyleElement<*, *>,
     next: StyleElement<*, *>,
     diff: LinearDiff,
 ): LinearDiff {
-    val state = modifierState
-    val record = state?.records?.get(ComponentNodeType, null, applied.key)
+    val records = modifierState?.records
+    val record = records?.get(ComponentNodeType, null, applied.key)
+    val hasOtherStyle =
+        records?.fastAny {
+            it !== record && it.isStandingFor(ComponentNodeType, null) && it.element is StyleElement<*, *>
+        } == true
     return when {
-        state == null || next.key != applied.key || state.firstStyle?.nextStyle != null ||
-            !next.kind.requiredType.isInstance(component) -> {
+        next.key != applied.key || hasOtherStyle || !next.kind.requiredType.isInstance(component) -> {
             diff.abort()
         }
 
@@ -173,18 +173,15 @@ private fun SwingNodeHolder<*>.reuseLastStyle(
         }
 
         else -> {
-            diff.withNeedsDeclaredNodes(record.updateTo(next, component, owner?.diagnostics, WriteMode.ReuseEqual))
+            diff.withNeedsDeclaredNodes(writeInPlace(record, next).needsDeclaredNodes)
         }
     }
 }
 
 /**
- * Hands [next] to the next positional record from [LinearDiff.nextRecordIndex], where [applied] is the element it
- * holds. The record reuses an element that declares what [applied] does, and is written in place with one of its own
- * class where it writes no property. Answers
- * [LinearDiff.aborted] where the record holds another element, or where [next] is of another class. A component
- * record flushes preceding layout changes when it writes. Reused records leave them pending. The holder's
- * [DeclaredNodesListener] receives its nodes once the walk ends.
+ * Hands [next] to the next positional record from [LinearDiff.nextRecordIndex]. The record must hold
+ * [applied] and match the incoming slot. A component record that writes no property can take a
+ * changed element in place. Its write flushes pending layout changes before calling the node.
  */
 private fun SwingNodeHolder<*>.diffElement(
     applied: SwingModifier.Element,
@@ -250,18 +247,20 @@ private fun SwingNodeHolder<*>.checkRecord(
     }
 }
 
-/** Whether this record holds [applied] and can take [next], a positional element of its class. */
+/** Whether this record holds [applied] and can take [next] in the same slot. */
 private fun NodeRecord<*, *>.declares(
     applied: SwingModifier.Element,
     next: SwingModifier.Element,
-): Boolean = element === applied && next.isPositionalElement && NodeRecord.canUpdate(this, next)
+): Boolean =
+    element === applied && next.isPositionalElement && NodeRecord.canUpdate(this, next) &&
+        (next !is SwingModifier.NodeElement<*, *> || next.recordKey == key)
 
 private fun SwingNodeHolder<*>.writeInPlace(
     record: NodeRecord<*, *>,
     next: SwingModifier.Element,
 ): ModifierChanges {
     if (record.reuse(next)) return ModifierChanges.None
-    val invalidates = record.updateTo(next, component, owner?.diagnostics, WriteMode.ReuseEqual)
+    val invalidates = record.updateTo(next, owner?.diagnostics, WriteMode.ReuseEqual)
     return record.updateChanges(this, invalidates)
 }
 
@@ -273,7 +272,8 @@ private fun SwingNodeHolder<*>.canWriteInPlace(
         is SwingModifier.NodeElement<*, *> -> {
             // An empty list can start writing when its element changes.
             val canDeclareList = record is ComponentNodeRecord<*, *> && record.managesPropertyList
-            !record.writesProperties && !next.writesComponentProperties && !canDeclareList
+            !record.writesProperties && !next.writesComponentProperties && !canDeclareList &&
+                record.node !is DelegatingNode<*>
         }
 
         is ParentLayoutNodeElement<*> -> {

@@ -12,17 +12,17 @@ import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.snapshots.Snapshot
 import org.jetbrains.compose.swing.core.collectFailure
 import org.jetbrains.compose.swing.modifier.ComponentNodeRecord
-import org.jetbrains.compose.swing.modifier.ComponentNodeType
-import org.jetbrains.compose.swing.modifier.NodeRecord
+import org.jetbrains.compose.swing.modifier.DeclaredNodesListener
 import org.jetbrains.compose.swing.modifier.ParentLayoutNodeType
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.SwingModifierState
 import org.jetbrains.compose.swing.modifier.WriteMode
-import org.jetbrains.compose.swing.modifier.isStandingFor
 import org.jetbrains.compose.swing.modifier.notifyDeclaredNodes
 import org.jetbrains.compose.swing.modifier.refreshOrReplay
-import org.jetbrains.compose.swing.style.StyleNode
+import org.jetbrains.compose.swing.modifier.settleDelegateDeclarations
+import org.jetbrains.compose.swing.util.fastAny
 import org.jetbrains.compose.swing.util.fastForEach
-import org.jetbrains.compose.swing.util.fastForEachIndexed
+import java.util.IdentityHashMap
 
 /**
  * Opts a [SwingModifier.Node] subtype into reading a [CompositionLocal] the node's component was declared
@@ -37,7 +37,8 @@ import org.jetbrains.compose.swing.util.fastForEachIndexed
  * value in a `ParentLayoutNode`, read it inside [observeReads]. A read in
  * [onAttach][SwingModifier.Node.onAttach] is taken once per attach. For a `ComponentNode`, that read also
  * qualifies its element for an update when the local map changes.
- * Automatic local refreshes on one component run together in modifier declaration order.
+ * Automatic local refreshes on one component run together in modifier declaration order. If a refresh changes
+ * the declared nodes, the component's [DeclaredNodesListener] receives the nodes that remain after the refresh.
  */
 public interface CompositionLocalConsumerModifierNode
 
@@ -48,7 +49,7 @@ internal value class LocalReadMode private constructor(
 ) {
     fun afterRead(observed: Boolean): LocalReadMode =
         when {
-            !observed -> LocalReadMode(2)
+            !observed -> Unobserved
             this == Unread -> ObservedOnly
             else -> this
         }
@@ -56,6 +57,7 @@ internal value class LocalReadMode private constructor(
     companion object {
         val Unread = LocalReadMode(0)
         val ObservedOnly = LocalReadMode(1)
+        val Unobserved = LocalReadMode(2)
     }
 }
 
@@ -72,12 +74,11 @@ public fun <T, N> N.currentValueOf(
     return OwnerSnapshotObserver.readLocal(this, holder, local)
 }
 
-internal fun <T> SwingNodeHolder<*>.readCompositionLocal(local: CompositionLocal<T>): T =
-    OwnerSnapshotObserver.readLocal(null, this, local)
-
 /** The local values read by one observation, including reads from other holders. */
 internal class ObservedCompositionLocalReads {
     private val reads = ArrayList<LocalRead<*>>()
+    private var indices: IdentityHashMap<State<CompositionLocalMap>, IdentityHashMap<CompositionLocal<*>, Int>>? =
+        IdentityHashMap(1)
 
     fun <T> read(
         holder: SwingNodeHolder<*>,
@@ -90,14 +91,19 @@ internal class ObservedCompositionLocalReads {
                 }
         val value = Snapshot.withoutReadObservation { map.value[local] }
         val read = LocalRead(map, local, value)
-        reads.fastForEachIndexed { index, previous ->
-            if (previous.isFor(map, local)) {
-                reads[index] = read
-                return value
-            }
+        val localIndices = checkNotNull(indices).getOrPut(map) { IdentityHashMap(1) }
+        val index = localIndices[local]
+        if (index == null) {
+            localIndices[local] = reads.size
+            reads.add(read)
+        } else {
+            reads[index] = read
         }
-        reads.add(read)
         return value
+    }
+
+    internal fun finishRecording() {
+        indices = null
     }
 
     fun observeValues(): Boolean {
@@ -111,11 +117,6 @@ internal class ObservedCompositionLocalReads {
         private val local: CompositionLocal<T>,
         private val value: T,
     ) {
-        fun isFor(
-            map: State<CompositionLocalMap>,
-            local: CompositionLocal<*>,
-        ): Boolean = this.map === map && this.local === local
-
         fun hasChanged(): Boolean = map.value[local] !== value
     }
 }
@@ -141,84 +142,95 @@ internal class LocalConsumerRefresh(
     private val records get() = holder.modifierState?.records
     private var rewriting = false
     private var needsDeclaredNodes = false
-    private var laidOut = false
 
     override fun run() {
         if (holder.owner !== owner || !holder.isAttached) return
-        holder.refreshStyle()
         val state = holder.modifierState ?: return
         val previous = state.beginWrite()
         val handed = state.unfinishedPass.handedNodes
-        var failure = collectFailure(null) { holder.declaration.duringLayoutPass { refreshRecords() } }
-        if (failure == null) state.endWrite(previous, null)
+        var failure = collectFailure(null) { holder.declaration.duringLayoutPass { refreshRecords(state) } }
+        state.endWrite(previous, null)
+        if (failure == null) {
+            failure = collectFailure(null) { holder.settleDelegateDeclarations(rewriteAfterPending = true) }
+        }
         failure =
             collectFailure(failure) {
-                if (laidOut) {
+                if (refreshesLayout()) {
                     holder.component.revalidate()
                     (holder.component.parent ?: holder.component).repaint()
                 }
-                if (needsDeclaredNodes) holder.notifyDeclaredNodes(chainChanged = true, handedNodes = handed)
-            }
-        failure?.let { throw it }
-    }
-
-    private fun refreshRecords() {
-        var failure: Throwable? = null
-        records?.standing(null, null)?.fastForEach { record ->
-            if (record.isStandingFor(null, null) && record.isAttached) {
-                var completed = false
-                failure =
-                    collectFailure(failure) {
-                        refreshRecord(record)
-                        completed = true
-                    }
-                if (!completed) rewriting = false
-            }
-        }
-        failure?.let { throw it }
-    }
-
-    private fun refreshRecord(record: NodeRecord<*, *>) {
-        if (record is ComponentNodeRecord<*, *>) {
-            val style = record.node as? StyleNode
-            if (style == null) refresh(record) else refreshStyle(record, style)
-        } else if (refreshLocalMap && record.nodeType === ParentLayoutNodeType && record.node.refreshesOnLocalMap) {
-            laidOut = true
-        }
-    }
-
-    private fun refreshStyle(
-        record: ComponentNodeRecord<*, *>,
-        style: StyleNode,
-    ) {
-        if (style.isStale) {
-            if (refreshLocalMap) {
-                records?.fastForEach {
-                    if (it.isStandingFor(ComponentNodeType, style) && it.node.refreshesOnLocalMap) {
-                        it.node.needsLocalRefresh = true
-                    }
+                if (needsDeclaredNodes) {
+                    holder.notifyDeclaredNodes(chainChanged = true, handedNodes = handed)
                 }
             }
-            val mode = if (rewriting) WriteMode.RewriteEqual else WriteMode.ReuseEqual
-            if (record.refresh(holder.component, diagnostics, mode)) needsDeclaredNodes = true
-            rewriting = true
-        } else {
-            if (rewriting) style.propertyDeclarations?.refresh(WriteMode.RewriteEqual)
-            records?.standing(ComponentNodeType, style)?.fastForEach { nested ->
-                if (nested is ComponentNodeRecord<*, *>) refresh(nested)
+        failure?.let { throw it }
+    }
+
+    private fun refreshRecords(state: SwingModifierState) {
+        var failure: Throwable? = null
+        records?.fastForEach { record ->
+            if (record is ComponentNodeRecord<*, *> && record.isStanding && wantsRefresh(record.node)) {
+                record.node.needsLocalRefresh = true
             }
         }
-        if (refreshLocalMap && style.layoutRefreshesOnLocalMap) laidOut = true
+        records?.fastForEach { record ->
+            if (record !is ComponentNodeRecord<*, *> || !record.isRefreshable()) return@fastForEach
+            var completed = false
+            val passFailed = failure != null
+            failure =
+                collectFailure(failure) {
+                    if (passFailed) refreshAfterFailure(state, record) else refresh(record)
+                    completed = true
+                }
+            if (!completed) rewriting = false
+            if (record.node.delegatingNode
+                    ?.declarations
+                    ?.hasPending == true
+            ) {
+                failure?.let { throw it }
+                return
+            }
+        }
+        failure?.let { throw it }
+    }
+
+    private fun ComponentNodeRecord<*, *>.isRefreshable(): Boolean = isStanding && isAttached && !pendingAttach
+
+    private fun refreshesLayout(): Boolean =
+        refreshLocalMap &&
+            records?.fastAny { record ->
+                record.nodeType === ParentLayoutNodeType && record.isStanding && record.isAttached &&
+                    !record.pendingAttach && record.node.refreshesParentLayoutOnLocalMap
+            } == true
+
+    private fun wantsRefresh(node: SwingModifier.Node): Boolean =
+        node.needsLocalRefresh || (refreshLocalMap && node.refreshesOnLocalMap)
+
+    private fun refreshAfterFailure(
+        state: SwingModifierState,
+        record: ComponentNodeRecord<*, *>,
+    ) {
+        val declarations = record.node.delegatingNode?.declarations ?: return refresh(record)
+        val wasApplying = state.applyingChain
+        state.applyingChain = true
+        try {
+            refresh(record)
+        } finally {
+            declarations.discard()
+            state.applyingChain = wasApplying
+        }
     }
 
     private fun refresh(record: ComponentNodeRecord<*, *>) {
-        if (!record.isStanding) return
         val writes = record.writesProperties
-        val refresh = record.node.needsLocalRefresh || (refreshLocalMap && record.node.refreshesOnLocalMap)
-        if (!refresh && !(rewriting && writes)) return
-        if (refresh) record.node.needsLocalRefresh = true
+        val standing = record.isStanding
+        val node = record.node
+        val refresh = standing && wantsRefresh(node)
+        val replays = standing && rewriting && writes
+        if (!refresh && !replays) return
+        if (refresh) node.needsLocalRefresh = true
         val mode = if (rewriting && writes) WriteMode.RewriteEqual else WriteMode.ReuseEqual
         if (record.refreshOrReplay(holder.component, diagnostics, mode)) needsDeclaredNodes = true
-        if (writes) rewriting = true
+        if (writes || record.writesProperties) rewriting = true
     }
 }

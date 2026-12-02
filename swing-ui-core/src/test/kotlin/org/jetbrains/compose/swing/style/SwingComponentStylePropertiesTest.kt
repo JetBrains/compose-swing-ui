@@ -6,10 +6,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.components.layout.Panel
+import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.test.SwingMatcher
 import org.jetbrains.compose.swing.test.interaction.assertProperty
+import org.jetbrains.compose.swing.test.interaction.onParent
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.api.DynamicTest
@@ -18,10 +21,12 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import java.awt.Color
 import java.awt.Cursor
+import java.awt.Dimension
 import java.awt.Font
 import java.awt.Insets
 import java.awt.event.MouseEvent
 import javax.swing.BorderFactory
+import javax.swing.BoxLayout
 import javax.swing.JLabel
 import javax.swing.border.Border
 import javax.swing.border.LineBorder
@@ -74,6 +79,82 @@ class SwingComponentStylePropertiesTest {
         onNode(SwingMatcher.hasAccessibleName("Coordinate")).assert(SwingMatcher.isOfType<JLabel>())
         onNode(SwingMatcher.hasAccessibleDescription("The horizontal position"))
             .assert(SwingMatcher.isOfType<JLabel>())
+    }
+
+    @Test
+    fun maximumSizeWidthHeightOverloadAppliesTheDimension() = runComposeSwingTest {
+        setContent {
+            Label("X", style = { maximumSize(200, 80) })
+        }
+        val label = onNodeOfType<JLabel>()
+        label.assertProperty(Dimension(200, 80), "the overload should apply the dimension") { maximumSize }
+        label.assertProperty(true, "the overload should set the maximum-size-set flag") { isMaximumSizeSet }
+    }
+
+    @Test
+    fun alignmentXModifierAppliesTheSetValue() = runComposeSwingTest {
+        setContent {
+            Label("X", style = { alignmentX(0.0f) })
+        }
+        onNodeOfType<JLabel>().assertProperty(
+            0.0f,
+            "the style should set the x alignment",
+        ) { alignmentX }
+    }
+
+    @Test
+    fun alignmentYModifierAppliesTheSetValue() = runComposeSwingTest {
+        setContent {
+            Label("X", style = { alignmentY(1.0f) })
+        }
+        onNodeOfType<JLabel>().assertProperty(
+            1.0f,
+            "the style should set the y alignment",
+        ) { alignmentY }
+    }
+
+    @Test
+    fun alignmentXStyleRestoresTheLayoutDerivedAlignmentOnRemoval() = runComposeSwingTest {
+        var declared by mutableStateOf(true)
+        setContent {
+            Panel(PanelLayout.Box(), style = { if (declared) alignmentX(0.5f) }) {
+                Label("child", style = { alignmentX(1.0f) })
+            }
+        }
+        val panel = onNodeWithText("child").onParent()
+        panel.assertProperty(0.5f, "the style should set the x alignment") { alignmentX }
+
+        declared = false
+        awaitIdle()
+        // The style stopped setting it, so the panel takes its x alignment from its child again - the
+        // value a panel without the style reports.
+        panel.assertProperty(
+            1.0f,
+            "a style that stops setting the x alignment should hand it back to the one the layout derives",
+        ) { alignmentX }
+    }
+
+    @Test
+    fun alignmentYStyleRestoresTheLayoutDerivedAlignmentOnRemoval() = runComposeSwingTest {
+        var declared by mutableStateOf(true)
+        setContent {
+            Panel(
+                PanelLayout.Box(axis = BoxLayout.X_AXIS),
+                style = { if (declared) alignmentY(0.5f) },
+            ) {
+                Label("child", style = { alignmentY(1.0f) })
+            }
+        }
+        val panel = onNodeWithText("child").onParent()
+        panel.assertProperty(0.5f, "the style should set the y alignment") { alignmentY }
+
+        declared = false
+        awaitIdle()
+        // A horizontal BoxLayout derives the y alignment from its children.
+        panel.assertProperty(
+            1.0f,
+            "a style that stops setting the y alignment should hand it back to the one the layout derives",
+        ) { alignmentY }
     }
 
     enum class AccessiblePropertyCase(

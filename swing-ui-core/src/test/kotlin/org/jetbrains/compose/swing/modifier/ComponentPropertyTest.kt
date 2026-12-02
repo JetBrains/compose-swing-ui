@@ -11,31 +11,20 @@ import org.jetbrains.compose.swing.modifier.ComponentPropertyFixtures.Name
 import org.jetbrains.compose.swing.modifier.ComponentPropertyFixtures.NameAndText
 import org.jetbrains.compose.swing.modifier.ComponentPropertyFixtures.OtherName
 import org.jetbrains.compose.swing.modifier.ComponentPropertyFixtures.PropertyNode
-import org.jetbrains.compose.swing.modifier.ComponentPropertyFixtures.ReadName
 import org.jetbrains.compose.swing.modifier.ComponentPropertyFixtures.Text
-import org.jetbrains.compose.swing.modifier.ComponentPropertyFixtures.Width
 import org.jetbrains.compose.swing.modifier.appearance.clientProperty
 import org.jetbrains.compose.swing.modifier.listener.propertyChangeListener
 import org.jetbrains.compose.swing.node.SwingNode
-import org.jetbrains.compose.swing.style.emptyBorder
-import org.jetbrains.compose.swing.style.size
-import org.jetbrains.compose.swing.style.stylePropertyOf
-import org.jetbrains.compose.swing.style.styleable
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
-import java.awt.Dimension
 import javax.swing.JButton
 import javax.swing.JLabel
-import javax.swing.border.Border
-import javax.swing.border.EmptyBorder
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ComponentPropertyTest {
@@ -139,24 +128,6 @@ class ComponentPropertyTest {
     }
 
     @Test
-    fun aSizeCompositeMakesTheWidthBelowUnknown() = runComposeSwingTest {
-        root.layout = null
-        lateinit var reader: PropertyNode
-        setContent {
-            SwingNode(
-                factory = { JLabel() },
-                modifier =
-                    SwingModifier
-                        .styleable { size(Dimension(30, 40)) } then
-                        Declare(listOf(ComponentProperty(Width, 50))) { reader = it },
-            )
-        }
-        awaitIdle()
-        assertNull(reader.below(Width))
-        onNodeOfType<JLabel>().assertProperty(50) { width }
-    }
-
-    @Test
     fun lookupBeforeALaterDirectWriterDoesNotReadItsValue() = runComposeSwingTest {
         var hasLaterWriter by mutableStateOf(true)
         lateinit var reader: PropertyNode
@@ -251,58 +222,6 @@ class ComponentPropertyTest {
         label.name = "external"
         assertEquals("earlier", reader.below(OtherName))
         label.name = "override"
-    }
-
-    @Test
-    fun lookupReadsTheBorderDeclaredByAnEarlierStyle() = runComposeSwingTest {
-        val border =
-            ComponentPropertyDescriptor<JLabel, Border?>("border", { it.border }) { label, value ->
-                label.border = value
-            }
-        val overridingBorder = EmptyBorder(4, 4, 4, 4)
-        lateinit var reader: PropertyNode
-        var earlier: Border? = null
-        setContent {
-            SwingNode(
-                factory = ::JLabel,
-                modifier =
-                    SwingModifier
-                        .propertyChangeListener("border") { event ->
-                            if (earlier == null) earlier = assertIs<Border?>(event.newValue)
-                        }.styleable { emptyBorder(2) } then
-                        Declare(listOf(ComponentProperty(border, overridingBorder))) { reader = it },
-            )
-        }
-        val label = onNodeOfType<JLabel>().fetch<JLabel>()
-        assertSame(overridingBorder, label.border)
-        assertEquals(2, earlier?.getBorderInsets(label)?.top)
-        assertSame(earlier, reader.below(border))
-    }
-
-    @Test
-    fun lookupDuringAStyleMoveUsesTheIncomingOrder() = runComposeSwingTest {
-        var reversed by mutableStateOf(false)
-        val values = mutableListOf<String?>()
-        val writer = stylePropertyOf<Unit> { Declare(listOf(ComponentProperty(Name, "earlier")), false) }
-        val reader = stylePropertyOf<Boolean> { ReadName(it) { value -> values += value } }
-        setContent {
-            val moved = reversed
-            SwingNode(
-                factory = { JLabel().apply { name = "original" } },
-                modifier =
-                    SwingModifier.styleable {
-                        if (moved) reader.provide(true)
-                        writer.provide(Unit)
-                        if (!moved) reader.provide(false)
-                    },
-            )
-        }
-        awaitIdle()
-        assertEquals(listOf<String?>("earlier"), values)
-
-        reversed = true
-        awaitIdle()
-        assertEquals(listOf<String?>("earlier", "original"), values)
     }
 
     @Test
