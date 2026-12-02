@@ -212,4 +212,42 @@ class TreeStructureUpdateTest {
             "and the node it renamed is the node that was open",
         ) { isExpanded(pathTo(0)) }
     }
+
+    @Test
+    fun anOpenChildKeepsItsBranchOpenWhenASiblingIsAddedBeforeAndItsValueIsReplaced() = runComposeSwingTest {
+        val root = LiveItem("root")
+        val veg = LiveItem("veg")
+        val beet = LiveItem("beet")
+        var links by mutableStateOf(
+            mapOf(
+                root to listOf(veg),
+                veg to listOf(LiveItem("fruit"), beet),
+            ),
+        )
+        val fruit = links.getValue(veg)[0]
+        links = links + (fruit to listOf(LiveItem("apple")))
+        val state = TreeState(initialExpandedPaths = setOf(emptyList(), listOf(0), listOf(0, 0)))
+        setContent {
+            // A new accessor on each change of the links: the whole tree is walked against it, and veg,
+            // the same object, keeps the node it had.
+            val current = links
+            Tree(root = root, children = { current[it].orEmpty() }, state = state, label = { it.name })
+        }
+
+        val replaced = LiveItem("fruit")
+        links = links + (root to listOf(LiveItem("nuts"), veg)) +
+            (veg to listOf(replaced, beet)) + (replaced to listOf(LiveItem("apple")))
+        awaitIdle()
+
+        onNodeOfType<JTree>().assertProperty(
+            listOf("root", "nuts", "veg", "fruit", "apple", "beet"),
+            "the branch the tree held open stays open where it moved, and the added sibling stays closed",
+        ) { rowLabels() }
+        assertEquals(setOf(emptyList(), listOf(1), listOf(1, 0)), state.expandedPaths)
+    }
 }
+
+/** A value with an identity of its own: its children live in the map a test hands the tree. */
+private class LiveItem(
+    val name: String,
+)

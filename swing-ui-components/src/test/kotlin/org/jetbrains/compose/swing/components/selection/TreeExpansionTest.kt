@@ -15,6 +15,8 @@ import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import javax.swing.JTree
 import javax.swing.event.TreeExpansionListener
+import javax.swing.event.TreeModelEvent
+import javax.swing.event.TreeModelListener
 import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.DefaultTreeModel
 import javax.swing.tree.TreePath
@@ -115,6 +117,118 @@ class TreeExpansionTest {
 
         tree.assertProperty(true, "expansion survives a structure change") { isExpanded(pathTo(0)) }
         assertEquals(setOf(emptyList(), listOf(0)), state.expandedPaths, "and the state still holds it")
+    }
+
+    @Test
+    fun theStateExpansionFollowsABranchWhenASiblingIsInsertedBeforeIt() = runComposeSwingTest {
+        fun node(entry: Entry): DefaultMutableTreeNode =
+            DefaultMutableTreeNode(entry.name).apply { for (child in entry.children) add(node(child)) }
+
+        val inserted = Entry("nuts", listOf(Entry("almond")))
+        val rawRoot = node(sample)
+        val rawModel = DefaultTreeModel(rawRoot)
+        val rawTree = JTree(rawModel)
+        rawTree.expandPath(rawModel.pathTo(1))
+        rawModel.insertNodeInto(node(inserted), rawRoot, 1)
+        assertTrue(rawTree.isExpanded(rawModel.pathTo(2)))
+        assertFalse(rawTree.isExpanded(rawModel.pathTo(1)))
+
+        var root by mutableStateOf(sample)
+        val state = TreeState(initialExpandedPaths = setOf(emptyList()))
+        setContent { Tree(root = root, children = { it.children }, state = state, label = { it.name }) }
+
+        val tree = onNodeOfType<JTree>()
+        tree.fetch().apply { expandPath(pathTo(1)) }
+        awaitIdle()
+        assertEquals(setOf(emptyList(), listOf(1)), state.expandedPaths)
+
+        root = sample.copy(children = listOf(sample.children[0], inserted, sample.children[1]))
+        awaitIdle()
+
+        tree.assertProperty(rawTree.rowLabels(), "the original branch stays open and the new sibling stays closed") {
+            rowLabels()
+        }
+        assertEquals(setOf(emptyList(), listOf(2)), state.expandedPaths)
+    }
+
+    @Test
+    fun aBranchTheStructureDropsAndRegainsOpensAgain() = runComposeSwingTest {
+        var root by mutableStateOf(sample)
+        val state = TreeState(initialExpandedPaths = setOf(emptyList(), listOf(1)))
+        setContent { Tree(root = root, children = { it.children }, state = state, label = { it.name }) }
+
+        root = sample.copy(children = listOf(sample.children[0]))
+        awaitIdle()
+        assertEquals(setOf(emptyList(), listOf(1)), state.expandedPaths, "the state goes on naming the dropped branch")
+
+        root = sample
+        awaitIdle()
+
+        onNodeOfType<JTree>().assertProperty(true, "the structure that has the branch again opens it") {
+            isExpanded(pathTo(1))
+        }
+        assertEquals(setOf(emptyList(), listOf(1)), state.expandedPaths)
+    }
+
+    @Test
+    fun anAppendedSiblingAddsNoAncestorToTheStateExpansion() = runComposeSwingTest {
+        var root by mutableStateOf(sample)
+        val state = TreeState(initialExpandedPaths = setOf(listOf(0)))
+        setContent { Tree(root = root, children = { it.children }, state = state, label = { it.name }) }
+
+        root = sample.copy(children = sample.children + Entry("nuts", listOf(Entry("almond"))))
+        awaitIdle()
+
+        onNodeOfType<JTree>().assertProperty(true, "the branch stays open") { isExpanded(pathTo(0)) }
+        assertEquals(setOf(listOf(0)), state.expandedPaths, "the ancestor opened on the way is not written back")
+    }
+
+    @Test
+    fun anExpansionAssignedWhileTheStructureChangesIsKept() = runComposeSwingTest {
+        var root by mutableStateOf(sample)
+        val state = TreeState(initialExpandedPaths = setOf(emptyList(), listOf(1)))
+        setContent { Tree(root = root, children = { it.children }, state = state, label = { it.name }) }
+
+        val assigned = setOf(emptyList<Int>(), listOf(2))
+        onNodeOfType<JTree>().fetch().model.addTreeModelListener(
+            object : TreeModelListener {
+                override fun treeNodesInserted(event: TreeModelEvent) {
+                    state.expandedPaths = assigned
+                }
+
+                override fun treeNodesChanged(event: TreeModelEvent) = Unit
+
+                override fun treeNodesRemoved(event: TreeModelEvent) = Unit
+
+                override fun treeStructureChanged(event: TreeModelEvent) = Unit
+            },
+        )
+
+        root = sample.copy(children = sample.children + Entry("nuts", listOf(Entry("almond"))))
+        awaitIdle()
+
+        assertEquals(assigned, state.expandedPaths, "the assignment made during the splice stands")
+        onNodeOfType<JTree>().assertProperty(true, "and is applied") { isExpanded(pathTo(2)) }
+    }
+
+    @Test
+    fun aReplacementStateNamesExpansionInTheNewStructure() = runComposeSwingTest {
+        val expandedPaths = setOf(emptyList(), listOf(1))
+        var root by mutableStateOf(sample)
+        var state by mutableStateOf(TreeState(initialExpandedPaths = expandedPaths))
+        setContent { Tree(root = root, children = { it.children }, state = state, label = { it.name }) }
+
+        assertTrue(state.isExpanded(listOf(1)), "the original branch starts open")
+
+        val inserted = Entry("nuts", listOf(Entry("almond")))
+        val replacement = TreeState(initialExpandedPaths = expandedPaths)
+        root = sample.copy(children = listOf(sample.children[0], inserted, sample.children[1]))
+        state = replacement
+        awaitIdle()
+
+        assertEquals(expandedPaths, replacement.expandedPaths)
+        assertTrue(replacement.isExpanded(listOf(1)), "the replacement state opens the inserted branch")
+        assertFalse(replacement.isExpanded(listOf(2)), "the original branch closes")
     }
 
     @Test

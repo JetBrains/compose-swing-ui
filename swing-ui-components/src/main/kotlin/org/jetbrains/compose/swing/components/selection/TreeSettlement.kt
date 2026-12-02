@@ -18,8 +18,8 @@ import javax.swing.tree.TreeModel
  */
 
 /**
- * What a tree settles through, for the life of one node: the mirror of each facet, and the expansion last
- * in sync with the [TreeState] holding it.
+ * The mirrors of both facets and the expansion last in sync with the bound [TreeState]. A new binding
+ * keeps the mirrors and starts with no applied expansion.
  *
  * The mirrors travel together because one write changes both - installing a model, applying a collapse -
  * and each has to see the other's write in flight for its listener to tell the wrapper's doing from the
@@ -146,6 +146,12 @@ internal fun <T> JTree.updateContent(
     settleSelection(declarations) {
         val edited = if (isEditing) editingPath else null
         val editedValue = edited?.let { valueAt<T>(it) }
+        val synced =
+            declarations.state?.takeIf {
+                it.expandedPaths == declarations.mirrors.appliedExpansion && it.expandedPaths.isNotEmpty()
+            }
+        val held = synced?.expandedPaths.orEmpty()
+        val openNodes = held.associateWith { resolvePath(standing, it)?.takeIf { node -> isExpanded(node) } }
         val structureChanged = content.syncInto(standing, walkEvery)
         // An editor names a node, and the walk hands a node over to the value that now stands for it
         // without the tree hearing of it: a node changed reaches `BasicTreeUI` as a repaint alone, so an
@@ -155,6 +161,15 @@ internal fun <T> JTree.updateContent(
         // did to that node decides.
         if (edited != null && isEditing && valueAt<T>(edited) != editedValue) cancelEditing()
         standing.content = content
+        // Swing keeps expansion by node identity and the walk reuses nodes after the splice, so a held entry
+        // follows the node it named open before the walk; any other stays at its declared index. An
+        // expansion assigned while the walk ran is the caller's and stands.
+        if (synced != null && structureChanged && synced.expandedPaths == held) {
+            synced.expandedPaths =
+                openNodes.entries.mapTo(LinkedHashSet()) { (entry, node) ->
+                    node?.let { pathToIndices(model, it) }?.takeIf { indices -> indices.none { it < 0 } } ?: entry
+                }
+        }
         applyDeclarations(declarations, structureChanged)
     }
 }

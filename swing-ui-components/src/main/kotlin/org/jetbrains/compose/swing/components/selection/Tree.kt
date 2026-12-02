@@ -546,7 +546,7 @@ private inline fun TreeNode(
     val selectionMirror = rememberMirrorState<Set<List<Int>>?>(selectedPaths)
     // A tree that has never had a root shows nothing open.
     val expansionMirror = rememberMirrorState(emptySet<List<Int>>())
-    val mirrors = remember(selectionMirror, expansionMirror) { TreeMirrors(selectionMirror, expansionMirror) }
+    val mirrors = remember(selectionMirror, expansionMirror, state) { TreeMirrors(selectionMirror, expansionMirror) }
     // An event a write of the wrapper's own raised is never the user's, and the write reads the tree back
     // into its mirror once it has returned, so the walk that would answer with what the mirror is about to
     // be told anyway is skipped while one is in flight.

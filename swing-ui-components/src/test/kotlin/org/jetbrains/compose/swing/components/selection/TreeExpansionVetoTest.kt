@@ -142,6 +142,34 @@ class TreeExpansionVetoTest {
     }
 
     @Test
+    fun aRefusedExpansionStaysAtItsDeclaredIndexAfterInsertion() = runComposeSwingTest {
+        var root by mutableStateOf(sample)
+        val state = TreeState(initialExpandedPaths = setOf(emptyList()))
+        setContent {
+            Tree(
+                root = root,
+                children = { it.children },
+                state = state,
+                label = { it.name },
+                onWillExpand = { _, path -> path != listOf(1) },
+            )
+        }
+
+        val expandedPaths = setOf(emptyList(), listOf(1))
+        state.expandedPaths = expandedPaths
+        awaitIdle()
+        assertFalse(state.isExpanded(listOf(1)), "the callback refuses the original request")
+
+        val inserted = Section("nuts", listOf(Section("almond")))
+        root = sample.copy(children = listOf(sample.children[0], inserted, sample.children[1]))
+        awaitIdle()
+
+        assertEquals(expandedPaths, state.expandedPaths)
+        assertFalse(state.isExpanded(listOf(1)), "the callback still refuses expansion at the declared index")
+        assertFalse(state.isExpanded(listOf(2)), "the original branch stays closed")
+    }
+
+    @Test
     fun aCallbackDeclaredInTheSamePassAsAnAssignedExpansionIsTheOneAsked() = runComposeSwingTest {
         var veto by mutableStateOf(false)
         val state = TreeState(initialExpandedPaths = setOf(emptyList()))
