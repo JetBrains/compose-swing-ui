@@ -51,31 +51,21 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ModifierChainFailureTest {
     @Test
     fun failedDetachStillWithdrawsParentDeclarationAndNodeHandover() = runComposeSwingTest {
-        val declarationFailure = IllegalArgumentException("parent declaration failed")
+        val detachFailure = IllegalArgumentException("layout node detach failed")
         val handoverFailure = UnsupportedOperationException("node handover failed")
-        var failEmptyDeclaration = false
-        val layout =
-            object : RecordingMeasurementLayout() {
-                override fun declareComponentLayout(
-                    component: Component,
-                    parentData: Any?,
-                    elements: List<ParentLayoutElement>,
-                ) {
-                    super.declareComponentLayout(component, parentData, elements)
-                    if (failEmptyDeclaration && elements.isEmpty()) throw declarationFailure
-                }
-            }
+        val layout = RecordingMeasurementLayout()
         val node = ProbeNode()
         val layoutNode =
             object : ParentLayoutNode() {
                 override val parentProtocol: ParentProtocol<*> get() = TestMeasurementParentProtocol
+
+                override fun onDetach(): Unit = throw detachFailure
             }
         val element =
             object : ParentLayoutNodeElement<ParentLayoutNode>() {
@@ -105,22 +95,18 @@ class ModifierChainFailureTest {
         }
         val component = onNodeOfType<HandoverPanel>().fetch()
         assertEquals(listOf(layoutNode), layout.elementsOf(component))
-        failEmptyDeclaration = true
-
         active = false
-        val reported = assertFailsWith<UnsupportedOperationException> { awaitIdle() }
+        val reported = assertFailsWith<IllegalArgumentException> { awaitIdle() }
 
-        assertSame(handoverFailure, reported)
-        val declaration = reported.suppressed.single()
-        assertIs<IllegalArgumentException>(declaration)
-        assertEquals(declarationFailure.message, declaration.message)
-        assertTrue(declaration.suppressed.isEmpty())
+        assertSame(detachFailure, reported)
+        assertSame(handoverFailure, reported.suppressed.single())
+        assertTrue(handoverFailure.suppressed.isEmpty())
         assertEquals(listOf(true, true), node.peersAttachedOnDetach, "both declared nodes are attached")
         assertFalse(node.isAttached)
         assertFalse(layoutNode.isAttached)
         assertTrue(checkNotNull(node.attachedJob).isCancelled)
-        val withdrawal = layout.declarations.last()
-        assertTrue(withdrawal.elements.isEmpty(), "the measuring parent holds no retired node")
+        assertSame(component, layout.removals.single(), "the measuring parent removes the parked component once")
+        assertEquals(emptyList(), layout.elementsOf(component), "the measuring parent holds no retired node")
         assertEquals(1, component.emptyHandovers)
     }
 

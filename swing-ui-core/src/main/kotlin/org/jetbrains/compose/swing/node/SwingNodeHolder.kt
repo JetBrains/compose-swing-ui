@@ -524,25 +524,23 @@ internal sealed class SwingNodeHolder<T : Component> :
      *
      * A parked node is never driven again - the runtime releases it and the content that reactivates
      * inserts a fresh node in its place - so nothing here is kept for a later pass to restore. The
-     * component is removed from its Swing parent, and the region it filled, if any, is released, whether or
-     * not the reset throws. A component [ExistingSwingNode] claims stays where its parent holds it.
+     * component leaves its Swing parent and gives up its region before its modifier nodes reset and detach.
+     * A component [ExistingSwingNode] claims stays where its parent holds it.
      */
     override fun onDeactivate() {
         val wasActive = !usedUp
-        // Told before deactivated is set, so the node reports attached to the listener, as on release.
-        if (wasActive) tellComponentDetached()
-        deactivated = true
-        try {
-            if (wasActive) reset(resetNodes = true, detaching = false)
-        } finally {
-            try {
-                val installed = installation
-                installation = null
-                installed?.park(component)
-            } finally {
-                release()
-            }
-        }
+        val installed = installation
+        installation = null
+        runEveryStep(
+            { installed?.park(component) },
+            {
+                // The component listener still sees an attached node during its callback.
+                if (wasActive) tellComponentDetached()
+                deactivated = true
+                if (wasActive) reset(resetNodes = true, detaching = false)
+            },
+            ::release,
+        )
     }
 
     /**
@@ -702,8 +700,8 @@ internal class CallerComponentNodeHolder(
     }
 
     /**
-     * Ends this node's use of the component, once: the modifier is given back, the component leaves where the
-     * installation put it - a region through its undo, the host's container otherwise - and
+     * Ends this node's use of the component, once: the component leaves where the installation put it - a
+     * region through its undo, the host's container otherwise - the modifier is given back, and
      * the claim is cleared. The node is deactivated after, so the later callbacks of the runtime find nothing to
      * do. Every step is attempted; the first failure propagates.
      *
@@ -715,7 +713,6 @@ internal class CallerComponentNodeHolder(
         installation = null
         try {
             runEveryStep(
-                { reset(resetNodes, detaching = isAttached) },
                 {
                     val stoodIn = component.parent
                     val area = component.bounds
@@ -729,6 +726,7 @@ internal class CallerComponentNodeHolder(
                         stoodIn.repaint(area.x, area.y, area.width, area.height)
                     }
                 },
+                { reset(resetNodes, detaching = isAttached) },
             )
         } finally {
             usedUp = true

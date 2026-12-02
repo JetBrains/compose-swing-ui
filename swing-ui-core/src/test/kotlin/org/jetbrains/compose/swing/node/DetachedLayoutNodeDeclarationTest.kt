@@ -31,6 +31,7 @@ import javax.swing.JPanel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -172,36 +173,32 @@ class DetachedLayoutNodeDeclarationTest {
     }
 
     @Test
-    fun aDeactivatedComponentsParentIsDeclaredToWithoutItsLayoutNodesAndLaidOutAnewBeforeItLeaves() =
-        runComposeSwingTest {
-            var active by mutableStateOf(true)
-            val inner = RecordingMeasurementLayout()
-            val events = mutableListOf<String>()
-            val padding = TestParentLayoutElement("padding")
-            setContent {
-                SwingNode(factory = { JPanel(EventRecordingLayout(inner, events)) }, content = {
-                    ReusableContentHost(active) {
-                        SwingNode(
-                            factory = { JLabel() },
-                            modifier = SwingModifier then padding then RecordingLayoutNodeElement("a", mutableListOf()),
-                        )
-                    }
-                })
-            }
-            val declarations = inner.declarations.size
-            events.clear()
-
-            active = false
-            awaitIdle()
-
-            assertEquals(declarations + 1, inner.declarations.size, "the parent must be declared to once")
-            assertEquals(listOf<ParentLayoutElement>(padding), inner.declarations.last().elements)
-            assertEquals(
-                listOf("declared", "invalidated", "removed"),
-                events.distinct(),
-                "the parent is laid out anew after it is declared to and before the component leaves it",
-            )
+    fun parkingRemovesTheChildWithoutPublishingAnotherLayoutDeclaration() = runComposeSwingTest {
+        var active by mutableStateOf(true)
+        val layout = RecordingMeasurementLayout()
+        val padding = TestParentLayoutElement("padding")
+        setContent {
+            SwingNode(factory = { JPanel(layout) }, content = {
+                ReusableContentHost(active) {
+                    SwingNode(
+                        factory = { JLabel() },
+                        modifier = SwingModifier then padding then RecordingLayoutNodeElement("a", mutableListOf()),
+                    )
+                }
+            })
         }
+        val declaration = layout.declarations.single()
+        assertEquals(2, declaration.elements.size)
+        assertSame(padding, declaration.elements.first())
+        onNodeOfType<JLabel>().assertExists()
+
+        active = false
+        awaitIdle()
+
+        assertEquals(1, layout.declarations.size, "parking publishes no new layout declaration")
+        assertEquals(listOf(declaration.component), layout.removals, "the parent removes the parked child once")
+        onNodeOfType<JLabel>().assertDoesNotExist()
+    }
 
     @Test
     fun aReleasedSubtreeDeclaresTheElementsLeftToItsParentWithoutLayingItOut() = runComposeSwingTest {
@@ -264,26 +261,37 @@ class DetachedLayoutNodeDeclarationTest {
     }
 
     @Test
-    fun aManagerThrowingAsADeactivatedComponentIsDeclaredLeavesItParked() = runComposeSwingTest {
+    fun aLayoutNodeThrowingDuringParkingLeavesItsComponentParkedAndReleased() = runComposeSwingTest {
         var active by mutableStateOf(true)
         var released = false
+        var failOnDetach = false
+        val detachFailure = IllegalStateException("layout node detach failed")
+        val layout = RecordingMeasurementLayout()
         setContent {
-            SwingNode(factory = { JPanel(NodeRequiringLayout()) }, content = {
+            SwingNode(factory = { JPanel(NodeRequiringLayout(layout)) }, content = {
                 ReusableContentHost(active) {
                     SwingNode(
                         factory = { NodeListeningLabel() },
-                        modifier = SwingModifier then WatchedLayoutNodeElement("a", watch = {}),
+                        modifier =
+                            SwingModifier then
+                                WatchedLayoutNodeElement(
+                                    "a",
+                                    watch = {
+                                        if (failOnDetach) throw detachFailure
+                                    },
+                                ),
                         onRelease = { released = true },
                     )
                 }
             })
         }
-        val child = onNodeOfType<NodeListeningLabel>().fetch()
-
+        failOnDetach = true
         active = false
         val failure = assertFailsWith<IllegalStateException> { awaitIdle() }
 
-        assertEquals(NODE_REQUIRED, failure.message)
+        assertSame(detachFailure, failure)
+        assertTrue(failure.suppressed.isEmpty(), "parking makes no empty declaration the manager could refuse")
+        val child = assertIs<NodeListeningLabel>(layout.removals.single())
         assertEquals(emptyList(), child.handed.last(), "the component carries no node of the modifier")
         assertNull(child.parent, "the component leaves its parent")
         assertTrue(released, "the onRelease block of the component runs")
@@ -293,37 +301,14 @@ class DetachedLayoutNodeDeclarationTest {
 private const val NODE_REQUIRED = "the declaration holds no layout node"
 
 /** Refuses a declaration that holds no layout node, as a manager written to find its node among the elements does. */
-private class NodeRequiringLayout : MeasurementLayoutManager by RecordingMeasurementLayout() {
+private class NodeRequiringLayout(
+    layout: RecordingMeasurementLayout = RecordingMeasurementLayout(),
+) : MeasurementLayoutManager by layout {
     override fun declareComponentLayout(
         component: Component,
         parentData: Any?,
         elements: List<ParentLayoutElement>,
     ) = check(elements.any { it is ParentLayoutNode }) { NODE_REQUIRED }
-}
-
-/** Delegates to [inner] and appends what happens to it to [events], in order. */
-private class EventRecordingLayout(
-    private val inner: RecordingMeasurementLayout,
-    private val events: MutableList<String>,
-) : MeasurementLayoutManager by inner {
-    override fun declareComponentLayout(
-        component: Component,
-        parentData: Any?,
-        elements: List<ParentLayoutElement>,
-    ) {
-        events += "declared"
-        inner.declareComponentLayout(component, parentData, elements)
-    }
-
-    override fun invalidateLayout(target: Container) {
-        events += "invalidated"
-        inner.invalidateLayout(target)
-    }
-
-    override fun removeLayoutComponent(component: Component) {
-        events += "removed"
-        inner.removeLayoutComponent(component)
-    }
 }
 
 /** Records the nodes it is handed. */

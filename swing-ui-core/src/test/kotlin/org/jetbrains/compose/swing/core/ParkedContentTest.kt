@@ -15,8 +15,10 @@ import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.layout.ScrollPane
 import org.jetbrains.compose.swing.components.selection.firstLabelText
 import org.jetbrains.compose.swing.components.selection.renderCell
+import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
+import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.test.interaction.assertIsOfType
 import org.jetbrains.compose.swing.test.interaction.assertProperty
@@ -112,13 +114,29 @@ class ParkedContentTest : TracedTest() {
     @Test
     fun aReactivatedNodeShowsWhatItsFreshFactoryBuilds() = runComposeSwingTest {
         var active by mutableStateOf(true)
+        var declaredName by mutableStateOf("initial")
+        val nameWrites = mutableListOf<Pair<String?, Boolean>>()
+        val nameDescriptor =
+            ComponentPropertyDescriptor<JLabel, String?>(
+                name = "name",
+                read = { it.name },
+                write = { label, value ->
+                    label.name = value
+                    nameWrites.add(label.name to (label.parent != null))
+                },
+            )
         setContent {
             Panel(PanelLayout.Box()) {
                 Label(text = "anchor")
                 ReusableContentHost(active = active) {
                     SwingNode(
-                        factory = { JLabel("body").apply { isVisible = false } },
-                        modifier = SwingModifier.testTag(BODY),
+                        factory = {
+                            JLabel("body").apply {
+                                isVisible = false
+                                name = "original"
+                            }
+                        },
+                        modifier = SwingModifier.testTag(BODY).property(nameDescriptor, declaredName),
                     )
                 }
             }
@@ -129,8 +147,24 @@ class ParkedContentTest : TracedTest() {
             "The component the factory built is hidden and no chain declares otherwise.",
         ) { isVisible }
 
+        nameWrites.clear()
+        declaredName = "updated"
+        awaitIdle()
+        assertEquals(
+            listOf<Pair<String?, Boolean>>("updated" to true),
+            nameWrites,
+            "The active label receives one write while parented.",
+        )
+
+        nameWrites.clear()
         active = false
         awaitIdle()
+        assertEquals(
+            listOf<Pair<String?, Boolean>>("original" to false),
+            nameWrites,
+            "Parking restores the original name after detaching.",
+        )
+
         active = true
         awaitIdle()
 

@@ -105,6 +105,26 @@ class MovableComponentTest {
         assertEquals("placed", field.name, "reactivated content should write the name again")
     }
 
+    @Test
+    fun deactivatedContentGivesTheNameBackAfterTheComponentLeavesItsContainer() = runComposeSwingTest {
+        val field = CallerOwnedField()
+        val movable = movableComponentOf(field)
+        var active by mutableStateOf(true)
+        setContent {
+            Panel(SwingModifier.name("A")) { ReusableContentHost(active) { movable(SwingModifier.name("placed")) } }
+        }
+        awaitIdle()
+
+        active = false
+        awaitIdle()
+
+        assertEquals(
+            listOf("placed", "own"),
+            field.nameWrites,
+            "the modifier should reset against a component that has left its container",
+        )
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("whereTheComponentStandsWhenHidden")
     fun aComponentTheCallerAddsBackWhileEndingThePlacementStaysThere(movedToNested: Boolean) = runComposeSwingTest {

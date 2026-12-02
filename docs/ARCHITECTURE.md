@@ -99,7 +99,7 @@ The two kinds of placement differ in when a change takes hold. A layout constrai
 
 ## The node lifecycle and listeners
 
-Each node in a composition wraps a Swing component. When content is conditionally shown and hidden - a `ReusableContentHost` deactivated and reactivated, say - the node parks: its component detaches from the Swing tree, and reactivation builds a fresh component from the node's own factory rather than reusing the parked one.
+Each node in a composition wraps a Swing component. When content is conditionally shown and hidden - a `ReusableContentHost` deactivated and reactivated, say - a component the composition created leaves its Swing parent. Reactivation builds a fresh component from the factory.
 
 This node lifecycle is why listener lifecycle matters. A listener that calls back into composition state must be attached for exactly the node's current lifetime: it is detached when the node is released or deactivated, so it never fires into a composition that has moved on. Listeners the host application attaches directly to a component are never touched.
 

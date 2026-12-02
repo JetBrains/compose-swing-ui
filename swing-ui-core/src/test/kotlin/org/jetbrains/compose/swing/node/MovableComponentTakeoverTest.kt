@@ -134,9 +134,9 @@ class MovableComponentTakeoverTest {
             first.awaitIdle()
 
             assertEquals(
-                listOf("own in S"),
+                listOf("own"),
                 field.nameWrites,
-                "the name was given back while the corner still held the component",
+                "the name was given back after the corner released the component",
             )
             assertEquals(listOf<String?>(null, "second"), field.moves, "one removal from the corner, then the taker")
             assertSame(secondRoot, field.parent, "the takeover took the component out of the corner")
