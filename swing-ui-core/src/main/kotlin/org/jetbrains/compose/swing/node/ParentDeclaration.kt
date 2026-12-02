@@ -2,6 +2,7 @@
 package org.jetbrains.compose.swing.node
 
 import org.jetbrains.compose.swing.core.collectFailure
+import org.jetbrains.compose.swing.core.disposingOnFailure
 import org.jetbrains.compose.swing.layout.MeasurementLayoutManager
 import org.jetbrains.compose.swing.layout.ParentDataModifier
 import org.jetbrains.compose.swing.layout.ParentElement
@@ -18,6 +19,7 @@ import org.jetbrains.compose.swing.modifier.NodeRecord
 import org.jetbrains.compose.swing.modifier.ParentLayoutNodeRecord
 import org.jetbrains.compose.swing.modifier.ResolvedParentDeclarations
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.identitySet
 import org.jetbrains.compose.swing.modifier.layout.SlotElement
 import org.jetbrains.compose.swing.modifier.resolveParentDeclarations
 import org.jetbrains.compose.swing.modifier.retainedParentDeclarations
@@ -32,6 +34,7 @@ import org.jetbrains.compose.swing.util.fastMapNotNull
 import java.awt.Component
 import java.awt.Container
 import java.awt.LayoutManager2
+import java.util.IdentityHashMap
 
 /**
  * What one node declares to the layout manager of the parent that holds it.
@@ -133,29 +136,31 @@ internal class ParentDeclaration(
         val next = incoming.withoutDetachedNodes().mergedWith(groups)
         val combined = next.combined
         val host = publication.host?.takeIf { node.attachedToHost }
-        val checked = host?.let { checkedElements(combined, it) }
+        val checked = host?.let { combined.checkedUnder(it, node.declaredSlot) }
         own = incoming
-        merged = next
         if (host != null && checked != null) {
             val received = layoutElementsUnder(host, checked.received)
             val wrote = written?.filter { held -> received.fastAny { it === held } }.orEmpty()
+            val retrying = layoutPass?.publicationRefused == true
             publication.publish(
                 combined,
                 received,
-                force = wrote.isNotEmpty(),
-                revalidateForced = wrote.any { it.shouldAutoInvalidate },
-            )
+                force = retrying || wrote.isNotEmpty(),
+                revalidateForced = retrying || wrote.any { it.shouldAutoInvalidate },
+            ) {
+                val previous = merged.combined
+                val previousReceived = layoutElementsUnder(host, previous.layoutElements())
+                val refusedOwner = combined.refusedLayoutOwner(previous, previousReceived, received, wrote)
+                layoutPassForMark.refused(refusedOwner)
+                refuseLayout(wrote, refusedOwner)
+            }
+            layoutPass?.clearRefusal()
         }
+        merged = next
     }
 
-    /** Checks [next] against [host], and returns what [host] accepted of it: its layout elements and the region. */
-    private fun checkedElements(
-        next: MergedDeclaration,
-        host: Container,
-    ): CheckedPlacement {
-        val received = next.layoutElements()
-        return CheckedPlacement(received, next.checkAcceptedBy(host, node.declaredSlot, received))
-    }
+    /** A measuring parent can store a declaration before refusing it. */
+    fun hasRefusedLayout(owner: DelegatingNode<*>): Boolean = layoutPass?.wasRefused(owner) == true
 
     /** Marks a change to the modifier's parent declaration. */
     fun markLayoutDirty() {
@@ -214,7 +219,7 @@ internal class ParentDeclaration(
             return result.getOrThrow()
         } finally {
             val pass = activeLayoutPass
-            if (pass?.dirty == true) {
+            if (pass != null && (pass.dirty || pass.publicationRefused)) {
                 pass.active = false
                 pass.modifierLayoutPass = null
             } else {
@@ -237,6 +242,7 @@ internal class ParentDeclaration(
         val next = own.mergedWith(groups)
         val combined = next.combined
         publication.attach(host, combined.parentData, combined.parentProtocol, layoutElementsUnder(host, received))
+        layoutPass?.clearRefusal()
         merged = next
     }
 
@@ -247,13 +253,6 @@ internal class ParentDeclaration(
      */
     fun checkAttachableUnder(host: Container): List<ParentLayoutElement> = acceptedUnder(host).received
 
-    /** Checks settled layout before a completion on a component whose Swing attachment has yet to run. */
-    fun checkPendingPlacement() {
-        if (attachedHost != null || node.awaitingAttachment || node.deactivated) return
-        val host = node.parent?.componentHost?.component as? Container ?: return
-        checkAttachableUnder(host)
-    }
-
     /**
      * [checkAttachableUnder], which also returns the region the node names as [host] holds it.
      *
@@ -261,9 +260,18 @@ internal class ParentDeclaration(
      */
     fun acceptedUnder(host: Container): CheckedPlacement {
         if (node.awaitsGroupEffect) return CheckedPlacement(emptyList(), null)
-        val checked = checkedElements(own.mergedWith(groups).combined, host)
-        node.checkLayoutElementsUnder(host, checked.received)
-        return checked
+        var refusedOwner: DelegatingNode<*>? = null
+        return disposingOnFailure({
+            val groups = node.owner?.updateBatch?.changedGroups
+            if (groups?.isPublishingFor(node) != true) {
+                node.discardRefusedDeclarations(refusedOwner)
+            }
+        }) {
+            val combined = own.mergedWith(groups).combined
+            val checked = combined.checkedUnder(host, node.declaredSlot) { refusedOwner = combined.layoutOwnerOf(it) }
+            node.checkLayoutElementsUnder(host, checked.received) { refusedOwner = combined.singleLayoutOwner(it) }
+            checked
+        }
     }
 
     /**
@@ -271,19 +279,40 @@ internal class ParentDeclaration(
      * groups it is composed in now and checked against the host. A node that waits for [GroupDeclarationEffect]
      * reapplies its declaration in that effect.
      */
-    fun reapply() {
-        if (!node.attachedToHost || node.awaitsGroupEffect) return
-        publication.host?.let { host ->
-            val next = own.mergedWith(groups)
-            val combined = next.combined
-            val checked = checkedElements(combined, host)
-            merged = next
-            publication.publish(
-                combined,
-                layoutElementsUnder(host, checked.received),
-                force = true,
-            )
+    fun reapply(): Boolean {
+        val host = publication.host?.takeIf { node.attachedToHost && !node.awaitsGroupEffect } ?: return false
+        val next = own.mergedWith(groups)
+        val combined = next.combined
+        val checked = combined.checkedUnder(host, node.declaredSlot)
+        node.checkLayoutElementsUnder(host, checked.received)
+        publication.publish(
+            combined,
+            layoutElementsUnder(host, checked.received),
+            force = true,
+        ) {
+            layoutPassForMark.refused(null)
         }
+        layoutPass?.clearRefusal()
+        merged = next
+        return true
+    }
+
+    /** Restores the last layout before notifying the owners of the refused declarations. */
+    fun refuseLayout(
+        written: List<ParentLayoutNode> = emptyList(),
+        refusedOwner: DelegatingNode<*>? = null,
+    ) {
+        val retained = merged.withoutDetachedNodes()
+        val discardedOwners = DeclarationRefusal.discardLayoutChanges(merged.own, own, retained.own, written)
+        own = retained.own
+        merged = retained
+        node.discardRefusedDeclarations()
+        if (refusedOwner != null) discardedOwners.add(refusedOwner)
+        var failure: Throwable? = null
+        discardedOwners.toList().fastForEach { owner ->
+            if (owner.isAttached) failure = collectFailure(failure) { owner.notifyDeclarationsRefused() }
+        }
+        failure?.let { throw it }
     }
 
     internal companion object {
@@ -295,7 +324,23 @@ internal class ParentDeclaration(
         var active = false
         var modifierLayoutPass: ModifierLayoutPass? = null
         var dirty = false
+        var publicationRefused = false
+            private set
+        private var refusedOwner: DelegatingNode<*>? = null
         private var written: List<ParentLayoutNode>? = null
+
+        fun refused(owner: DelegatingNode<*>?) {
+            refusedOwner = owner
+            publicationRefused = true
+        }
+
+        fun wasRefused(owner: DelegatingNode<*>): Boolean =
+            publicationRefused && (refusedOwner == null || refusedOwner === owner)
+
+        fun clearRefusal() {
+            refusedOwner = null
+            publicationRefused = false
+        }
 
         fun recordWrite(node: ParentLayoutNode) {
             written = written.orEmpty() + node
@@ -493,9 +538,12 @@ internal class CheckedPlacement(
  * Refuses incoming [elements] the attached host cannot interpret, unless they [may be left out][mayBeLeftOut].
  * A node awaiting attachment is checked at its destination instead.
  */
-internal fun ParentDeclaration.checkParentElementsAccepted(elements: List<ParentElement>) {
+internal inline fun ParentDeclaration.checkParentElementsAccepted(
+    elements: List<ParentElement>,
+    onRefused: (ParentElement) -> Unit,
+) {
     val resolvedHost = checkedHost() ?: return
-    elements.fastForEach { checkElementAccepted(it, resolvedHost) }
+    elements.fastForEach { checkElementAccepted(it, resolvedHost, onRefused) }
 }
 
 /** The host an incoming declaration is checked against now, or `null` where it is checked later. */
@@ -838,24 +886,67 @@ internal class MergedDeclaration(
      *
      * @param host the container receiving this declaration.
      * @param slot the slot declared alongside the merged parent declaration, or `null` for indexed placement.
-     * @param received the layout elements selected for the host.
-     * @return the region [slot] names as [host] holds it, or `null` where [slot] is.
+     * @param onRefused receives an incompatible layout element before the placement failure surfaces.
+     * @return the retained layout elements and the region [slot] names as [host] holds it.
      */
-    fun checkAcceptedBy(
+    inline fun checkedUnder(
         host: Container,
         slot: DeclaredSlot<*>?,
-        received: List<ParentLayoutElement>,
-    ): AcceptedSlot<*>? {
+        onRefused: (ParentLayoutElement) -> Unit = {},
+    ): CheckedPlacement {
+        val received = layoutElements()
         val layoutHost = host.childHost
         parentProtocol?.let { protocol ->
             checkNotNull(protocol.acceptedHost(layoutHost)) {
                 wrongParentHost(layoutHost, ParentDataProtocolElement(protocol))
             }
         }
-        received.fastForEach { checkElementAccepted(it, layoutHost) }
-        own.requirements.fastForEach { checkElementAccepted(it, layoutHost) }
-        return slot?.let {
-            checkNotNull(it.accept(host)) { wrongParentHost(host, SlotParentElement(it.parentProtocol, it.name)) }
+        received.fastForEach { checkElementAccepted(it, layoutHost, onRefused) }
+        own.requirements.fastForEach { checkElementAccepted(it, layoutHost) {} }
+        val region =
+            slot?.let {
+                checkNotNull(it.accept(host)) { wrongParentHost(host, SlotParentElement(it.parentProtocol, it.name)) }
+            }
+        return CheckedPlacement(received, region)
+    }
+
+    fun layoutOwnerOf(value: ParentLayoutElement): DelegatingNode<*>? {
+        var match = -1
+        if (!groupElements.fastAny { it === value }) {
+            own.orderedElements.fastForEachIndexed { index, element ->
+                if (element === value || own.layoutRecordAt(index)?.nodeOrNull === value) {
+                    if (value.additive && match >= 0 && own.layoutOwnerAt(index) !== own.layoutOwnerAt(match)) {
+                        return null
+                    }
+                    match = index
+                }
+            }
+        }
+        return own.layoutOwnerAt(match)
+    }
+
+    fun singleLayoutOwner(received: List<ParentLayoutElement>): DelegatingNode<*>? {
+        val owner = received.firstOrNull()?.let(::layoutOwnerOf) ?: return null
+        return owner.takeIf { received.fastAll { element -> layoutOwnerOf(element) === owner } }
+    }
+
+    /** A layout manager receives the entire declaration, which can span several owners. */
+    fun refusedLayoutOwner(
+        previous: MergedDeclaration,
+        before: List<ParentLayoutElement>,
+        received: List<ParentLayoutElement>,
+        written: List<ParentLayoutNode>,
+    ): DelegatingNode<*>? {
+        if (parentData != previous.parentData || parentProtocol !== previous.parentProtocol) return null
+        val inserted = received.filter { element -> element !in before || written.fastAny { it === element } }
+        val removed = before.filter { it !in received }
+        val onlyListShapeChanged = inserted.isEmpty() && removed.isEmpty() && before != received
+        val changed = if (onlyListShapeChanged) received else inserted
+        val withdrawn = if (onlyListShapeChanged) before else removed
+        val owner = singleLayoutOwner(changed) ?: previous.singleLayoutOwner(withdrawn)
+        return owner?.takeIf {
+            changed.fastAll { element -> layoutOwnerOf(element) === owner } &&
+                withdrawn.fastAll { element -> previous.layoutOwnerOf(element) === owner }
         }
     }
 
@@ -906,7 +997,7 @@ internal fun ParentLayoutElement.isLeftOutUnder(host: Container): Boolean =
     mayBeLeftOut && !parentProtocol.accepts(host)
 
 /** Represents folded parent data for the shared acceptance pass. */
-private class ParentDataProtocolElement(
+internal class ParentDataProtocolElement(
     override val parentProtocol: ParentProtocol<*>,
 ) : ParentLayoutElement {
     override val name: String get() = "parentData"
@@ -915,7 +1006,7 @@ private class ParentDataProtocolElement(
 }
 
 /** Represents a recorded slot for the shared acceptance pass. */
-private class SlotParentElement(
+internal class SlotParentElement(
     override val parentProtocol: ParentProtocol<*>,
     val slotName: String,
 ) : ParentSlotElement {
@@ -947,12 +1038,14 @@ private fun wrongParentHost(
         host.declaredName + "." + slotGuidance
 }
 
-private fun checkElementAccepted(
-    element: ParentElement,
+private inline fun <E : ParentElement> checkElementAccepted(
+    element: E,
     resolvedHost: Container,
+    onRefused: (E) -> Unit,
 ) {
     val mayBeLeftOut = element is ParentLayoutElement && element.mayBeLeftOut
     check(mayBeLeftOut || element.parentProtocol.accepts(resolvedHost)) {
+        onRefused(element)
         wrongParentHost(resolvedHost, element)
     }
 }
@@ -990,11 +1083,12 @@ private class LayoutPublication(
     }
 
     /** Publishes a checked declaration while retaining the component's position. */
-    fun publish(
+    inline fun publish(
         declaration: MergedDeclaration,
         elements: List<ParentLayoutElement>,
         force: Boolean,
         revalidateForced: Boolean = force,
+        onRefused: () -> Unit = {},
     ) {
         val component = node.component
         val parent = component.parent?.takeIf { it === host && node.attachedToHost }
@@ -1006,18 +1100,21 @@ private class LayoutPublication(
         val unchanged = !force && !dataChanged && (measuring == null || elements == this.elements)
         if (parent != null && manager != null && !unchanged) {
             val revalidates = revalidateForced || dataChanged || elements != this.elements
-            if (measuring != null) {
-                measuring.declareComponentLayout(component, parentData, elements)
-                this.elements = elements
-            } else {
-                manager.removeLayoutComponent(component)
-                if (manager is LayoutManager2) {
-                    manager.addLayoutComponent(component, parentData)
+            this.elements =
+                if (measuring != null) {
+                    disposingOnFailure(onRefused) {
+                        measuring.declareComponentLayout(component, parentData, elements)
+                    }
+                    elements
                 } else {
-                    manager.addLayoutComponent(parentData as? String, component)
+                    manager.removeLayoutComponent(component)
+                    if (manager is LayoutManager2) {
+                        manager.addLayoutComponent(component, parentData)
+                    } else {
+                        manager.addLayoutComponent(parentData as? String, component)
+                    }
+                    emptyList()
                 }
-                this.elements = emptyList()
-            }
             this.parentData = parentData
             this.parentProtocol = parentProtocol
             if (revalidates) parent.revalidate()
@@ -1033,5 +1130,59 @@ private class LayoutPublication(
         manager.declareComponentLayout(node.component, parentData, retained)
         elements = retained
         return parent
+    }
+}
+
+internal fun SwingNodeHolder<*>.discardRefusedDeclarations(refusedOwner: DelegatingNode<*>? = null) {
+    owner?.updateBatch?.changedGroups?.discardCompletions(this)
+    modifierState?.records?.fastForEach { record ->
+        val delegator = record.nodeOrNull?.delegatingNode
+        if (delegator?.declarations?.hasStagedWork == true) delegator.declarations.discard()
+    }
+    if (refusedOwner?.isAttached == true) refusedOwner.notifyDeclarationsRefused()
+}
+
+private object DeclarationRefusal {
+    fun discardLayoutChanges(
+        previous: OwnDeclaration,
+        incoming: OwnDeclaration,
+        retained: OwnDeclaration,
+        written: List<ParentLayoutNode>,
+    ): MutableSet<DelegatingNode<*>> {
+        val before = previous.layoutByOwner()
+        val after = incoming.layoutByOwner()
+        val retainedByOwner = if (retained === previous) before else retained.layoutByOwner()
+        val layoutOwners = identitySet<DelegatingNode<*>>()
+        layoutOwners.addAll(before.keys)
+        layoutOwners.addAll(after.keys)
+        val changedOwners = identitySet<DelegatingNode<*>>()
+        layoutOwners.toList().fastForEach { owner ->
+            if (owner.isAttached && before[owner] != after[owner]) {
+                val declarations = owner.declarations
+                val applied = declarations.applied
+                val layout = retainedByOwner[owner]
+                val restored = if (layout == null) applied.withoutLayout() else applied.replaceLayout(layout, false)
+                declarations.accept(restored, if (restored.hasEffectiveElements) applied.demand else emptyList())
+                changedOwners.add(owner)
+            }
+        }
+        incoming.orderedElements.fastForEachIndexed { index, _ ->
+            val record = incoming.layoutRecordAt(index) ?: return@fastForEachIndexed
+            val owner = incoming.layoutOwnerAt(index)
+            if ((owner != null && owner in changedOwners) || written.fastAny { it === record.nodeOrNull }) {
+                record.needsUpdate = true
+                if (owner?.isAttached == true) changedOwners.add(owner)
+            }
+        }
+        return changedOwners
+    }
+
+    private fun OwnDeclaration.layoutByOwner(): Map<DelegatingNode<*>, List<ParentLayoutElement>> {
+        val owners = IdentityHashMap<DelegatingNode<*>, MutableList<ParentLayoutElement>>()
+        orderedElements.fastForEachIndexed { index, element ->
+            val owner = layoutOwnerAt(index) ?: return@fastForEachIndexed
+            owners.getOrPut(owner, ::ArrayList).add(element as ParentLayoutElement)
+        }
+        return owners
     }
 }

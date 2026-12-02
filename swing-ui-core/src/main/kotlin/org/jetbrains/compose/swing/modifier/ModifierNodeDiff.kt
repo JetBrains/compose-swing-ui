@@ -2,19 +2,20 @@
 package org.jetbrains.compose.swing.modifier
 
 import org.jetbrains.compose.swing.core.collectFailure
+import org.jetbrains.compose.swing.core.disposingOnFailure
+import org.jetbrains.compose.swing.layout.ParentElement
 import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.modifier.layout.checkOnePlacement
-import org.jetbrains.compose.swing.node.DelegatingNode
 import org.jetbrains.compose.swing.node.SwingNodeHolder
+import org.jetbrains.compose.swing.node.TraversableNode
 import org.jetbrains.compose.swing.node.checkParentElementsAccepted
-import org.jetbrains.compose.swing.style.StyleElement
-import org.jetbrains.compose.swing.style.requireKindTarget
 import org.jetbrains.compose.swing.util.fastAny
 import org.jetbrains.compose.swing.util.fastFilter
 import org.jetbrains.compose.swing.util.fastForEach
 import org.jetbrains.compose.swing.util.fastForEachIn
 import org.jetbrains.compose.swing.util.fastForEachIndexed
 import org.jetbrains.compose.swing.util.fastMap
+import java.awt.Component
 import java.util.IdentityHashMap
 
 /** The record lookups owned by one modifier element family, whose records are [R]. */
@@ -101,7 +102,13 @@ internal class RecordReconciliation(
         private set
 
     val declaredOrderChanged: Boolean =
-        retained != null && declaredNodesReordered(records, previous, claimed, current)
+        retained != null &&
+            retainedNodesReordered(previous, claimed, current, DeclaredNodeContributors(records)::contains)
+
+    fun traversableProvidersReordered(): Boolean =
+        retainedNodesReordered(previous, claimed, current) {
+            it.isStanding && it.isAttached && it.node is TraversableNode
+        }
 
     /** Unwinds departed records before any new declaration applies. */
     private fun detachDeparted(
@@ -138,13 +145,19 @@ internal class RecordReconciliation(
         val diagnostics = holder.owner?.diagnostics
         changes += departureChanges
         departedNodes = departureChanges.needsDeclaredNodes
-        departing.fastForEach { records.withdraw(it) }
+        departing.fastForEach(records::withdraw)
+        if (replayRetained) {
+            departing.fastForEach {
+                val declarations = it.declaringNode?.delegatingNode?.declarations
+                declarations?.removeFailedRecord(it, rejectedReplacement = true)
+            }
+            holder.declaration.markLayoutDirty()
+        }
         val attached = departing.fastFilter { it.isAttached && !it.pendingAttach }
         var failure = collectFailure(null) { attached.detachAll(diagnostics) }
         departing.fastForEach { record ->
             failure = collectFailure(failure) { records.detachAndRemove(record, diagnostics) }
         }
-        if (replayRetained) holder.declaration.markLayoutDirty()
         if (released.isNotEmpty()) {
             order.includeReleased(released)
             if (replayRetained || failure != null) {
@@ -159,22 +172,16 @@ internal class RecordReconciliation(
         layout: ResolvedParentDeclarations,
     ): MarkedChain {
         val rejection =
-            chain.rejection ?: collectFailure(null) {
-                entries.fastForEach { entry ->
-                    val element = entry.element
-                    if (element is SwingModifier.NodeElement<*, *>) checkedTarget(element, holder.component)
-                    if (element is StyleElement<*, *>) requireKindTarget(element.kind, holder.component)
+            chain.rejection
+                ?: checkTargets(holder.component, entries, onRefused = { chain.refusedOwner = it.owner }) { it.element }
+                ?: collectFailure(null) {
+                    holder.checkModifierPlacement(layout) { element ->
+                        val owner = entries.lastOrNull { it.element === element }?.owner
+                        if (!element.additive || !entries.fastAny { it.element === element && it.owner !== owner }) {
+                            chain.refusedOwner = owner
+                        }
+                    }
                 }
-            }
-        if (rejection == null) {
-            val invalidPlacement =
-                collectFailure(null) {
-                    checkOnePlacement(layout.slot, layout.declarations)
-                    holder.checkDeclaredPlacement(layout.slot, layout.declarations)
-                    holder.declaration.checkParentElementsAccepted(layout.declarations)
-                }
-            if (invalidPlacement != null) throw invalidPlacement
-        }
         var failure = collectFailure(rejection) { detachDeparted(holder, replayRetained = rejection != null) }
         var marked: MarkedChain? = null
         if (failure == null) failure = collectFailure(null) { marked = prepare(holder) }
@@ -213,74 +220,151 @@ internal class RecordReconciliation(
         mode: WriteMode,
         marked: MarkedChain,
         deferredWriters: Lazy<MutableSet<NodeRecord<*, *>>>,
+        reask: Boolean,
     ) {
-        val replay = WriterReplay()
-        replay.include(mode.rewritesEqual)
+        val writes = RecordWrites(holder, mode, reask, writerOrder)
         val deferred = if (deferredWriters.isInitialized()) deferredWriters.value else null
-        entries.fastForEachIndexed { index, entry ->
-            val record = marked.records[index]
-            replay.include(deferred?.remove(record) == true)
-            applyEntry(holder, marked, index, entry, replay)
-            if ((record?.node as? DelegatingNode<*>)?.declarations?.hasPending == true) {
-                deferReplay(index, replay, deferredWriters)
-                return
+        try {
+            entries.fastForEachIndexed { index, entry ->
+                val record = marked.records[index]
+                writes.includeDeferred(record, deferred)
+                writes.apply(entry.element, entry.occurrence, current[index], record, !entry.completesAfterChildren)
+                if (record.hasPendingDeclarations) {
+                    writes.deferReplay(current, index + 1, deferredWriters)
+                    return
+                }
+                chain.completeDeclarations(index)
+            }
+        } finally {
+            changes += writes.changes
+        }
+    }
+}
+
+internal inline fun <T> checkTargets(
+    component: Component,
+    entries: List<T>,
+    crossinline onRefused: (T) -> Unit = {},
+    crossinline elementOf: (T) -> SwingModifier.Element,
+): Throwable? =
+    collectFailure(null) {
+        entries.fastForEach {
+            val element = elementOf(it).declaredElement()
+            if (element != null) {
+                disposingOnFailure({ onRefused(it) }) { checkedTarget(element, component) }
             }
         }
     }
 
+internal fun DeclarationResume.apply(
+    holder: SwingNodeHolder<*>,
+    deferredWriters: Lazy<MutableSet<NodeRecord<*, *>>>,
+): Boolean {
+    val records = matches
+    records.fastForEachIndexed(partition::recordDemand)
+
+    // Only deferred writers carry replay across a suspension.
+    val writes = RecordWrites(holder, WriteMode.ReuseEqual, reask = false)
+    val deferred = if (deferredWriters.isInitialized()) deferredWriters.value else null
+    val entries = partition.reconciliationElements
+    var next = position
+    entries.fastForEachIn(position until entries.size) { element ->
+        val index = next++
+        val attached = records[index]
+        writes.includeDeferred(attached, deferred)
+        writes.apply(element, occurrences?.get(index) ?: 0, attached, attached)
+        if (attached.hasPendingDeclarations) {
+            writes.deferReplay(records, index + 1, deferredWriters)
+            return writes.changes.needsDeclaredNodes
+        }
+    }
+    return writes.changes.needsDeclaredNodes
+}
+
+private val NodeRecord<*, *>?.hasPendingDeclarations: Boolean
+    get() {
+        val delegator = this?.node?.delegatingNode
+        return delegator?.declarations?.hasPending == true
+    }
+
+private class RecordWrites(
+    private val holder: SwingNodeHolder<*>,
+    mode: WriteMode,
+    private val reask: Boolean,
+    private val writerOrder: WriterOrder? = null,
+) : WriterReplay() {
+    var changes = ModifierChanges.None
+        private set
+
+    init {
+        include(mode.rewritesEqual)
+    }
+
+    fun includeDeferred(
+        record: NodeRecord<*, *>?,
+        deferred: MutableSet<NodeRecord<*, *>>?,
+    ) {
+        include(deferred?.remove(record) == true)
+    }
+
     /** Preserves replay required by writes and departures before the walk resumes with the new declarations. */
-    private fun deferReplay(
-        index: Int,
-        replay: WriterReplay,
+    fun deferReplay(
+        current: List<NodeRecord<*, *>?>,
+        from: Int,
         deferredWriters: Lazy<MutableSet<NodeRecord<*, *>>>,
     ) {
-        current.fastForEachIn(index + 1 until current.size) { record ->
+        current.fastForEachIn(from until current.size) { record ->
             val wasWriter = record.wroteBefore
-            replay.include(writerOrder?.startsReplay(record, wasWriter) == true)
-            if (record != null && replay.mode(wasWriter).rewritesEqual) deferredWriters.value.add(record)
+            include(writerOrder?.startsReplay(record, wasWriter) == true)
+            if (record != null && mode(wasWriter).rewritesEqual) deferredWriters.value.add(record)
         }
     }
 
-    private fun applyEntry(
-        holder: SwingNodeHolder<*>,
-        marked: MarkedChain,
-        index: Int,
-        entry: ChainEntry,
-        replay: WriterReplay,
+    fun apply(
+        element: SwingModifier.Element,
+        occurrence: Int,
+        previous: NodeRecord<*, *>?,
+        attached: NodeRecord<*, *>?,
+        complete: Boolean = true,
     ) {
-        val element = entry.element
-        val attached = marked.records[index]
-        if (attached != null && !attached.isStanding) return
+        val withdrawn = attached != null && !attached.isStanding
+        val absent = element is UnneededElement && attached == null
+        if (withdrawn || absent) return
         holder.declaration.modifierLayoutPass?.encounter(element, attached)
         if (element.isLayoutOnlyElement) return
-        val rewritesLater = writeEntry(marked, index, element, replay)
+        val unneeded = element as? UnneededElement
+        // The last update starts a node's wind down.
+        if (unneeded != null && attached?.demanded == true) attached.needsUpdate = true
+        val reasked = unneeded == null && reask
+        val rewritesLater = writeEntry(previous, attached, unneeded?.element ?: element, reasked)
         if (attached is ComponentNodeRecord<*, *>) {
-            val node = attached.node as? DelegatingNode<*>
-            node?.declarations?.flush(node, replay, null)
+            attached.demanded = unneeded == null
+            attached.occurrence = occurrence
+            attached.settleDeclarations(holder, this, complete)
+            include(reasked && attached.writesProperties && attached.askedByScope)
         }
-        replay.include(rewritesLater)
+        include(rewritesLater)
     }
 
     private fun writeEntry(
-        marked: MarkedChain,
-        index: Int,
+        record: NodeRecord<*, *>?,
+        attached: NodeRecord<*, *>?,
         element: SwingModifier.Element,
-        replay: WriterReplay,
+        reasked: Boolean,
     ): Boolean {
-        val record = current[index]
-        val attached = marked.records[index]
         val wasWriter = record.wroteBefore
         val directWrites = element.writesComponentProperties
         val isWriter = directWrites || (record as? ComponentNodeRecord<*, *>)?.managesPropertyList == true
-        replay.include(writerOrder?.startsReplay(record, wasWriter) == true)
-        val writeMode = replay.mode(wasWriter || isWriter)
+        include(writerOrder?.startsReplay(record, wasWriter) == true)
+        val writeMode = mode(wasWriter || isWriter)
         val writerChanged = wasWriter != isWriter
         val attaching = attached?.pendingAttach == true
         val needsWrite = attaching || writerChanged || record?.needsUpdate == true
         if (needsWrite || record == null || mustWrite(record, element, writeMode)) {
-            val changed = needsWrite || record.changesValues(element)
+            // A node re-asked for what it read may resolve to other values, so later writers write again.
+            val changed = needsWrite || record.changesValues(element, reasked)
             val written = checkNotNull(attached)
-            changes += writeRecord(element, written, writeMode, replay)
+            changes += writeRecord(element, written, writeMode, this)
             return changed && (wasWriter || written.writesProperties)
         }
         return false
@@ -291,35 +375,44 @@ internal class RecordReconciliation(
         element: SwingModifier.Element,
         mode: WriteMode,
     ): Boolean = mode.rewritesEqual || record.needsUpdate || record.node.needsLocalRefresh || !record.reuse(element)
+}
 
-    private fun writeRecord(
-        element: SwingModifier.Element,
-        record: NodeRecord<*, *>,
-        mode: WriteMode,
-        replay: WriterReplay,
-    ): ModifierChanges {
-        val holder = checkNotNull(record.node.holder)
-        val diagnostics = holder.owner?.diagnostics
-        val attaching = record.pendingAttach
-        val invalidates =
-            when {
-                attaching -> {
-                    record.attachTo(element, checkNotNull(holder.modifierState), diagnostics, replay, null)
-                }
+internal inline fun SwingNodeHolder<*>.checkModifierPlacement(
+    layout: ResolvedParentDeclarations,
+    onRefused: (ParentElement) -> Unit = {},
+) {
+    checkOnePlacement(layout.slot, layout.declarations)
+    checkDeclaredPlacement(layout.slot, layout.declarations)
+    declaration.checkParentElementsAccepted(layout.declarations, onRefused)
+}
 
-                record.replaysInPlace(element, mode) -> {
-                    record.refreshOrReplay(holder.component, diagnostics, mode)
-                }
-
-                else -> {
-                    record.updateTo(element, diagnostics, mode, replay)
-                }
+private fun writeRecord(
+    element: SwingModifier.Element,
+    record: NodeRecord<*, *>,
+    mode: WriteMode,
+    replay: WriterReplay?,
+): ModifierChanges {
+    val holder = checkNotNull(record.node.holder)
+    val diagnostics = holder.owner?.diagnostics
+    val attaching = record.pendingAttach
+    val invalidates =
+        when {
+            attaching -> {
+                record.attachTo(element, checkNotNull(holder.modifierState), diagnostics, replay, null)
             }
-        return if (attaching && record.key == null) {
-            ModifierChanges.NodesAddedOrRemoved
-        } else {
-            record.updateChanges(holder, invalidates)
+
+            record.replaysInPlace(element, mode) -> {
+                record.refreshOrReplay(holder.component, diagnostics, mode)
+            }
+
+            else -> {
+                record.updateTo(element, diagnostics, mode, replay)
+            }
         }
+    return if (attaching && record.key == null) {
+        ModifierChanges.NodesAddedOrRemoved
+    } else {
+        record.updateChanges(holder, invalidates)
     }
 }
 
@@ -335,20 +428,19 @@ internal open class WriterReplay {
         if (writer && laterWritersReplay) WriteMode.RewriteEqual else WriteMode.ReuseEqual
 }
 
-private fun declaredNodesReordered(
-    records: NodeRecords?,
+private inline fun retainedNodesReordered(
     previous: List<NodeRecord<*, *>>,
     claimed: BooleanArray,
     current: List<NodeRecord<*, *>?>,
+    contributes: (NodeRecord<*, *>) -> Boolean,
 ): Boolean {
-    val contributors = DeclaredNodeContributors(records)
     var index = 0
     current.fastForEach { record ->
-        if (record != null && record in contributors) {
+        if (record != null && contributes(record)) {
             val matching =
                 run match@{
                     previous.fastForEachIn(index until previous.size) { old ->
-                        if (claimed[index++] && old in contributors) return@match old
+                        if (claimed[index++] && contributes(old)) return@match old
                     }
                     null
                 }
@@ -364,7 +456,8 @@ private class DeclaredNodeContributors(
     private val delegateOwners by lazy(LazyThreadSafetyMode.NONE) { records?.visibleDelegateOwners().orEmpty() }
 
     operator fun contains(record: NodeRecord<*, *>): Boolean =
-        record.key == null || (record.isAttached && record.node is DelegatingNode<*> && record.node in delegateOwners)
+        record.key == null ||
+            (record.isAttached && record.node.delegatingNode != null && record.node in delegateOwners)
 
     private fun NodeRecords.visibleDelegateOwners(): Set<SwingModifier.Node> {
         val directOwners = ArrayList<SwingModifier.Node>()
@@ -374,7 +467,7 @@ private class DeclaredNodeContributors(
             if (!record.isStanding || !record.isAttached) return@fastForEach
             if (record.key == null) {
                 directOwners.add(owner)
-            } else if (record.node is DelegatingNode<*>) {
+            } else if (record.node.delegatingNode != null) {
                 keyedParents[record.node] = owner
             }
         }
@@ -388,36 +481,49 @@ private class DeclaredNodeContributors(
     }
 }
 
-/** Claims the standing record each element updates, marking it in [claimed]. */
+/**
+ * Claims the standing record each element updates. A record of a repeated key is claimed by the element standing
+ * at the occurrence it last ran at, and by no other.
+ */
 internal class RecordClaims(
     private val previous: List<NodeRecord<*, *>>,
-    private val claimed: BooleanArray,
     private val elements: List<SwingModifier.Element>,
+    private val occurrences: IntArray?,
 ) {
-    private var nextUnclaimed = 0
+    // Link 0 leads to the first unclaimed record. Link index + 1 leads to the next.
+    private val nextUnclaimed = if (previous.isEmpty()) null else IntArray(previous.size + 1) { it }
 
-    fun takeAll(matchLayoutByKey: Boolean): List<NodeRecord<*, *>?> {
-        if (!matchLayoutByKey) return elements.fastMap(::takeRecord)
-
-        val taken = ArrayList<NodeRecord<*, *>?>(elements.size)
-        elements.fastForEach { entry ->
-            val record =
-                (entry as? ParentLayoutNodeElement<*>)
-                    ?.takeUnless { it.isLayoutOnlyElement || it.additive }
-                    ?.let(::claimLayout)
-            taken.add(record)
+    fun takeAll(matchLayoutByKey: Boolean): Array<NodeRecord<*, *>?>? {
+        var taken: Array<NodeRecord<*, *>?>? = null
+        if (matchLayoutByKey) {
+            elements.fastForEachIndexed { index, entry ->
+                val record =
+                    (entry as? ParentLayoutNodeElement<*>)
+                        ?.takeUnless { it.isLayoutOnlyElement || it.additive }
+                        ?.let(::claimLayout)
+                if (record != null) {
+                    val matches = taken ?: arrayOfNulls<NodeRecord<*, *>>(elements.size).also { taken = it }
+                    matches[index] = record
+                }
+            }
         }
         elements.fastForEachIndexed { index, entry ->
-            if (taken[index] == null) taken[index] = takeRecord(entry)
+            if (taken?.get(index) == null) {
+                val record = takeRecord(index, entry)
+                if (record != null) {
+                    val matches = taken ?: arrayOfNulls<NodeRecord<*, *>>(elements.size).also { taken = it }
+                    matches[index] = record
+                }
+            }
         }
         return taken
     }
 
     private fun claimLayout(element: ParentLayoutNodeElement<*>): NodeRecord<*, *>? {
-        previous.fastForEachIndexed { index, record ->
-            if (!claimed[index] && record is ParentLayoutNodeRecord && NodeRecord.canUpdate(record, element)) {
+        forEachUnclaimed { link, index, record ->
+            if (record is ParentLayoutNodeRecord && NodeRecord.canUpdate(record, element)) {
                 if (record.element.key == element.key && !record.element.additive) {
-                    claimed[index] = true
+                    claim(link, index)
                     return record
                 }
             }
@@ -425,31 +531,66 @@ internal class RecordClaims(
         return null
     }
 
-    private fun takeRecord(element: SwingModifier.Element): NodeRecord<*, *>? {
-        val taken = if (element.isLayoutOnlyElement) null else scan(element)
-        while (nextUnclaimed < previous.size && claimed[nextUnclaimed]) nextUnclaimed++
-        return taken
+    private inline fun forEachUnclaimed(action: (Int, Int, NodeRecord<*, *>) -> Unit) {
+        val nextUnclaimed = nextUnclaimed ?: return
+        var link = 0
+        while (nextUnclaimed[link] < previous.size) {
+            val index = nextUnclaimed[link]
+            action(link, index, previous[index])
+            link = index + 1
+        }
     }
 
-    private fun scan(element: SwingModifier.Element): NodeRecord<*, *>? {
+    private fun claim(
+        link: Int,
+        index: Int,
+    ) {
+        val links = checkNotNull(nextUnclaimed)
+        links[link] = links[index + 1]
+    }
+
+    private fun takeRecord(
+        index: Int,
+        entry: SwingModifier.Element,
+    ): NodeRecord<*, *>? {
+        val unneeded = entry as? UnneededElement
+        val element = unneeded?.element ?: entry
+        return if (element.isLayoutOnlyElement) null else scan(unneeded, element, occurrences?.get(index) ?: 0)
+    }
+
+    private fun scan(
+        unneeded: UnneededElement?,
+        element: SwingModifier.Element,
+        occurrence: Int,
+    ): NodeRecord<*, *>? {
         val componentElement = element as? SwingModifier.NodeElement<*, *>
         val family = if (componentElement == null) ParentLayoutNodeType else ComponentNodeType
         val keyed = componentElement != null && !componentElement.additive
-        var taken: NodeRecord<*, *>? = null
-        var searching = true
-        var index = nextUnclaimed
-        while (searching && index < previous.size) {
-            val record = previous[index]
-            if (!claimed[index] && record.nodeType === family && record.key == componentElement?.recordKey) {
-                taken = record.takeIf { NodeRecord.canUpdate(it, element) }
-                // A keyed record of another class departs. A positional record can match a later element.
-                if (taken != null) claimed[index] = true
-                searching = taken == null && !keyed
-            }
-            index++
+        forEachUnclaimed { link, index, record ->
+            if (!sharesSlot(componentElement, family, record, occurrence)) return@forEachUnclaimed
+            val woundDown = isWoundDown(unneeded, record)
+            val canUpdate = !woundDown && NodeRecord.canUpdate(record, element)
+            val shouldClaim = woundDown || canUpdate
+            if (shouldClaim) claim(link, index)
+            if (shouldClaim || keyed) return if (canUpdate) record else null
         }
-        return taken
+        return null
     }
+
+    private fun sharesSlot(
+        element: SwingModifier.NodeElement<*, *>?,
+        family: ModifierNodeType<*>,
+        record: NodeRecord<*, *>,
+        occurrence: Int,
+    ): Boolean =
+        record.nodeType === family &&
+            (if (element == null) record.key == null else element.sharesSlotWith(record)) &&
+            (record !is ComponentNodeRecord<*, *> || record.occurrence == occurrence)
+
+    private fun isWoundDown(
+        unneeded: UnneededElement?,
+        record: NodeRecord<*, *>,
+    ): Boolean = unneeded != null && record is ComponentNodeRecord<*, *> && !record.demanded && record.node.idleNow
 }
 
 /** Compares writer order independently of records that do not write properties. */
@@ -642,5 +783,8 @@ internal fun rewriteRecordsFrom(
 }
 
 /** Whether writing [element] to this record, if it has one, can change what the record's node writes. */
-private fun NodeRecord<*, *>?.changesValues(element: SwingModifier.Element): Boolean =
-    this?.node?.needsLocalRefresh == true || this?.element != element
+private fun NodeRecord<*, *>?.changesValues(
+    element: SwingModifier.Element,
+    reasked: Boolean,
+): Boolean =
+    (reasked && this?.askedByScope == true) || this?.node?.needsLocalRefresh == true || this?.element != element

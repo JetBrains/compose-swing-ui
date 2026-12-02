@@ -11,7 +11,10 @@ import org.jetbrains.compose.swing.node.Inset
 import org.jetbrains.compose.swing.node.InsetLayout
 import org.jetbrains.compose.swing.node.InsetNode
 import org.jetbrains.compose.swing.node.MeasuringParent
+import org.jetbrains.compose.swing.node.NodeDemandScope
 import org.jetbrains.compose.swing.node.SwingNode
+import org.jetbrains.compose.swing.node.TraversableNode
+import org.jetbrains.compose.swing.node.invalidateBelow
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
@@ -120,26 +123,6 @@ class DeclaredElementsChainTest {
     }
 
     @Test
-    fun aRejectedReplacementIsDiscardedBeforeTheNextLayoutDeclaration() = runComposeSwingTest {
-        val trace = Trace()
-        setContent {
-            SwingNode(factory = { JPanel(InsetLayout()) }) {
-                SwingNode(factory = { JLabel() }, modifier = SwingModifier then DeclaringElement(trace, emptyList()))
-            }
-        }
-        val declarer = trace.declarers.single()
-        declarer.declare(listOf(delegates(Tracked("a", trace))))
-        assertEquals(1, trace.count("a attach"))
-
-        assertFailsWith<IllegalStateException> { declarer.declare(listOf(delegates(ButtonOnly))) }
-        assertEquals(1, trace.count("a detach"))
-
-        declarer.declare(listOf(layoutOf(PlainLayout("next"))))
-        assertEquals(2, trace.count("a attach"))
-        assertEquals(1, trace.count("a detach"))
-    }
-
-    @Test
     fun aLaterDeclaredNestedLayoutWinsOverLayoutDeclaredBeforeAReplacedElementList() = runComposeSwingTest {
         val layout = InsetLayout()
         val trace = Trace()
@@ -171,28 +154,157 @@ class DeclaredElementsChainTest {
     }
 
     @Test
-    fun aRefusedReplacementIsDeclaredAgainByTheNextOuterChange() = runComposeSwingTest {
+    fun aNewOccurrenceOfARepeatingDelegateDeclaredAfterLayoutWins() = runComposeSwingTest {
+        val layout = InsetLayout()
         val trace = Trace()
-        val listener = PropertyChangeListener { }
-        var extra by mutableStateOf(false)
-        val declarer = DeclaringElement(trace, listOf(delegates(Tracked("l", trace, listener = listener))))
+        val first = DeclaringElement(trace, listOf(layoutOf(Inset(1))), tag = "nested", repeats = true)
+        val later = first.copy(steps = listOf(layoutOf(Inset(7))))
+        var second by mutableStateOf(false)
         setContent {
-            SwingNode(
-                factory = { JLabel() },
-                modifier = if (extra) SwingModifier then declarer then Marker("x") else SwingModifier then declarer,
-            )
+            SwingNode(factory = { JPanel(layout) }) {
+                SwingNode(
+                    factory = { JLabel() },
+                    modifier =
+                        SwingModifier then
+                            DeclaringElement(
+                                trace,
+                                listOf(
+                                    delegates(first),
+                                    layoutOf(Inset(3)),
+                                    if (second) delegates(first, later) else delegates(first),
+                                ),
+                            ),
+                )
+            }
         }
         val label = onNodeOfType<JLabel>().fetch()
-        val node = trace.declarers.single()
-        assertEquals(1, label.propertyChangeListeners.count { it === listener })
-        assertFailsWith<IllegalStateException> { node.declare(listOf(delegates(ButtonOnly))) }
-        assertEquals(0, label.propertyChangeListeners.count { it === listener })
+        assertEquals(listOf(3), amountsOf(layout, label))
 
-        extra = true
+        second = true
         awaitIdle()
 
+        assertEquals(listOf(7), amountsOf(layout, label))
+    }
+
+    @Test
+    fun anIdleNestedDelegatorDetachesItsChildrenWhenRedeclaredWithoutDemand() = runComposeSwingTest {
+        val trace = Trace()
+        val leaf = Tracked("leaf", trace)
+        val noDemand: (NodeDemandScope) -> Boolean = { false }
+        var keepNested by mutableStateOf(true)
+        setContent {
+            val needed = if (keepNested) Always else noDemand
+            val nested = DeclaringElement(trace, listOf(delegates(leaf)), tag = "nested", needed = needed)
+            SwingNode(
+                factory = ::JLabel,
+                modifier = SwingModifier then DeclaringElement(trace, listOf(delegates(nested)), tag = "outer"),
+            )
+        }
+        assertEquals(1, trace.count("nested attach"))
+        assertEquals(1, trace.count("leaf attach"))
+
+        keepNested = false
+        awaitIdle()
+
+        assertEquals(1, trace.count("nested detach"))
+        assertEquals(1, trace.count("leaf detach"))
+    }
+
+    @Test
+    fun invalidateBelowReasksADeclaredElementThatReadAPlainAncestorValue() = runComposeSwingTest {
+        val trace = Trace()
+        val providers = mutableListOf<FlagNode>()
+        val needed: (NodeDemandScope) -> Boolean = { scope ->
+            (scope.findNearestAncestor(FlagKey) as? FlagNode)?.on == true
+        }
+        setContent {
+            SwingNode(factory = { JPanel() }, modifier = SwingModifier then FlagProvider(providers)) {
+                SwingNode(
+                    factory = { JLabel() },
+                    modifier =
+                        SwingModifier then
+                            DeclaringElement(trace, listOf(delegates(Tracked("t", trace, needed = needed)))),
+                )
+            }
+        }
+        assertEquals(0, trace.count("t attach"))
+
+        providers.single().turnOn()
+        awaitIdle()
+
+        assertEquals(1, trace.count("t attach"))
+    }
+
+    @Test
+    fun anIdleDeclaredListenerElementThatStoppedBeingNeededIsRemovedWithoutALaterApply() = runComposeSwingTest {
+        val trace = Trace()
+        val listener = PropertyChangeListener { }
+        val yes: (NodeDemandScope) -> Boolean = { true }
+        val no: (NodeDemandScope) -> Boolean = { false }
+        setContent {
+            SwingNode(factory = { JLabel() }, modifier = SwingModifier then DeclaringElement(trace, emptyList()))
+        }
+        val label = onNodeOfType<JLabel>().fetch()
+        val declarer = trace.declarers.single()
+        declarer.declare(listOf(delegates(Tracked("l", trace, listener = listener, needed = yes))))
         assertEquals(1, label.propertyChangeListeners.count { it === listener })
-        assertEquals(2, trace.count("l attach"))
+
+        declarer.declare(listOf(delegates(Tracked("l", trace, listener = listener, needed = no))))
+        awaitIdle()
+
+        assertEquals(0, label.propertyChangeListeners.count { it === listener })
+    }
+
+    @Test
+    fun aLayoutOnlyDeclarationDoesNotRestartAnExitingRepeatedElement() = runComposeSwingTest {
+        val layout = InsetLayout()
+        val trace = Trace()
+        val yes: (NodeDemandScope) -> Boolean = { true }
+        val no: (NodeDemandScope) -> Boolean = { false }
+        setContent {
+            SwingNode(factory = { JPanel(layout) }) {
+                SwingNode(factory = { JLabel() }, modifier = SwingModifier then DeclaringElement(trace, emptyList()))
+            }
+        }
+        val declarer = trace.declarers.single()
+        declarer.declare(listOf(delegates(Tracked("w", trace, winds = true, repeats = true, needed = yes))))
+        declarer.declare(listOf(delegates(Tracked("w", trace, winds = true, repeats = true, needed = no))))
+        assertEquals(2, trace.count("w update"))
+
+        declarer.declare(listOf(layoutOf(PlainLayout("only"))))
+        trace.nodes.single().finish()
+        awaitIdle()
+
+        assertEquals(2, trace.count("w update"))
+        assertEquals(1, trace.count("w detach"))
+    }
+
+    @Test
+    fun anIdleElementDetachesEvenWhenASiblingDemandThrowsInTheSameCallback() = runComposeSwingTest {
+        val trace = Trace()
+        var boom by mutableStateOf(false)
+        val yes: (NodeDemandScope) -> Boolean = { true }
+        val no: (NodeDemandScope) -> Boolean = { false }
+        val sibling: (NodeDemandScope) -> Boolean = { if (boom) error("sibling demand refused") else true }
+        setContent {
+            SwingNode(factory = { JLabel() }, modifier = SwingModifier then DeclaringElement(trace, emptyList()))
+        }
+        val declarer = trace.declarers.single()
+        declarer.declare(
+            listOf(delegates(Tracked("a", trace, winds = true, needed = yes), Tracked("b", trace, needed = sibling))),
+        )
+        declarer.declare(
+            listOf(delegates(Tracked("a", trace, winds = true, needed = no), Tracked("b", trace, needed = sibling))),
+        )
+        assertEquals(0, trace.count("a detach"))
+
+        boom = true
+        assertFailsWith<IllegalStateException> {
+            trace.nodes.first().finish()
+            awaitIdle()
+        }
+
+        assertEquals(1, trace.count("a detach"))
     }
 
     @Test
@@ -382,11 +494,15 @@ internal data class DeclaringElement(
     val trace: Trace,
     val steps: List<Step>,
     val tag: String = "d",
+    val needed: (NodeDemandScope) -> Boolean = Always,
+    override val repeats: Boolean = false,
 ) : SwingModifier.NodeElement<JLabel, DeclarerNode>() {
     override val targetType: Class<JLabel> get() = JLabel::class.java
     override val heldProperties: Set<String> get() = emptySet()
     override val key: Any get() = tag
     override val name: String get() = "declarer"
+
+    override fun needsNode(scope: NodeDemandScope): Boolean = needed(scope)
 
     override fun create(): DeclarerNode = DeclarerNode(trace, tag).also { trace.declarers += it }
 
@@ -422,7 +538,10 @@ internal data class Tracked(
     val writesName: String? = null,
     val writesText: String? = null,
     val listener: PropertyChangeListener? = null,
+    val winds: Boolean = false,
+    val needed: (NodeDemandScope) -> Boolean = Always,
     override val additive: Boolean = true,
+    override val repeats: Boolean = false,
     override val key: Any = Tracked::class.java,
 ) : SwingModifier.NodeElement<JLabel, TrackedNode>() {
     override val targetType: Class<JLabel> get() = JLabel::class.java
@@ -437,6 +556,8 @@ internal data class Tracked(
                 TextDescriptor.takeIf { writesText != null },
             )
 
+    override fun needsNode(scope: NodeDemandScope): Boolean = needed(scope)
+
     override fun create(): TrackedNode = TrackedNode(this).also { trace.nodes += it }
 
     override fun update(node: TrackedNode) {
@@ -449,6 +570,15 @@ internal data class Tracked(
 internal class TrackedNode(
     private val element: Tracked,
 ) : SwingModifier.ComponentNode<JLabel>() {
+    private var finished = !element.winds
+
+    override val isIdle: Boolean get() = finished
+
+    fun finish() {
+        finished = true
+        idle()
+    }
+
     override fun onAttach() {
         element.listener?.let { component.addPropertyChangeListener(it) }
         element.trace.events += "${element.tag} attach"
@@ -494,6 +624,35 @@ internal object ButtonOnly : SwingModifier.NodeElement<JButton, SwingModifier.Co
 
     override fun hashCode(): Int = System.identityHashCode(this)
 }
+
+private data class FlagProvider(
+    private val created: MutableList<FlagNode>,
+) : SwingModifier.NodeElement<JPanel, FlagNode>() {
+    override val targetType: Class<JPanel> get() = JPanel::class.java
+    override val heldProperties: Set<String> get() = emptySet()
+    override val name: String get() = "flagProvider"
+
+    override fun create(): FlagNode = FlagNode().also { created += it }
+
+    override fun update(node: FlagNode) = Unit
+}
+
+private class FlagNode :
+    SwingModifier.ComponentNode<JPanel>(),
+    TraversableNode {
+    var on = false
+        private set
+
+    override val traverseKey: Any get() = FlagKey
+
+    fun turnOn() {
+        on = true
+        invalidateBelow()
+    }
+}
+
+private val Always: (NodeDemandScope) -> Boolean = { true }
+private val FlagKey = Any()
 
 private fun writers(
     departing: Boolean,

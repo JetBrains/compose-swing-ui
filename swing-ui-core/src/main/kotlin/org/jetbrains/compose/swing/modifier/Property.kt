@@ -82,7 +82,7 @@ public fun <T : Component, V> SwingModifier.property(
  * and [alsoOverwrites] supplied when that node was created.
  */
 internal class PropertyElement<T : Component, V>(
-    private val descriptor: ComponentPropertyDescriptor<T, V>,
+    internal val descriptor: ComponentPropertyDescriptor<T, V>,
     internal val value: V,
     override val restores: RestorePolicy,
     internal val rewriteEvent: String?,

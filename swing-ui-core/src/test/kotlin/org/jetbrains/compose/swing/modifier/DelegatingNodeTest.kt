@@ -19,6 +19,7 @@ import org.jetbrains.compose.swing.node.Inset
 import org.jetbrains.compose.swing.node.InsetLayout
 import org.jetbrains.compose.swing.node.InsetNode
 import org.jetbrains.compose.swing.node.MeasuredAnywhere
+import org.jetbrains.compose.swing.node.NodeDemandScope
 import org.jetbrains.compose.swing.node.SwingApplier
 import org.jetbrains.compose.swing.node.SwingComponentNode
 import org.jetbrains.compose.swing.node.SwingNode
@@ -28,6 +29,7 @@ import org.jetbrains.compose.swing.node.currentValueOf
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
+import java.awt.Color
 import java.beans.PropertyChangeListener
 import javax.swing.JButton
 import javax.swing.JLabel
@@ -163,6 +165,102 @@ class DelegatingNodeTest {
     }
 
     @Test
+    fun aPropertyOnlyUpdateDoesNotReaskAStandingDelegatesDemand() = runComposeSwingTest {
+        var failDemand = false
+        val child =
+            DemandCheckedChild {
+                check(!failDemand) { "The standing delegate's demand was re-asked" }
+            }
+        var foreground by mutableStateOf(Color.RED)
+        setContent {
+            SwingNode(factory = ::JLabel, modifier = PropertyWriterWithChild(foreground, child))
+        }
+        val label = onNodeOfType<JLabel>()
+        label.assertProperty(Color.RED) { this.foreground }
+
+        failDemand = true
+        foreground = Color.BLUE
+        awaitIdle()
+
+        label.assertProperty(Color.BLUE) { this.foreground }
+    }
+
+    @Test
+    fun aPropertyOnlyUpdateDoesNotReaskAnEqualReplacementDelegatesDemand() = runComposeSwingTest {
+        var failDemand = false
+        val child =
+            DemandCheckedChild {
+                check(!failDemand) { "The equal delegate's demand was re-asked" }
+            }
+        var foreground by mutableStateOf(Color.RED)
+        setContent {
+            SwingNode(factory = ::JLabel, modifier = LabelDeclarationElement(listOf(child.copy()), foreground))
+        }
+        val label = onNodeOfType<JLabel>()
+        label.assertProperty(Color.RED) { this.foreground }
+
+        failDemand = true
+        foreground = Color.BLUE
+        awaitIdle()
+
+        label.assertProperty(Color.BLUE) { this.foreground }
+    }
+
+    @Test
+    fun aChangedDeclarationDoesNotReaskAnUnchangedSiblingDelegatesDemand() = runComposeSwingTest {
+        var failDemand = false
+        val child =
+            DemandCheckedChild {
+                check(!failDemand) { "The unchanged delegate's demand was re-asked" }
+            }
+        var name by mutableStateOf("first")
+        setContent {
+            SwingNode(factory = ::JLabel, modifier = LabelDeclarationElement(listOf(child, NameWriter(name))))
+        }
+        val label = onNodeOfType<JLabel>()
+        label.assertProperty("first") { this.name }
+
+        failDemand = true
+        name = "second"
+        awaitIdle()
+
+        label.assertProperty("second") { this.name }
+    }
+
+    @Test
+    fun aDelegateSkippedAfterAnEarlierAttachFailureKeepsItsNodeRequirement() = runComposeSwingTest {
+        val declarer = LabelDeclarationNode()
+        val modifier = LabelDeclarationElement(emptyList(), node = declarer)
+        var text by mutableStateOf("first")
+        setContent { SwingNode(factory = ::JLabel, modifier = modifier, update = { set(text) { this.text = it } }) }
+        val label = onNodeOfType<JLabel>().assertExists()
+        val listener = PropertyChangeListener { }
+        var failDemand = false
+        val child =
+            DemandCheckedChild(listener) {
+                check(!failDemand) { "The skipped delegate's demand was re-asked" }
+            }
+
+        val dormantListener = PropertyChangeListener { }
+        val dormant =
+            DemandCheckedChild(dormantListener, needed = false) {
+                check(!failDemand) { "The dormant delegate's demand was re-asked" }
+            }
+        val failure = assertFailsWith<IllegalStateException> { declarer.declare(listOf(FailingAttach, child, dormant)) }
+        assertEquals("The earlier delegate failed to attach", failure.message)
+        label.assertProperty(false) { listener in propertyChangeListeners }
+
+        failDemand = true
+        declarer.declare(listOf(child, dormant))
+        text = "second"
+        awaitIdle()
+
+        label.assertProperty(true) { listener in propertyChangeListeners }
+        label.assertProperty(false) { dormantListener in propertyChangeListeners }
+        label.assertTextEquals("second")
+    }
+
+    @Test
     fun aChangedDelegateDoesNotOverrideAnEqualLaterDelegate() = runComposeSwingTest {
         var first by mutableStateOf("a")
         setContent {
@@ -288,20 +386,44 @@ class DelegatingNodeTest {
         onNodeOfType<JLabel>().assertProperty("last") { name }
     }
 
+    @Test
+    fun aDeclaredElementThatNeedsNoNodeCreatesNone() = runComposeSwingTest {
+        val created = mutableListOf<ValueNode>()
+        setContent {
+            val element = ValueElement("unneeded", created, needed = false)
+            SwingNode(
+                factory = { JLabel() },
+                modifier = SwingModifier then LabelDeclarationElement(listOf(element)),
+            )
+        }
+
+        assertEquals(0, created.size)
+        onNodeOfType<JLabel>().assertProperty(null) { name }
+    }
+
     private data class LabelDeclarationElement(
         val elements: List<SwingModifier.NodeElement<*, *>>,
+        val foreground: Color? = null,
+        private val node: LabelDeclarationNode? = null,
     ) : SwingModifier.NodeElement<JLabel, LabelDeclarationNode>() {
         override val targetType: Class<JLabel> get() = JLabel::class.java
         override val heldProperties: Set<String> get() = emptySet()
         override val name: String get() = "declarer"
 
-        override fun create(): LabelDeclarationNode = LabelDeclarationNode()
+        override fun create(): LabelDeclarationNode = node ?: LabelDeclarationNode()
 
-        override fun update(node: LabelDeclarationNode) = node.declare(elements)
+        override fun update(node: LabelDeclarationNode) {
+            node.declare(elements)
+            foreground?.let(node::writeForeground)
+        }
     }
 
     private class LabelDeclarationNode : DelegatingNode<JLabel>() {
         fun declare(elements: List<SwingModifier.NodeElement<*, *>>) = declareElements(elements)
+
+        fun writeForeground(color: Color) {
+            declareProperties(listOf(ComponentProperty(ComponentProperties.foreground, color)))
+        }
     }
 
     private data class ListenerElement(
@@ -339,10 +461,13 @@ class DelegatingNodeTest {
     private data class ValueElement(
         val value: String,
         val created: MutableList<ValueNode>,
+        val needed: Boolean = true,
     ) : SwingModifier.NodeElement<JLabel, ValueNode>() {
         override val targetType: Class<JLabel> get() = JLabel::class.java
         override val heldProperties: Set<String> get() = emptySet()
         override val name: String get() = "valueElement"
+
+        override fun needsNode(scope: NodeDemandScope): Boolean = needed
 
         override fun create(): ValueNode = ValueNode().also { created.add(it) }
 
@@ -361,6 +486,66 @@ class DelegatingNodeTest {
         override fun onDetach() {
             component.name = original
         }
+    }
+
+    private data class PropertyWriterWithChild(
+        val foreground: Color,
+        val child: DemandCheckedChild,
+    ) : SwingModifier.NodeElement<JLabel, PropertyWriterWithChild.Node>() {
+        override val targetType: Class<JLabel> get() = JLabel::class.java
+        override val heldProperties: Set<String> get() = emptySet()
+        override val declaredValues: Map<String, Any?> get() = mapOf("foreground" to foreground, "child" to child)
+
+        override fun create(): Node = Node(child)
+
+        override fun update(node: Node) = node.write(foreground)
+
+        class Node(
+            private val child: DemandCheckedChild,
+        ) : DelegatingNode<JLabel>() {
+            override fun onAttach() = declareElements(listOf(child))
+
+            fun write(foreground: Color) {
+                declareProperties(listOf(ComponentProperty(ComponentProperties.foreground, foreground)))
+            }
+        }
+    }
+
+    private data class DemandCheckedChild(
+        val listener: PropertyChangeListener? = null,
+        val needed: Boolean = true,
+        val checkDemand: () -> Unit,
+    ) : SwingModifier.NodeElement<JLabel, SwingModifier.ComponentNode<JLabel>>() {
+        override val targetType: Class<JLabel> get() = JLabel::class.java
+        override val heldProperties: Set<String> get() = emptySet()
+        override val repeats: Boolean get() = true
+        override val declaredValues: Map<String, Any?> get() =
+            mapOf(
+                "listener" to listener,
+                "needed" to needed,
+                "checkDemand" to checkDemand,
+            )
+
+        override fun needsNode(scope: NodeDemandScope): Boolean {
+            checkDemand()
+            return needed
+        }
+
+        override fun create(): SwingModifier.ComponentNode<JLabel> =
+            listener?.let(::ListenerNode) ?: SwingModifier.ComponentNode()
+
+        override fun update(node: SwingModifier.ComponentNode<JLabel>) = Unit
+    }
+
+    private data object FailingAttach : SwingModifier.NodeElement<JLabel, SwingModifier.ComponentNode<JLabel>>() {
+        override val targetType: Class<JLabel> get() = JLabel::class.java
+        override val heldProperties: Set<String> get() = emptySet()
+
+        override fun create(): SwingModifier.ComponentNode<JLabel> = object : SwingModifier.ComponentNode<JLabel>() {
+            override fun onAttach(): Unit = error("The earlier delegate failed to attach")
+        }
+
+        override fun update(node: SwingModifier.ComponentNode<JLabel>) = Unit
     }
 
     private class DetachCallbackElement(

@@ -4,11 +4,18 @@ package org.jetbrains.compose.swing.modifier
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.jetbrains.compose.swing.node.Data
 import org.jetbrains.compose.swing.node.DelegatingNode
 import org.jetbrains.compose.swing.node.Inset
 import org.jetbrains.compose.swing.node.InsetLayout
 import org.jetbrains.compose.swing.node.InsetNode
+import org.jetbrains.compose.swing.node.Mark
+import org.jetbrains.compose.swing.node.MeasuringHost
+import org.jetbrains.compose.swing.node.MeasuringProtocol
+import org.jetbrains.compose.swing.node.NodeMark
 import org.jetbrains.compose.swing.node.SwingNode
+import org.jetbrains.compose.swing.node.tagsOf
+import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import javax.swing.JLabel
@@ -33,6 +40,93 @@ class DelegatedLayoutAfterCollapsedElementsTest {
         awaitIdle()
 
         assertEquals(listOf(7), layout.elementsOf(label).filterIsInstance<InsetNode>().map { it.amount })
+    }
+
+    @Test
+    fun anEmptyLayoutDeclarationKeepsItsPositionUntilWithdrawn() = runComposeSwingTest {
+        lateinit var declarer: LayoutPosition.Node
+        setContent {
+            SwingNode(factory = { MeasuringHost() }) {
+                SwingNode(factory = ::JLabel, modifier = LayoutPosition { declarer = it })
+            }
+        }
+        val host = onNodeOfType<MeasuringHost>()
+        host.assertProperty(emptyList<String>()) { recording.tagsOf(components.single()) }
+
+        declarer.addLater()
+        declarer.fill()
+        awaitIdle()
+
+        host.assertProperty(listOf("first", "later")) { recording.tagsOf(components.single()) }
+
+        declarer.withdraw()
+        awaitIdle()
+        host.assertProperty(listOf("later")) { recording.tagsOf(components.single()) }
+
+        declarer.fill()
+        awaitIdle()
+        host.assertProperty(listOf("later", "first")) { recording.tagsOf(components.single()) }
+    }
+
+    @Test
+    fun settlementDeliversDelegatedLayoutWithOuterParentData() = runComposeSwingTest {
+        val data = Data("data", slot = 2, parentProtocol = MeasuringProtocol)
+        val layout =
+            LayoutPosition {
+                it.addLater()
+                it.fill()
+            }
+        setContent {
+            SwingNode(factory = { MeasuringHost() }) {
+                SwingNode(factory = ::JLabel, modifier = data then layout)
+            }
+        }
+
+        onNodeOfType<MeasuringHost>().assertProperty(listOf("data") to listOf("first", "later")) {
+            val child = components.single()
+            recording.parentDataOf(child) to recording.tagsOf(child)
+        }
+    }
+
+    private data class LayoutPosition(
+        val attached: (Node) -> Unit,
+    ) : SwingModifier.NodeElement<JLabel, LayoutPosition.Node>() {
+        override val targetType: Class<JLabel> get() = JLabel::class.java
+        override val heldProperties: Set<String> get() = emptySet()
+
+        override fun create(): Node = Node(attached)
+
+        override fun update(node: Node) = Unit
+
+        class Node(
+            private val attached: (Node) -> Unit,
+        ) : DelegatingNode<JLabel>() {
+            override fun onAttach() {
+                declareLayoutElements(emptyList())
+                attached(this)
+            }
+
+            fun addLater() {
+                delegate(LaterLayout)
+            }
+
+            fun fill() = declareLayoutElements(listOf(Mark("first", 1, inheritable = false, MeasuringProtocol)))
+
+            fun withdraw() = declareLayoutElements(null)
+        }
+    }
+
+    private data object LaterLayout : SwingModifier.NodeElement<JLabel, LaterLayout.Node>() {
+        override val targetType: Class<JLabel> get() = JLabel::class.java
+        override val heldProperties: Set<String> get() = emptySet()
+
+        override fun create(): Node = Node()
+
+        override fun update(node: Node) = Unit
+
+        class Node : DelegatingNode<JLabel>() {
+            override fun onAttach() = declareLayoutElements(listOf(NodeMark("later")))
+        }
     }
 
     private data class InsetLayoutDeclaration(

@@ -4,21 +4,15 @@ package org.jetbrains.compose.swing.style
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
-import org.jetbrains.compose.swing.core.collectFailure
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
 import org.jetbrains.compose.swing.modifier.RestorePolicy
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.modifier.applyModifierDiff
 import org.jetbrains.compose.swing.node.CompositionLocalConsumerModifierNode
 import org.jetbrains.compose.swing.node.DelegatingNode
-import org.jetbrains.compose.swing.node.NodeHolder
-import org.jetbrains.compose.swing.node.ObservedChange
-import org.jetbrains.compose.swing.node.SwingCompositionOwner
-import org.jetbrains.compose.swing.node.SwingNodeHolder
+import org.jetbrains.compose.swing.node.NodeDemandScope
 import org.jetbrains.compose.swing.node.TraversableNode
 import org.jetbrains.compose.swing.node.findNearestAncestor
-import org.jetbrains.compose.swing.node.visitAncestorNodes
-import org.jetbrains.compose.swing.util.fastForEach
+import org.jetbrains.compose.swing.node.invalidateBelow
 import java.awt.Component
 import java.util.WeakHashMap
 
@@ -31,7 +25,11 @@ internal open class StyleElement<S : ComponentStyleScope, T>(
     val style: SwingStyle<S>,
     val state: T,
 ) : SwingModifier.NodeElement<Component, StyleNode>() {
-    override val key: Any get() = StyleElement::class.java
+    override val key: Class<StyleElement<*, *>> get() = StyleElement::class.java
+
+    open val inheritsStyleLocals: Boolean get() = true
+
+    override val repeats: Boolean get() = true
 
     override val targetType: Class<Component> get() = Component::class.java
 
@@ -45,6 +43,14 @@ internal open class StyleElement<S : ComponentStyleScope, T>(
     override val declaredValues: Map<String, Any?> get() = mapOf("style" to style, "kind" to kind, "state" to state)
 
     override fun create(): StyleNode = StyleNode(kind)
+
+    override fun needsNode(scope: NodeDemandScope): Boolean {
+        requireKindTarget(kind, scope.component)
+        // Asked through the scope whatever the answer, so a provider appearing above asks again and updates the node.
+        val nearest = scope.findNearestAncestor(StyleTraversalKey) as? StyleNode
+        val needed = style !== SwingStyle || !kind.defaultAppliesOnlyNestedStyles
+        return needed || hasPublisher(scope, nearest)
+    }
 
     override fun update(node: StyleNode) {
         node.resolve(this)
@@ -82,18 +88,6 @@ internal open class StyleElement<S : ComponentStyleScope, T>(
     override fun hashCode(): Int =
         31 * (31 * System.identityHashCode(kind) + style.hashCode()) + System.identityHashCode(state)
 }
-
-/** Gives each style declaration its own slot in modifier order. */
-internal class OrderedStyleElement<S : ComponentStyleScope, T>(
-    element: StyleElement<S, T>,
-    ordinal: Int,
-) : StyleElement<S, T>(element.kind, element.style, element.state) {
-    override val key: Any = StyleKey(ordinal)
-}
-
-private data class StyleKey(
-    val ordinal: Int,
-)
 
 /** Identifies style nodes during ancestor lookup. */
 internal data object StyleTraversalKey
@@ -241,7 +235,10 @@ internal class StyleNode(
             }
         val presenceChanged = published?.publish(nested, locals) == true
         val providesAll = published?.provides(AllComponents) ?: false
-        if (providedAll != providesAll || presenceChanged) holder?.refreshStylesBelow()
+        if (providedAll != providesAll) {
+            if (providesAll) provideImplicitElement(UnstyledKey) else withdrawImplicitElement(UnstyledKey)
+        }
+        if (presenceChanged) invalidateBelow()
         rememberResolve(element, resolving)
     }
 
@@ -258,7 +255,7 @@ internal class StyleNode(
         ownStyle = null
         kindScope = null
         declaresProperties = false
-        if (publication?.clear() == true) holder?.refreshStylesBelow()
+        if (publication?.clear() == true) invalidateBelow()
     }
 }
 
@@ -294,66 +291,28 @@ internal class PublishElement(
     class Node : SwingModifier.ComponentNode<Component>()
 }
 
-/** Whether this declaration would collect anything from its own style or from its ancestors. */
-internal fun StyleElement<*, *>.collectsNothingUnder(holder: SwingNodeHolder<*>): Boolean {
-    val unstyled = this === UnstyledStyleElement
-    if (!unstyled && (style !== SwingStyle || !kind.defaultAppliesOnlyNestedStyles)) return false
-    var hasPublisher = false
-    holder.visitAncestorNodes(StyleTraversalKey) { ancestor ->
-        check(ancestor is StyleNode) { "Style traversal key belongs to a style node" }
-        val publication = ancestor.publication
-        hasPublisher =
-            if (unstyled) publication?.provides(AllComponents) == true else publication?.hasPublication() == true
-        !hasPublisher
-    }
-    return !hasPublisher
-}
-
-private fun SwingNodeHolder<*>.refreshStylesBelow() {
-    val owner = owner ?: return
-    if (owner.isReleased || deactivated || modifierState?.attachingFresh == true) return
-    owner.updateBatch.observedChanges.enqueue(StyleRefresh(this, owner, includeRoot = false))
-    owner.updateBatch.observedChanges.awaitApply(owner)
-}
-
-internal fun NodeHolder.refreshMovedStyles(previousOwner: SwingCompositionOwner?) {
-    val owner = owner ?: return
-    if (owner.traversalKeys.hasNodes(StyleTraversalKey) ||
-        previousOwner?.traversalKeys?.hasNodes(StyleTraversalKey) == true
-    ) {
-        owner.updateBatch.observedChanges.enqueue(StyleRefresh(this, owner, includeRoot = true))
-    }
-}
-
-/** Rechecks which styles a subtree applies when its ancestor publications change. */
-private data class StyleRefresh(
-    override val holder: NodeHolder,
-    private val owner: SwingCompositionOwner,
-    private val includeRoot: Boolean,
-) : ObservedChange {
-    override fun run() {
-        refresh(holder, includeRoot)
-    }
-
-    private fun refresh(
-        node: NodeHolder,
-        include: Boolean,
-    ) {
-        if (node.owner !== owner || node.deactivated) return
-        var failure: Throwable? = null
-        if (include && node is SwingNodeHolder<*>) {
-            val state = node.modifierState
-            if (state != null && state.finished && node.isAttached) {
-                state.records?.fastForEach {
-                    if (it.isStanding && it.isAttached && it.node is StyleNode) it.needsUpdate = true
-                }
-                failure = collectFailure(failure) { node.applyModifierDiff(state.declared, declarationOnly = true) }
+/** Whether an ancestor style node provides blocks for [key], or anything where [key] is `null`; observed. */
+internal fun hasPublisher(
+    scope: NodeDemandScope,
+    nearest: StyleNode?,
+    key: NestedStyleKey<*>? = null,
+): Boolean {
+    if (nearest == null) return false
+    var found = nearest.publication.publishes(key)
+    if (!found) {
+        scope.traverseAncestors(StyleTraversalKey) {
+            if (it !== nearest) {
+                check(it is StyleNode) { "Style traversal key belongs to a style node" }
+                found = it.publication.publishes(key)
             }
+            !found
         }
-        node.children.fastForEach { child -> failure = collectFailure(failure) { refresh(child, include = true) } }
-        failure?.let { throw it }
     }
+    return found
 }
+
+private fun StylePublication?.publishes(key: NestedStyleKey<*>?): Boolean =
+    if (key == null) this?.publishesAnything() == true else this?.blocks(key).orEmpty().isNotEmpty()
 
 /**
  * The nested blocks and style locals one node provides, observed through values this publication owns: whether
@@ -376,8 +335,8 @@ internal class StylePublication {
         return state.value
     }
 
-    /** Whether there is anything to inherit without recording a snapshot read. */
-    fun hasPublication(): Boolean = keys.isNotEmpty() || Snapshot.withoutReadObservation { provided.value.isNotEmpty() }
+    private fun hasPublication(): Boolean =
+        keys.isNotEmpty() || Snapshot.withoutReadObservation { provided.value.isNotEmpty() }
 
     fun locals(): Map<String, ProvidedLocal> = provided.value
 

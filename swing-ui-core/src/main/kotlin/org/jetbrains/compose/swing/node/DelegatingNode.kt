@@ -9,27 +9,39 @@ import org.jetbrains.compose.swing.layout.ParentLayoutElement
 import org.jetbrains.compose.swing.layout.ParentLayoutNode
 import org.jetbrains.compose.swing.modifier.ComponentNodeRecord
 import org.jetbrains.compose.swing.modifier.DeclaredPropertyUpdate
+import org.jetbrains.compose.swing.modifier.DemandProbe
 import org.jetbrains.compose.swing.modifier.NodeRecord
 import org.jetbrains.compose.swing.modifier.PropertyFootprint
 import org.jetbrains.compose.swing.modifier.StagedProperties
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.SwingModifier.ComponentNode
 import org.jetbrains.compose.swing.modifier.SwingModifier.NodeElement
+import org.jetbrains.compose.swing.modifier.UnneededElement
 import org.jetbrains.compose.swing.modifier.WriteMode
 import org.jetbrains.compose.swing.modifier.WriterReplay
 import org.jetbrains.compose.swing.modifier.applyModifierDiff
 import org.jetbrains.compose.swing.modifier.checkedTarget
+import org.jetbrains.compose.swing.modifier.claimOccurrences
+import org.jetbrains.compose.swing.modifier.declaredElement
 import org.jetbrains.compose.swing.modifier.detachAndRemove
+import org.jetbrains.compose.swing.modifier.recordRepeated
 import org.jetbrains.compose.swing.modifier.requireSingleElementRole
+import org.jetbrains.compose.swing.modifier.settleDelegateDeclarations
 import org.jetbrains.compose.swing.util.fastAny
+import org.jetbrains.compose.swing.util.fastFilter
 import org.jetbrains.compose.swing.util.fastForEach
 import org.jetbrains.compose.swing.util.fastForEachIndexed
 import org.jetbrains.compose.swing.util.fastForEachReversed
+import org.jetbrains.compose.swing.util.fastMap
 import java.awt.Component
 
 /**
  * Base class for component nodes that declare other nodes and parent-layout elements at their position in the modifier.
- * Its delegates reset before it and detach in reverse declaration order.
+ * Its own properties apply before its delegates, which apply in declaration order. Delegates reset before this
+ * node and detach in reverse declaration order.
+ *
+ * When a component moves to another composition, retained delegates reattach with any replacement declarations
+ * from the delegator. Layout declared in a callback survives the move when the delegator keeps that declaration.
  */
 public open class DelegatingNode<T : Component> : ComponentNode<T>() {
     internal final override val delegatingNode: DelegatingNode<*> get() = this
@@ -46,11 +58,11 @@ public open class DelegatingNode<T : Component> : ComponentNode<T>() {
      */
     protected fun <C : Component, N : ComponentNode<C>> delegate(element: NodeElement<C, N>): N {
         element.requireSingleElementRole()
-        val holder = checkNotNull(holder) { "The delegating node is not attached" }
+        val holder = declarationHolder()
         checkedTarget(element, holder.component)
         val node = element.create()
         val key = if (element.additive) null else element.key
-        editDeclarations { add(ComponentNodeRecord(node, element, key, this@DelegatingNode)) }
+        editDeclarations(holder) { add(ComponentNodeRecord(node, element, key, this@DelegatingNode)) }
         return node
     }
 
@@ -66,9 +78,9 @@ public open class DelegatingNode<T : Component> : ComponentNode<T>() {
         element: NodeElement<C, N>,
     ) {
         element.requireSingleElementRole()
-        val holder = checkNotNull(holder) { "The delegating node is not attached" }
+        val holder = declarationHolder()
         checkedTarget(element, holder.component)
-        editDeclarations { update(node, element) }
+        editDeclarations(holder) { update(node, element) }
     }
 
     /**
@@ -87,11 +99,13 @@ public open class DelegatingNode<T : Component> : ComponentNode<T>() {
     }
 
     /**
-     * Declares [elements] as this node's delegates in the order given, replacing the elements it declared before. An
-     * element whose key and class match a declared one keeps its node, which is updated when the elements differ.
-     * New elements get nodes at their declared position and writes follow declaration order. Departed elements
-     * detach first, in reverse order. As in a modifier chain, one non-additive key keeps its last element.
-     * An incompatible target is refused after departures and before any new node attaches.
+     * Replaces this node's component declarations in the given order. Within this node, an element with the
+     * same key and class keeps its node. Unequal elements update their nodes, and equal elements skip the update.
+     * An element that needs no node holds none once any retiring node is idle.
+     *
+     * Departed delegates detach first, in reverse order. A refused target fails the declaration before any new
+     * delegate attaches. Departed delegates stay detached. Supply a valid declaration to recover.
+     *
      * Do not combine with [delegate] on one node.
      */
     protected fun declareElements(elements: List<NodeElement<*, *>>) {
@@ -100,27 +114,94 @@ public open class DelegatingNode<T : Component> : ComponentNode<T>() {
     }
 
     /**
-     * Declares layout among the delegates, replacing the layout it declared before, even if initially empty. With
-     * [declareElements], the layout sits after those of the elements declared before it in the same pass that remain
-     * declared; otherwise it keeps its place.
+     * Declares layout among the delegates. An empty list reserves its position. `null` withdraws the declaration and
+     * its position. With [declareElements], the layout sits after the elements declared before it in the same pass
+     * that remain declared. Otherwise it keeps its place.
+     *
+     * @param elements the layout elements to declare, or `null` to withdraw the declaration.
      */
-    protected fun declareLayoutElements(elements: List<ParentLayoutElement>) {
-        require(!elements.fastAny { it is ParentDataModifier || it is ParentLayoutNode }) {
+    protected fun declareLayoutElements(elements: List<ParentLayoutElement>?) {
+        require(elements?.fastAny { it is ParentDataModifier || it is ParentLayoutNode } != true) {
             "Declare layout elements or layout node elements. Parent data belongs in the modifier."
         }
-        editDeclarations { replaceLayout(elements, declarations.elementsDeclaredInCallback) }
+        val holder = declarationHolder()
+        editDeclarations(holder) {
+            val next =
+                if (elements == null) {
+                    withoutLayout()
+                } else {
+                    replaceLayout(elements, declarations.elementsDeclaredInCallback)
+                }
+            if (holder.declaration.hasRefusedLayout(this@DelegatingNode) &&
+                next.elements.firstOrNull { it is LayoutElements } ==
+                declarations.applied.elements.firstOrNull { it is LayoutElements }
+            ) {
+                holder.declaration.markLayoutDirty()
+            }
+            next
+        }
     }
 
-    private inline fun editDeclarations(edit: DelegateEntries.() -> DelegateEntries) {
+    /**
+     * Registers [block] to run once after this node's properties, delegates, and layout apply to its modifier.
+     * Ordinary Swing installation and the parent's initial layout registration can fail after [block] runs.
+     * Call while declaring them. Callbacks run in registration order, with a nested delegator's callbacks before
+     * the enclosing node's. A failure during declaration application skips its pending callbacks. Core reports inline
+     * callback failures to the thread's uncaught-exception handler. A callback that throws is not retried.
+     * When a changed virtual group defers layout, dependent callbacks run after the group publishes that layout.
+     * Keep this node's delegate and layout declarations fixed during its callbacks.
+     */
+    protected fun afterDeclarationsApply(block: () -> Unit) {
+        check(declarations.collecting) { "A declaration callback must be staged while collecting declarations" }
+        declarations.stageCompletion(block)
+    }
+
+    /**
+     * Called synchronously when Core refuses a delegate or layout declaration owned by this node. Departed delegates
+     * have detached and pending work and completions have been discarded. A combined layout failure notifies each
+     * owner whose layout change Core discarded. Property writes that preceded a layout refusal remain applied.
+     */
+    protected open fun onDeclarationsRefused() {}
+
+    internal fun notifyDeclarationsRefused() = onDeclarationsRefused()
+
+    private fun declarationHolder(): SwingNodeHolder<*> {
         val holder = checkNotNull(holder) { "The delegating node is not attached" }
+        val groups = holder.owner?.updateBatch?.changedGroups
+        check(groups?.completing !== this) {
+            "A declaration callback cannot change delegates or layout"
+        }
+        return holder
+    }
+
+    private inline fun editDeclarations(
+        holder: SwingNodeHolder<*> = declarationHolder(),
+        edit: DelegateEntries.() -> DelegateEntries,
+    ) {
         declarations.replace(declarations.incoming.edit())
         val state = checkNotNull(holder.modifierState)
         val modifier = state.settlingModifier
         if (!declarations.collecting && !state.applyingChain && modifier != null) {
-            runEveryStep(
-                { holder.applyModifierDiff(modifier, declarationOnly = true) },
-                { holder.owner?.deliverSnapshotChanges {} },
-            )
+            val owner = holder.owner
+            val batch = owner?.updateBatch
+            if (batch != null && holder.installation == null && batch.changedGroups.isPublishingFor(holder)) {
+                batch.observedChanges.enqueue(
+                    object : ObservedChange {
+                        override val holder = holder
+
+                        override fun run() {
+                            if (holder.owner === owner && holder.installation != null) {
+                                holder.settleDelegateDeclarations()
+                            }
+                        }
+                    },
+                )
+            } else {
+                runEveryStep(
+                    { holder.applyModifierDiff(modifier, declarationOnly = true) },
+                    { holder.owner?.deliverSnapshotChanges {} },
+                )
+            }
         }
     }
 
@@ -142,26 +223,71 @@ public open class DelegatingNode<T : Component> : ComponentNode<T>() {
         holder?.modifierState?.records?.fastAny { it.isStandingFor(null, this) && matches(it) } == true
 }
 
+/** Whether each declared element is the very instance of [other], so a record never keeps a stale equal one. */
+private fun DelegateEntries.sameInstances(other: DelegateEntries): Boolean {
+    elements.fastForEachIndexed { index, element ->
+        if (element !is LayoutElements && element !== other.elements[index]) return false
+    }
+    return true
+}
+
 /** Holds the declarations at one node's position and any replacement awaiting the chain walk. */
 internal class DelegatedDeclarations {
-    private var applied = DelegateEntries()
+    var applied = DelegateEntries.Empty
+        private set
     private var pending: DelegateEntries? = null
     private var properties: StagedProperties? = null
+    private var completions: List<() -> Unit>? = null
     var collecting = false
         private set
 
     var elementsDeclaredInCallback = false
 
     val incoming: DelegateEntries get() = pending ?: applied
+
+    val forExpansion: DelegateEntries?
+        get() = incoming.takeIf { it.hasEffectiveElements || hasPending || hasCompletion }
+
     val hasPending: Boolean get() = pending != null
+    val hasCompletion: Boolean get() = completions != null
+
     val hasLayout: Boolean get() = applied.hasLayout
     val hasStagedProperties: Boolean get() = properties != null
+    val hasStagedWork: Boolean get() = hasPending || hasCompletion || hasStagedProperties
 
     fun replace(entries: DelegateEntries) {
-        if (entries != incoming) pending = entries.takeUnless { it == applied }
+        if (entries != incoming || !entries.sameInstances(incoming)) {
+            pending = if (entries == applied && entries.sameInstances(applied) && !hasCompletion) null else entries
+        }
     }
 
-    fun accept(entries: DelegateEntries) {
+    fun stageCompletion(block: () -> Unit) {
+        completions = completions?.plus(block) ?: listOf(block)
+        if (pending == null) pending = applied
+    }
+
+    inline fun complete(
+        flushLayout: () -> Unit,
+        run: (List<() -> Unit>) -> Unit,
+    ) {
+        val blocks = completions ?: return
+        if (hasPending) return
+        flushLayout()
+        completions = null
+        run(blocks)
+        check(!hasPending) { "A declaration callback cannot change delegates or layout" }
+    }
+
+    fun acceptEmpty() {
+        val entries = pending ?: return
+        if (!applied.hasEffectiveElements && !entries.hasEffectiveElements) accept(entries)
+    }
+
+    fun accept(
+        entries: DelegateEntries,
+        demand: List<DemandProbe> = emptyList(),
+    ) {
+        if (entries.demand !== demand) entries.demand = demand
         applied = entries
         if (pending === entries) pending = null
     }
@@ -170,17 +296,24 @@ internal class DelegatedDeclarations {
     fun discard() {
         pending = null
         properties = null
+        completions = null
     }
 
     fun clear() {
-        applied = DelegateEntries()
-        pending = null
-        properties = null
+        applied = DelegateEntries.Empty
+        discard()
     }
 
-    fun removeFailedRecord(record: NodeRecord<*, *>) {
-        applied = applied.withoutRecord(record)
-        pending = pending?.withoutRecord(record)
+    fun removeFailedRecord(
+        record: NodeRecord<*, *>,
+        rejectedReplacement: Boolean = false,
+    ) {
+        if (rejectedReplacement) {
+            applied = applied.withoutDeparted(record)
+        } else {
+            applied = applied.withoutRecord(record)
+            pending = pending?.withoutRecord(record)
+        }
     }
 
     fun stage(staged: StagedProperties) {
@@ -195,6 +328,7 @@ internal class DelegatedDeclarations {
         collecting = true
         val previous = pending
         val staged = properties
+        val afterApply = completions
         var completed = false
         try {
             return block().also { completed = true }
@@ -204,6 +338,7 @@ internal class DelegatedDeclarations {
             if (!completed) {
                 pending = previous
                 properties = staged
+                completions = afterApply
             }
         }
     }
@@ -235,25 +370,27 @@ internal data class DelegateEntries(
     val explicit: List<ComponentNodeRecord<*, *>> = emptyList(),
     val declarative: Boolean = false,
 ) {
+    companion object {
+        val Empty = DelegateEntries()
+        private val EmptyDeclarative = DelegateEntries(declarative = true)
+        private val EmptyLayoutElements = listOf(LayoutElements(emptyList()))
+        private val EmptyLayout = DelegateEntries(EmptyLayoutElements)
+        private val EmptyDeclarativeLayout = DelegateEntries(EmptyLayoutElements, declarative = true)
+    }
+
+    var demand: List<DemandProbe> = emptyList()
+
     val hasLayout: Boolean get() = elements.fastAny { it is LayoutElements && it.values.isNotEmpty() }
+    val hasEffectiveElements: Boolean get() = elements.fastAny { it !is LayoutElements || it.values.isNotEmpty() }
 
     fun replaceElements(incoming: List<NodeElement<*, *>>): DelegateEntries {
         check(explicit.isEmpty()) { "Use either declareElements or delegate on one node." }
         val layout = elements.firstOrNull { it is LayoutElements }
-        if (layout == null) return DelegateEntries(incoming.toList(), declarative = true)
+        if (layout == null) {
+            return if (incoming.isEmpty()) EmptyDeclarative else DelegateEntries(incoming.toList(), declarative = true)
+        }
         val preceding = elements.takeWhile { it !== layout }
-        val last =
-            incoming.indices.lastOrNull { index ->
-                val element = incoming[index]
-
-                fun sameDeclaration(other: SwingModifier.Element) =
-                    other is NodeElement<*, *> && other.javaClass === element.javaClass &&
-                        other.additive == element.additive &&
-                        if (element.additive) other == element else other.key == element.key
-                // An additive element is matched by occurrence: one beyond those that preceded the layout is new.
-                val occurrence = if (element.additive) incoming.take(index + 1).count(::sameDeclaration) else 1
-                preceding.count(::sameDeclaration) >= occurrence
-            } ?: -1
+        val last = lastPrecedingElementIndex(incoming, preceding)
         val ordered =
             buildList {
                 if (last < 0) add(layout)
@@ -265,12 +402,48 @@ internal data class DelegateEntries(
         return DelegateEntries(ordered, declarative = true)
     }
 
+    private fun lastPrecedingElementIndex(
+        incoming: List<NodeElement<*, *>>,
+        preceding: List<SwingModifier.Element>,
+    ): Int {
+        val precedingOccurrences = claimOccurrences(preceding)
+        val incomingOccurrences = claimOccurrences(incoming)
+        return incoming.indices.lastOrNull { index ->
+            val element = incoming[index]
+
+            fun sameDeclaration(other: SwingModifier.Element) =
+                other is NodeElement<*, *> && other.javaClass === element.javaClass &&
+                    other.additive == element.additive && other.recordRepeated == element.recordRepeated &&
+                    if (element.additive) other == element else other.key == element.key
+            if (element.recordRepeated) {
+                val occurrence = incomingOccurrences?.get(index) ?: 0
+                preceding.fastForEachIndexed { precedingIndex, other ->
+                    if (sameDeclaration(other) && (precedingOccurrences?.get(precedingIndex) ?: 0) == occurrence) {
+                        return@lastOrNull true
+                    }
+                }
+                false
+            } else {
+                val occurrence = if (element.additive) incoming.take(index + 1).count(::sameDeclaration) else 1
+                preceding.count(::sameDeclaration) >= occurrence
+            }
+        } ?: -1
+    }
+
     fun replaceLayout(
         incoming: List<ParentLayoutElement>,
         afterComponents: Boolean,
     ): DelegateEntries {
-        val layout = LayoutElements(incoming.toList())
         val index = elements.indexOfFirst { it is LayoutElements }
+        val emptyReplacement =
+            when {
+                incoming.isNotEmpty() -> null
+                elements.isNotEmpty() && (index != 0 || elements.size != 1) -> null
+                declarative -> EmptyDeclarativeLayout
+                else -> EmptyLayout
+            }
+        if (emptyReplacement != null) return emptyReplacement
+        val layout = LayoutElements(incoming.toList())
         val ordered = elements.toMutableList()
         if (index < 0 || afterComponents) {
             if (index >= 0) ordered.removeAt(index)
@@ -279,6 +452,15 @@ internal data class DelegateEntries(
             ordered[index] = layout
         }
         return copy(elements = ordered)
+    }
+
+    fun withoutLayout(): DelegateEntries {
+        val index = elements.indexOfFirst { it is LayoutElements }
+        return when {
+            index < 0 -> this
+            elements.size == 1 -> if (declarative) EmptyDeclarative else Empty
+            else -> copy(elements = elements.toMutableList().also { it.removeAt(index) })
+        }
     }
 
     fun add(record: ComponentNodeRecord<*, *>): DelegateEntries {
@@ -337,6 +519,69 @@ internal data class DelegateEntries(
     private fun elementIndex(position: Int): Int {
         var next = 0
         return elements.indexOfFirst { it is NodeElement<*, *> && next++ == position }
+    }
+}
+
+private fun DelegateEntries.withoutDeparted(record: NodeRecord<*, *>): DelegateEntries {
+    val element = record.element
+    val remaining =
+        when {
+            element is ParentLayoutElement -> {
+                val remaining =
+                    elements.fastMap { entry ->
+                        if (entry is LayoutElements) {
+                            LayoutElements(
+                                entry.values.fastFilter { it !== element },
+                            )
+                        } else {
+                            entry
+                        }
+                    }
+                copy(elements = remaining)
+            }
+
+            !declarative -> {
+                withoutRecord(record)
+            }
+
+            record.repeated -> {
+                withoutRepeated(record as ComponentNodeRecord<*, *>)
+            }
+
+            record.key != null -> {
+                val remaining =
+                    elements.fastFilter {
+                        val declared = it.declaredElement()
+                        declared == null || declared.additive || declared.repeats || declared.key != record.key
+                    }
+                copy(elements = remaining)
+            }
+
+            else -> {
+                val position = elements.indexOfLast { it === element }
+                if (position < 0) this else copy(elements = elements.toMutableList().also { it.removeAt(position) })
+            }
+        }
+    if (remaining !== this && demand.isNotEmpty()) remaining.demand = demand.withoutDemandFor(record)
+    return remaining
+}
+
+private fun List<DemandProbe>.withoutDemandFor(record: NodeRecord<*, *>): List<DemandProbe> =
+    if (record is ComponentNodeRecord<*, *>) fastFilter { !it.matches(record.element, record.occurrence) } else this
+
+private fun DelegateEntries.withoutRepeated(record: ComponentNodeRecord<*, *>): DelegateEntries {
+    var occurrence = 0
+    val position =
+        elements.indexOfFirst {
+            val element = it.declaredElement()
+            element != null && !element.additive && element.repeats && element.key == record.key &&
+                occurrence++ == record.occurrence
+        }
+    // Keep the occurrence of later live delegates until the owner supplies a new list.
+    return if (position < 0) {
+        this
+    } else {
+        copy(elements = elements.toMutableList().also { it[position] = UnneededElement(record.element) })
     }
 }
 

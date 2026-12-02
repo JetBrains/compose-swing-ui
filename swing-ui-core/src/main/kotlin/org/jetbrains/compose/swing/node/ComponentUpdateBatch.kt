@@ -125,8 +125,7 @@ internal class ComponentUpdateBatch {
                 try {
                     observedChanges
                         .drain(observedFailure) { refreshBeforeSettle ->
-                            val changed = changedGroups.take()
-                            if (changed != null) {
+                            changedGroups.publish { changed ->
                                 publicationFailure = collectFailure(null) { publish(changed, refreshBeforeSettle) }
                             }
                         }?.let(::reportUncaught)
@@ -258,6 +257,10 @@ internal class ChangedGroups {
     val hosts: List<SwingNodeHolder<*>> get() = hostList
 
     private val hostList = ArrayList<SwingNodeHolder<*>>()
+    private var completions: GroupDeclarationCompletions? = null
+    private var publishing: TakenGroups? = null
+
+    val completing: DelegatingNode<*>? get() = publishing?.completions?.completing
 
     val isPending: Boolean get() = pending.isNotEmpty()
 
@@ -285,6 +288,39 @@ internal class ChangedGroups {
      */
     fun await(node: NodeHolder): Boolean = pending.isNotEmpty() && node.parent?.composedInAnyOf(pending) == true
 
+    fun completionQueue(
+        child: SwingNodeHolder<*>,
+        dependsOnPlacement: Boolean,
+    ): GroupDeclarationCompletions? =
+        if (await(child)) {
+            if (dependsOnPlacement) {
+                completions ?: GroupDeclarationCompletions().also { completions = it }
+            } else {
+                completions?.takeIf { it.hasCallbacksFor(child) }
+            }
+        } else {
+            publishing?.completions?.takeIf {
+                it.hasCallbacksFor(child) || (dependsOnPlacement && waitsToPublishLayout(child))
+            }
+        }
+
+    fun isPublishingFor(child: SwingNodeHolder<*>): Boolean {
+        val groups = publishing?.groups ?: return false
+        return child.parent?.composedInAnyOf(groups) == true
+    }
+
+    fun waitsToPublishLayout(child: SwingNodeHolder<*>): Boolean =
+        await(child) || (child.awaitingAttachment && isPublishingFor(child))
+
+    fun placed(child: SwingNodeHolder<*>) {
+        publishing?.completions?.placed(child)
+    }
+
+    fun discardCompletions(child: SwingNodeHolder<*>) {
+        completions?.discard(child)
+        publishing?.completions?.discard(child)
+    }
+
     /** Includes the destination hosts of groups that moved after their declarations changed. */
     fun includeCurrentHosts() {
         pending.fastForEach { group ->
@@ -298,16 +334,23 @@ internal class ChangedGroups {
         if (recordedHosts.add(host)) hostList += host
     }
 
-    /** Takes out the groups and the hosts to settle, or returns `null` where there are none. */
-    fun take(): TakenGroups? {
-        if (pending.isEmpty()) return null
-        val taken = TakenGroups(pending.toList(), hostList.toList())
+    /** Releases the placement wait before publishing the group declarations the batch has taken. */
+    fun publish(publish: (TakenGroups) -> Unit) {
+        if (pending.isEmpty()) return
+        val taken = TakenGroups(pending.toList(), hostList.toList(), completions)
         clear()
-        return taken
+        val previous = publishing
+        publishing = taken
+        try {
+            publish(taken)
+        } finally {
+            publishing = previous
+        }
     }
 
     /** Forgets what was recorded. */
     fun clear() {
+        completions = null
         if (pending.isEmpty()) return
         pending.clear()
         hostList.clear()
@@ -323,4 +366,54 @@ internal class ChangedGroups {
 internal class TakenGroups(
     val groups: List<VirtualNodeHolder>,
     val hosts: List<SwingNodeHolder<*>>,
+    val completions: GroupDeclarationCompletions?,
 )
+
+/** Completions whose layout reaches a child's parent in the group effect. */
+internal class GroupDeclarationCompletions {
+    private val waiting = IdentityHashMap<SwingNodeHolder<*>, ArrayDeque<Completion>>()
+    private val placed = ArrayList<SwingNodeHolder<*>>()
+
+    var completing: DelegatingNode<*>? = null
+        private set
+
+    fun hasCallbacksFor(child: SwingNodeHolder<*>): Boolean = waiting.containsKey(child)
+
+    fun enqueue(
+        child: SwingNodeHolder<*>,
+        owner: DelegatingNode<*>,
+        complete: () -> Unit,
+    ) {
+        waiting.getOrPut(child, ::ArrayDeque).addLast(Completion(owner, complete))
+    }
+
+    fun placed(child: SwingNodeHolder<*>) {
+        if (child in waiting) placed += child
+    }
+
+    /** Runs the callbacks whose children published, even when a later child's placement threw. */
+    fun completePlaced() {
+        try {
+            placed.fastForEach { child ->
+                val callbacks = waiting[child] ?: return@fastForEach
+                while (true) {
+                    val entry = callbacks.removeFirstOrNull() ?: break
+                    completing = entry.owner
+                    entry.complete()
+                }
+                waiting.remove(child)
+            }
+        } finally {
+            completing = null
+        }
+    }
+
+    fun discard(child: SwingNodeHolder<*>) {
+        waiting.remove(child)?.clear()
+    }
+
+    private class Completion(
+        val owner: DelegatingNode<*>,
+        val complete: () -> Unit,
+    )
+}

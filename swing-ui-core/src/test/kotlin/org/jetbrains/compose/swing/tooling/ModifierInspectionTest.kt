@@ -31,6 +31,7 @@ import org.jetbrains.compose.swing.modifier.interaction.orderedFocusTraversal
 import org.jetbrains.compose.swing.modifier.keyboard.onKeyStroke
 import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
 import org.jetbrains.compose.swing.modifier.listener.mouseListener
+import org.jetbrains.compose.swing.node.NodeDemandScope
 import org.jetbrains.compose.swing.node.SwingComponentNode
 import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.setContent
@@ -122,6 +123,19 @@ class ModifierInspectionTest {
             emptyList<String>(),
             "a modifier-free label under no publisher carries no style slot in its inspected chain",
         ) { declaredChain().map { it.first } }
+    }
+
+    @Test
+    fun aDeclarationThatNeedsNoNodeIsOmittedFromTheChain() = runComposeSwingTest {
+        isDebugInspectorInfoEnabled = true
+        setContent {
+            Label(text = "hello", modifier = SwingModifier.testTag(CHAIN_LABEL_TAG) then NoNodeElement)
+        }
+
+        onNodeWithTag(CHAIN_LABEL_TAG).assertProperty(
+            listOf("testTag"),
+            "the inspected chain omits declarations that hold no node",
+        ) { callerChain().map { it.first } }
     }
 
     @Test
@@ -448,6 +462,20 @@ private class UnnamedElement : SwingModifier.NodeElement<Component, SwingModifie
     override fun update(node: SwingModifier.ComponentNode<Component>): Unit = Unit
 
     override fun equals(other: Any?): Boolean = other is UnnamedElement
+
+    override fun hashCode(): Int = javaClass.hashCode()
+}
+
+private object NoNodeElement : SwingModifier.NodeElement<Component, SwingModifier.ComponentNode<Component>>() {
+    override val targetType: Class<Component> get() = Component::class.java
+
+    override fun needsNode(scope: NodeDemandScope): Boolean = false
+
+    override fun create(): SwingModifier.ComponentNode<Component> = SwingModifier.ComponentNode()
+
+    override fun update(node: SwingModifier.ComponentNode<Component>): Unit = Unit
+
+    override fun equals(other: Any?): Boolean = this === other
 
     override fun hashCode(): Int = javaClass.hashCode()
 }

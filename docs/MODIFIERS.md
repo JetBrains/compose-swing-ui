@@ -44,14 +44,11 @@ fun SearchPanel(
 
 A property element, such as a client property, writes one value. An additive element, such as a listener, installs something. A [parent declaration](#parent-declarations) depends on the component's immediate parent.
 
-A property of the component itself - a color, a font, an icon, a size - is not a modifier element. The component's `style` sets it, and a style writes after the modifier; see [Style or modifier](STYLES.md#style-or-modifier).
-
 A modifier is immutable, and two modifiers built the same way from equal elements are equal, so one built in place on every pass matches the previous pass. Reuse is a builder function: an extension that appends the elements. [Scoped modifiers](FOUNDATION.md#scoped-modifiers) shows one that declares a scope.
 
 When a modifier binds a handle to a component, create a separate handle for each component that needs one. For example, a popup anchor targets one component. Applying the same anchor to two components leaves only one target for the popup.
 
 ## Order and merge
-
 
 - **Last wins.** A later property element of the same type replaces an earlier one and takes its place in the order. Where two different elements write the same widget property - a whole geometry and one axis of it - the later declaration stands.
 - **Additive elements accumulate.** Two listeners from the same builder both install and both fire.
@@ -70,7 +67,6 @@ Compare a field that the node registers (a listener or a binding) with `===`, an
 
 Make the whole element equal only to itself (`this === other`) only for a write that must be redone on every pass. Declare an element that carries nothing as an `object`: the same instance is reused every pass and applies once.
 
-
 When a property writer changes, moves, enters or leaves, later property writers can write again even when their elements are equal. This preserves declaration order when they write the same property. For direct writes, a nonempty `heldProperties` set marks an element as a writer. Give an element that only registers a listener an empty set so replacing the listener leaves later writers alone. An equal listener element is skipped.
 
 ### Keyed and additive elements
@@ -79,24 +75,23 @@ A property element - `additive` left at its default `false` - is identified by i
 
 Two different elements of one key in one chain resolve to the later one. A component that holds exactly one value of a kind (`popupAnchor`, `buttonGroup`) refuses a second, different declaration instead: composing it fails, naming the binding, while equal declarations are one. A different element on a later recomposition replaces the previous one either way.
 
+A non-additive element with `repeats = true` matches by occurrence of its key, counting declarations that currently need no node. Reusing the node also requires the same element class. Additive elements match by occurrence of their class.
+
+### Nodes on demand
+
+An element decides whether it needs a node with `needsNode(scope)`.
+
+Call `provideImplicitElement(key)` to declare an implicit element on descendants.
+
+When the answer turns `false` for an element holding a node, the node gets one more `update`, so it can start an exit. While it winds down, the node keeps the layout elements it declared to its parent.
 
 A `styleable` may appear more than once. An empty style clears that declaration's contribution. Removing a later declaration restores the earlier declaration's value for overlapping properties. [When a style runs](STYLES.md#when-a-style-runs) says when a style is written again.
-
-### What is kept and what is replaced
-
 
 ## Node lifecycle
 
 A node is the stateful object an element creates for one component: a `ComponentNode` for an element that writes to the component, or a `ParentLayoutNode` for a declaration its parent reads (see [Parent declarations](#parent-declarations)).
 
-A node is created by its element's `create()`, once per slot. Its callbacks then run in this order:
-
-1. `onAttach()`, as the node attaches;
-3. `onReset()`, only when the component is reused for different content or deactivated;
-4. `onDetach()`, as the node detaches.
-
 A node is attached from before `onAttach()` runs until after `onDetach()` returns, and `isAttached` says so. The [node capabilities](#node-capabilities) are available only in between.
-
 
 Core runs `onAttach()`, `update(node)` and `onReset()` in declaration order. It runs `onDetach()` and releases properties in reverse order. From a lifecycle callback, `visitDeclaredNodes` can see attached additive and layout peers whose callbacks are still pending.
 
@@ -104,9 +99,7 @@ A reused component creates every node again from the next modifier applied to it
 
 ### Delegating nodes
 
-Use `DelegatingNode` to keep component and layout declarations together at one position in the modifier. Its own properties apply first, then its delegates in declaration order. `declareElements` supplies the component elements as a list.
-
-Use `declareLayoutElements` to replace the delegator's layout declarations as a list. A plain layout element reaches the parent directly. A `ParentLayoutNodeElement` reaches the parent through its attached node. A later non-additive declaration of the same key takes precedence.
+Use `DelegatingNode` to keep component and layout declarations together at one position in the modifier. Its own properties apply first, then its delegates in declaration order. `declareElements` supplies the component elements as a list. With `declareLayoutElements`, an empty list reserves a position for layout and `null` gives up that position.
 
 ### Rebuilding with `key`
 

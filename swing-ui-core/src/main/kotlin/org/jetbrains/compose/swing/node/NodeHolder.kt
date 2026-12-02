@@ -24,7 +24,7 @@ internal sealed interface NodeHolder : ComposeNodeLifecycleCallback {
      * A child is in this list from the moment the applier takes it in, which for a relocated child, or a child of
      * a group not placed yet, is before its component is attached - see [attachmentWait].
      */
-    val children: MutableList<NodeHolder>
+    val children: List<NodeHolder>
 
     /**
      * What this node waits for before it is attached; see [AttachmentWait].
@@ -289,6 +289,18 @@ internal fun NodeHolder.moveChildrenTo(
 internal val NodeHolder.attachedToHost: Boolean
     get() = !awaitingAttachment && !deactivated
 
+/** This node's [children] for an applier mutation, allocated when first needed. */
+internal fun NodeHolder.mutableChildren(): MutableList<NodeHolder> =
+    when (this) {
+        is SwingNodeHolder<*> -> {
+            childList.entries ?: ArrayList<NodeHolder>().also { childList = SwingNodeHolder.ChildList(it) }
+        }
+
+        is VirtualNodeHolder -> {
+            children
+        }
+    }
+
 /**
  * Inserts [child] into the composition list and updates its host's projection before attachment.
  *
@@ -301,7 +313,8 @@ internal fun NodeHolder.insertChild(
 ) {
     val host = componentHost
     val projection = if (this === host) host.childProjection else null
-    children.add(index, child)
+    mutableChildren().add(index, child)
+    owner?.demandOrder?.topologyChanged()
     if (projection != null) {
         child.insertIn(projection)
     } else {
@@ -322,7 +335,10 @@ internal fun NodeHolder.removeChildren(
         if (this === componentHost) child.removeFrom(componentHost.childProjection)
         if (child.parent === this) child.parent = null
     }
-    children.subList(index, index + count).clear()
+    if (count != 0) {
+        mutableChildren().subList(index, index + count).clear()
+        owner?.demandOrder?.topologyChanged()
+    }
     if (this !== componentHost) componentHost.childProjection.invalidate()
 }
 
@@ -342,9 +358,10 @@ internal fun NodeHolder.moveChildren(
     val projection = if (this === componentHost) componentHost.childProjection else null
     val target = if (from > to) to else to - count
     Collections.rotate(
-        children.subList(minOf(from, target), maxOf(from + count, to)),
+        mutableChildren().subList(minOf(from, target), maxOf(from + count, to)),
         if (from > to) count else -count,
     )
+    owner?.demandOrder?.topologyChanged()
     if (projection != null) {
         projection.childrenChanged()
     } else {

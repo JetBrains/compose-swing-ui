@@ -9,6 +9,7 @@ import org.jetbrains.compose.swing.node.DelegatingNode
 import org.jetbrains.compose.swing.node.Inset
 import org.jetbrains.compose.swing.node.InsetLayout
 import org.jetbrains.compose.swing.node.InsetNode
+import org.jetbrains.compose.swing.node.MeasuredAnywhere
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
@@ -51,6 +52,31 @@ class DelegatedLayoutAfterRejectedPassTest {
         assertEquals(listOf(7, 5), amountsOf(layout, label))
     }
 
+    @Test
+    fun aRefusedLayoutReplacementDetachesDepartedComponentDelegates() = runComposeSwingTest {
+        val child = CountingChild()
+        var refuse by mutableStateOf(false)
+        setContent {
+            SwingNode(factory = { JPanel() }) {
+                SwingNode(
+                    factory = { JLabel() },
+                    modifier =
+                        SwingModifier then
+                            DelegateDeclarationElement(
+                                elements = if (refuse) emptyList() else listOf(child),
+                                layout = if (refuse) listOf(MeasuredAnywhere) else emptyList(),
+                            ),
+                )
+            }
+        }
+        assertEquals(1, child.node.attaches, "the listener delegate is attached before the refused update")
+
+        refuse = true
+        assertFailsWith<IllegalStateException> { awaitIdle() }
+
+        assertEquals(1, child.node.detaches, "the departed delegate detaches although its layout was refused")
+    }
+
     private fun amountsOf(
         layout: InsetLayout,
         label: JLabel,
@@ -76,6 +102,34 @@ class DelegatedLayoutAfterRejectedPassTest {
         ) {
             declareElements(elements)
             declareLayoutElements(layout)
+        }
+    }
+
+    private class CountingChild : SwingModifier.NodeElement<JLabel, CountingNode>() {
+        val node = CountingNode()
+        override val targetType: Class<JLabel> get() = JLabel::class.java
+        override val heldProperties: Set<String> get() = emptySet()
+        override val name: String get() = "listener"
+
+        override fun create(): CountingNode = node
+
+        override fun update(node: CountingNode) = Unit
+
+        override fun equals(other: Any?): Boolean = other === this
+
+        override fun hashCode(): Int = System.identityHashCode(this)
+    }
+
+    private class CountingNode : SwingModifier.ComponentNode<JLabel>() {
+        var attaches = 0
+        var detaches = 0
+
+        override fun onAttach() {
+            attaches++
+        }
+
+        override fun onDetach() {
+            detaches++
         }
     }
 

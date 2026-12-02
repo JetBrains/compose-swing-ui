@@ -6,13 +6,16 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.jetbrains.compose.swing.modifier.listener.propertyChangeListener
 import org.jetbrains.compose.swing.node.CompositionLocalConsumerModifierNode
 import org.jetbrains.compose.swing.node.DelegatingNode
 import org.jetbrains.compose.swing.node.SwingComponentNode
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.currentValueOf
+import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
+import java.awt.Color
 import javax.swing.JLabel
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -107,6 +110,30 @@ class DelegateReplayTest {
         awaitIdle()
 
         assertEquals("later", label.name)
+    }
+
+    @Test
+    fun aLaterForegroundWriterWinsOnFirstMountAndRemovalRestoresTheOriginal() = runComposeSwingTest {
+        val colors = mutableListOf<Color>()
+        val descriptor = ComponentProperties.foreground
+        val listener = SwingModifier.propertyChangeListener("foreground") { colors += it.newValue as Color }
+        val chain = listener then AttachDeclarer then SwingModifier.property(descriptor, Color.BLUE)
+        var modifier by mutableStateOf<SwingModifier>(chain)
+        setContent {
+            SwingNode(
+                factory = {
+                    JLabel().apply { foreground = Color.BLACK }
+                },
+                modifier = modifier,
+            )
+        }
+
+        onNodeOfType<JLabel>().assertProperty(Color.BLUE) { foreground }
+        assertEquals(listOf(Color.RED, Color.BLUE), colors)
+
+        modifier = listener
+        awaitIdle()
+        onNodeOfType<JLabel>().assertProperty(Color.BLACK) { foreground }
     }
 
     private class ListeningLabel :

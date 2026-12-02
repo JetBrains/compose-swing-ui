@@ -1,79 +1,52 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.modifier
 
-import androidx.compose.runtime.CompositionContext
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.setValue
-import org.jetbrains.compose.swing.core.OnDemandComposition
+import org.jetbrains.compose.swing.node.CompositionLocalConsumerModifierNode
 import org.jetbrains.compose.swing.node.DelegatingNode
 import org.jetbrains.compose.swing.node.SwingNode
+import org.jetbrains.compose.swing.node.currentValueOf
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import javax.swing.JButton
 import javax.swing.JLabel
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+private val LocalRefuseDelegate = compositionLocalOf { false }
 
 class RefusingDelegatorWriterRetryTest {
-    @Test
-    fun anOuterPassRetriesEqualElementsAfterASettleRefusal() = runComposeSwingTest {
-        lateinit var parent: CompositionContext
-        setContent { parent = rememberCompositionContext() }
-        var replace by mutableStateOf(false)
-        var append by mutableStateOf(false)
-        val declarers = mutableListOf<RefusingNode>()
-        val composition =
-            OnDemandComposition(parent) {
-                val delegator = RefusingDelegatorElement(declarers, if (replace) listOf(ButtonOnly) else emptyList())
-                val modifier = SwingModifier then delegator then NameWriter(if (replace) "new" else "old")
-                SwingNode(factory = { JLabel() }, modifier = if (append) modifier then Marker else modifier)
-            }
-        try {
-            val label = composition.recompose {} as JLabel
-            val declarer = declarers.single()
-            assertEquals("old", label.name)
-
-            assertFailsWith<IllegalStateException> { composition.recompose { replace = true } }
-            assertEquals("old", label.name)
-
-            val updates = declarer.updates
-            declarer.retryElements = emptyList()
-            composition.recompose {
-                replace = true
-                append = true
-            }
-
-            assertEquals(updates + 1, declarer.updates)
-            assertEquals("new", label.name)
-        } finally {
-            composition.dispose()
-        }
-    }
-
-    @Test
-    fun anUnrelatedOuterChangeRetriesEqualElementsAfterAStandaloneRefusal() = runComposeSwingTest {
-        var append by mutableStateOf(false)
-        val declarers = mutableListOf<RefusingNode>()
+    @ParameterizedTest(name = "writes a direct property: {0}")
+    @ValueSource(booleans = [false, true])
+    fun aTrailingWriterUpdateDoesNotRetryARefusedDelegate(writesDirectProperty: Boolean) = runComposeSwingTest {
+        var refuse by mutableStateOf(false)
+        var name by mutableStateOf("old")
+        val providedRefusal = LocalRefuseDelegate providesComputed { refuse }
+        val delegator = LocalDelegator(writesDirectProperty)
         setContent {
-            val modifier = SwingModifier then RefusingDelegatorElement(declarers, emptyList()) then NameWriter("old")
-            SwingNode(factory = { JLabel() }, modifier = if (append) modifier then Marker else modifier)
+            CompositionLocalProvider(providedRefusal) {
+                SwingNode(factory = ::JLabel, modifier = SwingModifier then delegator then NameWriter(name))
+            }
         }
-        val label = onNodeOfType<JLabel>().fetch()
-        val declarer = declarers.single()
-        assertEquals("old", label.name)
+        val label = onNodeOfType<JLabel>()
+        label.assertProperty("old") { this.name }
+        label.assertProperty(!writesDirectProperty) { isEnabled }
 
-        assertFailsWith<IllegalStateException> { declarer.declare(listOf(ButtonOnly)) }
-        val updates = declarer.updates
-        label.name = "manual"
-        append = true
+        refuse = true
+        val failure = assertFailsWith<IllegalStateException> { awaitIdle() }
+        assertTrue(failure.message.orEmpty().contains("buttonOnly"))
+
+        name = "new"
         awaitIdle()
-
-        assertEquals(updates + 1, declarer.updates)
-        assertEquals("old", label.name)
+        label.assertProperty("new") { this.name }
     }
 
     @Test
@@ -123,6 +96,32 @@ class RefusingDelegatorWriterRetryTest {
         label.assertProperty("new") { name }
     }
 
+    private data class LocalDelegator(
+        val writesDirectProperty: Boolean,
+    ) : SwingModifier.NodeElement<JLabel, LocalDelegator.RefusingLocalNode>() {
+        override val targetType: Class<JLabel> get() = JLabel::class.java
+        override val heldProperties: Set<String>
+            get() = if (writesDirectProperty) setOf("enabled") else emptySet()
+        override val overwrites: List<ComponentPropertyDescriptor<JLabel, *>>
+            get() = if (writesDirectProperty) listOf(ComponentProperties.enabled) else emptyList()
+        override val declaredValues: Map<String, Any?> get() = mapOf("writesDirectProperty" to writesDirectProperty)
+
+        override fun create(): RefusingLocalNode = RefusingLocalNode()
+
+        override fun update(node: RefusingLocalNode) {
+            if (writesDirectProperty) node.component.isEnabled = false
+            node.updateDelegate()
+        }
+
+        class RefusingLocalNode :
+            DelegatingNode<JLabel>(),
+            CompositionLocalConsumerModifierNode {
+            fun updateDelegate() {
+                declareElements(if (currentValueOf(LocalRefuseDelegate)) listOf(ButtonOnly) else emptyList())
+            }
+        }
+    }
+
     private data class RefusingDelegatorElement(
         val sink: MutableList<RefusingNode>,
         val elements: List<SwingModifier.NodeElement<*, *>>,
@@ -133,16 +132,10 @@ class RefusingDelegatorWriterRetryTest {
 
         override fun create(): RefusingNode = RefusingNode().also { sink += it }
 
-        override fun update(node: RefusingNode) {
-            node.updates++
-            node.declare(node.retryElements ?: elements)
-        }
+        override fun update(node: RefusingNode) = node.declare(elements)
     }
 
     private class RefusingNode : DelegatingNode<JLabel>() {
-        var updates = 0
-        var retryElements: List<SwingModifier.NodeElement<*, *>>? = null
-
         fun declare(elements: List<SwingModifier.NodeElement<*, *>>) = declareElements(elements)
     }
 

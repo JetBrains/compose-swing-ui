@@ -5,6 +5,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import org.jetbrains.compose.swing.core.collectFailure
 import org.jetbrains.compose.swing.util.DeferredAction
 import org.jetbrains.compose.swing.util.fastForEach
+import org.jetbrains.compose.swing.util.fastForEachReversed
 import java.util.IdentityHashMap
 import java.util.TreeMap
 
@@ -12,6 +13,7 @@ import java.util.TreeMap
 internal class ObservedChanges {
     private val pending = LinkedHashSet<ObservedChange>()
     private var ordered: TreeMap<Int, LinkedHashSet<ObservedChange>>? = null
+    private var holderDepths: HolderDepths? = null
 
     private var deliveryTurn: DeferredAction? = null
     private var isDraining = false
@@ -19,6 +21,10 @@ internal class ObservedChanges {
     private var componentRefreshes: IdentityHashMap<SwingNodeHolder<*>, LocalConsumerRefresh>? = null
 
     val hasPending: Boolean get() = pending.isNotEmpty()
+
+    /** A last provider can leave while its former descendants still need to reconcile. */
+    var hasProviderSweep = false
+        private set
 
     /** The batch drains after publishing its inputs. This turn also covers an apply that leaves no Swing work. */
     fun awaitApply(owner: SwingCompositionOwner) {
@@ -31,6 +37,7 @@ internal class ObservedChanges {
     }
 
     fun enqueue(change: ObservedChange) {
+        if (change is ProviderSweepChange) hasProviderSweep = true
         if (isDraining) {
             enqueueOrdered(change)
         } else {
@@ -69,13 +76,24 @@ internal class ObservedChanges {
         var failure = previousFailure
         try {
             if (pending.isNotEmpty()) {
-                pending.forEach(::enqueueOrdered)
+                val depths =
+                    if (pending.size > 1) {
+                        holderDepths ?: HolderDepths().also { holderDepths = it }
+                    } else {
+                        null
+                    }
+                try {
+                    pending.forEach { enqueueOrdered(it, depths) }
+                } finally {
+                    depths?.clear()
+                }
                 pending.clear()
             }
             failure = collectFailure(failure) { Snapshot.sendApplyNotifications() }
             failure = drainChanges(failure, settle)
         } finally {
             isDraining = false
+            hasProviderSweep = false
             if (outer == null) {
                 activeDrain.set(null)
                 if (settles.isNotEmpty()) {
@@ -124,20 +142,70 @@ internal class ObservedChanges {
         return change
     }
 
-    private fun enqueueOrdered(change: ObservedChange) {
-        // At this depth the notifications mark all stale records before the component starts writing.
-        var order = if (change is LocalConsumerRefresh) 1 else 0
-        var node: NodeHolder? = change.holder
-        while (node != null) {
-            if (node.isGone()) {
-                forgetRefresh(change)
-                return
-            }
-            order += 2
-            node = node.parent
+    private fun enqueueOrdered(
+        change: ObservedChange,
+        depths: HolderDepths? = null,
+    ) {
+        val depth = depthOf(change.holder, depths)
+        if (depth < 0) {
+            forgetRefresh(change)
+            return
         }
+        // At this depth the notifications mark all stale records before the component starts writing.
+        val order = 2 * depth + change.order
         val queue = ordered ?: TreeMap<Int, LinkedHashSet<ObservedChange>>().also { ordered = it }
         queue.getOrPut(order) { LinkedHashSet() }.add(change)
+    }
+
+    private fun depthOf(
+        holder: NodeHolder?,
+        depths: HolderDepths?,
+    ): Int {
+        var node = holder
+        var distance = 0
+        var baseDepth = 0
+        while (node != null) {
+            val cached = depths?.byHolder?.get(node)
+            if (cached != null || node.isGone()) {
+                baseDepth = cached ?: -1
+                break
+            }
+            depths?.path?.add(node)
+            distance++
+            node = node.parent
+        }
+        depths?.rememberPath(baseDepth)
+        return if (baseDepth < 0) -1 else baseDepth + distance
+    }
+
+    private class HolderDepths {
+        var byHolder = IdentityHashMap<NodeHolder, Int>()
+            private set
+        val path = ArrayList<NodeHolder>()
+        private var peakSize = 0
+
+        fun clear() {
+            val minimumRetainedPeak = 64
+            val maximumRetainedRatio = 4
+            val size = byHolder.size
+            peakSize = maxOf(peakSize, size)
+            if (peakSize > maxOf(minimumRetainedPeak.toLong(), size.toLong() * maximumRetainedRatio)) {
+                byHolder = IdentityHashMap()
+                peakSize = 0
+            } else {
+                byHolder.clear()
+            }
+            path.clear()
+        }
+
+        fun rememberPath(baseDepth: Int) {
+            var depth = baseDepth
+            path.fastForEachReversed { holder ->
+                if (depth >= 0) depth++
+                byHolder[holder] = depth
+            }
+            path.clear()
+        }
     }
 
     private fun NodeHolder.isGone(): Boolean {

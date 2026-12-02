@@ -5,6 +5,8 @@
 package org.jetbrains.compose.swing.style
 
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.node.ImplicitElementKey
+import org.jetbrains.compose.swing.node.NodeDemandScope
 import java.awt.Component
 import javax.swing.JComponent
 
@@ -28,12 +30,23 @@ public fun SwingModifier.styleable(style: SwingStyle<ContainerStyleScope>): Swin
     styleable(ContainerKind, style)
 
 /** The declaration through which [AllComponents] reaches components without an explicit style. */
+internal val UnstyledKey: ImplicitElementKey get() = UnstyledStyleElement.implicitKey
+
 internal object UnstyledStyleElement :
     StyleElement<ComponentStyleScope, Unit>(
         nestingStyleKind<ComponentStyleScope, Unit>({ base, _ -> object : ComponentStyleScope by base {} }, SwingStyle),
         SwingStyle,
         Unit,
-    )
+    ) {
+    val implicitKey = ImplicitElementKey(this)
+
+    override val inheritsStyleLocals: Boolean get() = false
+
+    override val repeats: Boolean get() = false
+
+    override fun needsNode(scope: NodeDemandScope): Boolean =
+        hasPublisher(scope, scope.findNearestAncestor(StyleTraversalKey) as? StyleNode, AllComponents)
+}
 
 internal val ContainerKind =
     SwingStyleKind<ContainerStyleScope, Unit>(

@@ -24,6 +24,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class TraversableNodeTest {
@@ -220,6 +221,51 @@ class TraversableNodeTest {
     }
 
     @Test
+    fun aSameKeyLookupFindsTheCurrentPredecessorAfterInsertRemoveAndMove() = runComposeSwingTest {
+        var insertNearer by mutableStateOf(false)
+        var moved by mutableStateOf(false)
+        lateinit var marker: ObservedCallbackNode
+        val capture = ObservedCallbackElement { marker = this }
+        val receiver = TextProviderElement("matching", "receiver", key = "receiver")
+        val nearer = TextProviderElement("matching", "nearer", key = "nearer")
+        setContent {
+            val subtree =
+                remember {
+                    movableContentOf {
+                        Panel {
+                            val before = if (insertNearer) nearer else SwingModifier
+                            Label("receiver", modifier = before then receiver then capture)
+                            Label("demand", modifier = MatchingAncestorDemand)
+                        }
+                    }
+                }
+            Panel(modifier = SwingModifier.provider("source")) { if (!moved) subtree() }
+            Panel(modifier = SwingModifier.provider("destination")) { if (moved) subtree() }
+        }
+
+        val original = assertIs<TextProviderNode>(marker.findNearestAncestor("matching"))
+
+        fun assertPredecessor(expected: String) {
+            assertSame(original, marker.findNearestAncestor("matching"))
+            assertEquals(expected, assertIs<TextProviderNode>(original.findNearestAncestor("matching")).text)
+        }
+
+        assertPredecessor("source")
+
+        insertNearer = true
+        awaitIdle()
+        assertPredecessor("nearer")
+
+        insertNearer = false
+        awaitIdle()
+        assertPredecessor("source")
+
+        moved = true
+        awaitIdle()
+        assertPredecessor("destination")
+    }
+
+    @Test
     fun aLaterOuterNodeIsNearerThanAnEarlierDelegateOfTheSameKey() = runComposeSwingTest {
         lateinit var receiver: ObservedCallbackNode
         val receiverElement = ObservedCallbackElement { receiver = this }
@@ -344,6 +390,16 @@ class TraversableNodeTest {
     }
 
     private fun SwingModifier.provider(text: String): SwingModifier = this then TextProviderElement("matching", text)
+}
+
+private data object MatchingAncestorDemand : SwingModifier.NodeElement<JLabel, SwingModifier.ComponentNode<JLabel>>() {
+    override val targetType: Class<JLabel> get() = JLabel::class.java
+
+    override fun needsNode(scope: NodeDemandScope): Boolean = scope.findNearestAncestor("matching") != null
+
+    override fun create(): SwingModifier.ComponentNode<JLabel> = SwingModifier.ComponentNode()
+
+    override fun update(node: SwingModifier.ComponentNode<JLabel>) = Unit
 }
 
 private data class TextProviderElement(

@@ -485,7 +485,7 @@ The first `Rating` shows five stars and the second two: a descendant's own style
 - For a key other than `AllComponents`, a provided style reaches a descendant when the descendant's kind applies that key. The kind's scope must extend the key's scope.
 - Several ancestors that provide one key all apply, farthest first, so the nearest wins for each property.
 - A kind's `default` style applies its keys in the order it calls `applyNestedStyle`, and a later key wins over an earlier one. `RatingKind` applies `Everything` and then `Ratings`, so a rule for ratings wins over a rule for everything, whatever the distance between the providers and the rating.
-- A provided block runs for each descendant that applies the key, not for the component that provides it, so a state the block reads reruns only the styles of those descendants.
+- State read by the block reruns those descendants' styles.
 - A composition local read through `currentValue` inside a nested block comes from where its provider was declared. Changes there update the consumers, even when they override that local.
 
 ### Keys of the library components

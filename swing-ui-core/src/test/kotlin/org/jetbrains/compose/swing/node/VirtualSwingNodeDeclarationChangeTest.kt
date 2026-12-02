@@ -198,7 +198,7 @@ class VirtualSwingNodeDeclarationChangeTest {
                 parent = root
                 storeGroupDeclarations(groupDeclarationsOf(SwingModifier.mark("group", slot = 2)))
             }
-        root.children += group
+        root.mutableChildren().add(group)
         val child = CreatedNodeHolder(JLabel("a")).apply { parent = group }
         group.children += child
         group.attachedTo(owner)

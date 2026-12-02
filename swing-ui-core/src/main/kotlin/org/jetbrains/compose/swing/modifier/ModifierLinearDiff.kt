@@ -2,11 +2,9 @@
 package org.jetbrains.compose.swing.modifier
 
 import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
-import org.jetbrains.compose.swing.node.DelegatingNode
 import org.jetbrains.compose.swing.node.SwingNodeHolder
-import org.jetbrains.compose.swing.style.StyleElement
-import org.jetbrains.compose.swing.style.collectsNothingUnder
-import org.jetbrains.compose.swing.util.fastAny
+import org.jetbrains.compose.swing.node.hasIdleRetiring
+import org.jetbrains.compose.swing.node.recheckDemand
 
 /**
  * Diffs [modifier] onto this node unless the slots take it in place, which is what [linearDiff] answers -
@@ -22,32 +20,45 @@ import org.jetbrains.compose.swing.util.fastAny
  * component ended, such as one another node took the component from, writes nothing.
  */
 internal fun SwingNodeHolder<*>.applyDeclaredModifier(modifier: SwingModifier) {
-    if (usedUp) return
     val state = modifierState
+    if (usedUp || (state == null && applyFirstEmptyModifier(modifier))) return
+    var probe: DemandProbe? = null
     if (state != null) {
+        val demand = ModifierDemand(this)
         var success = false
         var needsDeclaredNodes = false
         val handed =
             state.writeModifier { before ->
                 if (before == null) return@writeModifier null
-                val plan = linearDiff(before, modifier, LinearDiff.Checking)
+                val plan = linearDiff(before, modifier, LinearDiff.Checking, demand)
                 if (plan.aborted) return@writeModifier null
                 if (plan.hasWrites) {
                     declaration.duringLayoutPass {
                         needsDeclaredNodes =
-                            linearDiff(before, modifier, LinearDiff.Writing).needsDeclaredNodes
+                            linearDiff(before, modifier, LinearDiff.Writing, ModifierDemand(this)).needsDeclaredNodes
                     }
                 }
                 success = true
                 modifier
             }
+        probe = demand.probe
         if (success) {
-            settleDelegateDeclarations()
+            if (state.hasIdleRetiring()) recheckDemand()
+            settleDelegateDeclarations(demandProbe = probe)
             notifyDeclaredNodes(needsDeclaredNodes, handed)
             return
         }
     }
-    applyModifierDiff(modifier)
+    applyModifierDiff(modifier, demandProbe = probe)
+}
+
+private fun SwingNodeHolder<*>.applyFirstEmptyModifier(modifier: SwingModifier): Boolean {
+    val empty = modifier === SwingModifier && declaredSlot == null && declaration.hasEmptyModifierLayout
+    if (!empty || owner?.implicitProvidersOrNull?.isEmpty == false) return false
+    val state = SwingModifierState()
+    modifierState = state
+    state.writeModifier { modifier }
+    return true
 }
 
 /**
@@ -85,9 +96,6 @@ private value class LinearDiff private constructor(
 
     fun withWrite(): LinearDiff = LinearDiff(bits or HAS_WRITES)
 
-    fun withNeedsDeclaredNodes(needsDeclaredNodes: Boolean): LinearDiff =
-        LinearDiff(bits or (if (needsDeclaredNodes) NEEDS_DECLARED_NODES else 0))
-
     /** The walk parting ways here, keeping [needsDeclaredNodes]. */
     fun abort(): LinearDiff = LinearDiff(bits or Int.MIN_VALUE)
 
@@ -111,9 +119,10 @@ private value class LinearDiff private constructor(
  * the two modifiers differ in a way only the diff can apply. The diff that follows pairs every element with its slot
  * by key and by position, reusing as it goes.
  *
- * An element holding a record is paired with the next standing positional record. This walk follows
- * [SwingModifier.foldIn], so the records it reaches in order are the chain's. A record that writes a property goes
- * through the full diff, which writes the later property writers again.
+ * An element holding a record is paired with the next standing positional or repeated record. This walk follows
+ * [SwingModifier.foldIn], so the records it reaches in order are the chain's. The full diff replays later
+ * property writers after a changed writer. A repeated component record at the end of the chain can write
+ * in place when it follows an unchanged prefix and has no later records to replay.
  *
  * The checking walk adopts equal value elements without writing their nodes. Writes wait until the entire walk
  * succeeds. An aborted walk leaves departures and writes to the full diff, including the target check before
@@ -123,77 +132,45 @@ private fun SwingNodeHolder<*>.linearDiff(
     applied: SwingModifier,
     next: SwingModifier,
     diff: LinearDiff,
+    demand: ModifierDemand,
     last: Boolean = true,
-): LinearDiff =
-    when {
+): LinearDiff {
+    demand.encounter(next)
+    return when {
         applied is CombinedSwingModifier && next is CombinedSwingModifier -> {
-            val outer = linearDiff(applied.outer, next.outer, diff, last = false)
-            if (outer.aborted) outer else linearDiff(applied.inner, next.inner, outer, last)
+            val outer = linearDiff(applied.outer, next.outer, diff, demand, last = false)
+            if (outer.aborted) outer else linearDiff(applied.inner, next.inner, outer, demand, last)
         }
 
-        last && applied is StyleElement<*, *> && next is StyleElement<*, *> && applied != next -> {
-            reuseLastStyle(applied, next, diff)
-        }
-
-        applied is SwingModifier.Element && applied.isPositionalElement && next is SwingModifier.Element -> {
-            diffElement(applied, next, diff)
+        applied is SwingModifier.Element && applied.matchesInOrder && next is SwingModifier.Element -> {
+            diffElement(applied, next, diff, demand, last)
         }
 
         else -> {
             if (applied == next) diff else diff.abort()
         }
     }
-
-private fun SwingNodeHolder<*>.reuseLastStyle(
-    applied: StyleElement<*, *>,
-    next: StyleElement<*, *>,
-    diff: LinearDiff,
-): LinearDiff {
-    val records = modifierState?.records
-    val record = records?.get(ComponentNodeType, null, applied.key)
-    val hasOtherStyle =
-        records?.fastAny {
-            it !== record && it.isStandingFor(ComponentNodeType, null) && it.element is StyleElement<*, *>
-        } == true
-    return when {
-        next.key != applied.key || hasOtherStyle || !next.kind.requiredType.isInstance(component) -> {
-            diff.abort()
-        }
-
-        record == null -> {
-            if (next.collectsNothingUnder(this)) diff else diff.abort()
-        }
-
-        record.element !== applied || !NodeRecord.canUpdate(record, next) -> {
-            diff.abort()
-        }
-
-        diff.checking -> {
-            diff.withWrite()
-        }
-
-        else -> {
-            diff.withNeedsDeclaredNodes(writeInPlace(record, next).needsDeclaredNodes)
-        }
-    }
 }
 
 /**
- * Hands [next] to the next positional record from [LinearDiff.nextRecordIndex]. The record must hold
- * [applied] and match the incoming slot. A component record that writes no property can take a
- * changed element in place. Its write flushes pending layout changes before calling the node.
+ * Hands [next] to the next positional or repeated record from [LinearDiff.nextRecordIndex]. The record must hold
+ * [applied] and match the incoming slot and occurrence. The write flushes pending layout changes before
+ * calling the node.
  */
 private fun SwingNodeHolder<*>.diffElement(
     applied: SwingModifier.Element,
     next: SwingModifier.Element,
     diff: LinearDiff,
+    demand: ModifierDemand,
+    last: Boolean,
 ): LinearDiff {
     val records = modifierState?.records
-    val nextRecordIndex = records?.nextPositionalIndex(diff.nextRecordIndex) ?: 0
+    val repeated = applied.repeatsByOccurrence
+    val nextRecordIndex = records.nextIndexFrom(diff.nextRecordIndex, repeated)
     val record = records?.getOrNull(nextRecordIndex)
     return when {
         record == null -> {
-            diff.abort()
+            if (demand.canReuseDormant(applied, next, diff.checking, last)) diff else diff.abort()
         }
 
         !diff.checking && record.element === next -> {
@@ -204,12 +181,17 @@ private fun SwingNodeHolder<*>.diffElement(
             diff.abort()
         }
 
+        repeated && record is ComponentNodeRecord<*, *> && record.occurrence != demand.occurrence -> {
+            diff.abort()
+        }
+
         applied === next -> {
             diff.next(nextRecordIndex + 1)
         }
 
         diff.checking -> {
-            checkRecord(record, next, diff.next(nextRecordIndex + 1))
+            val lastRecordAfterUnchangedPrefix = last && !diff.hasWrites && nextRecordIndex == records.lastIndex
+            checkRecord(record, next, diff.next(nextRecordIndex + 1), demand, lastRecordAfterUnchangedPrefix)
         }
 
         else -> {
@@ -224,7 +206,11 @@ private fun SwingNodeHolder<*>.checkRecord(
     record: NodeRecord<*, *>,
     next: SwingModifier.Element,
     advanced: LinearDiff,
+    demand: ModifierDemand,
+    lastRecordAfterUnchangedPrefix: Boolean,
 ): LinearDiff {
+    val canWriteLastRepeatedRecord =
+        lastRecordAfterUnchangedPrefix && record is ComponentNodeRecord<*, *> && record.repeated && record.demanded
     val liveCallback =
         if (next is SwingModifier.NodeElement<*, *>) {
             if (!next.targetType.isInstance(component)) return advanced.abort()
@@ -237,7 +223,7 @@ private fun SwingNodeHolder<*>.checkRecord(
             advanced
         }
 
-        canWriteInPlace(record, next) -> {
+        (canWriteLastRepeatedRecord || canWriteInPlace(record, next)) && demand.keepsDemand(record, next) -> {
             advanced.withWrite()
         }
 
@@ -247,13 +233,39 @@ private fun SwingNodeHolder<*>.checkRecord(
     }
 }
 
+private val SwingModifier.Element.matchesInOrder: Boolean
+    get() = isPositionalElement || (this is SwingModifier.NodeElement<*, *> && repeats)
+
+private val SwingModifier.repeatsByOccurrence: Boolean
+    get() = this is SwingModifier.NodeElement<*, *> && !additive && repeats
+
+private fun NodeRecords?.nextIndexFrom(
+    from: Int,
+    repeated: Boolean,
+): Int =
+    when {
+        this == null -> 0
+        repeated -> nextRepeatedIndex(from)
+        else -> nextPositionalIndex(from)
+    }
+
+private fun NodeRecords.nextRepeatedIndex(from: Int): Int {
+    val end = size
+    repeat(end - from) { offset ->
+        val index = from + offset
+        val record = this[index]
+        if (record.repeated && record.isStandingFor(ComponentNodeType, null)) return index
+    }
+    return end
+}
+
 /** Whether this record holds [applied] and can take [next] in the same slot. */
 private fun NodeRecord<*, *>.declares(
     applied: SwingModifier.Element,
     next: SwingModifier.Element,
 ): Boolean =
-    element === applied && next.isPositionalElement && NodeRecord.canUpdate(this, next) &&
-        (next !is SwingModifier.NodeElement<*, *> || next.recordKey == key)
+    element === applied && next.matchesInOrder && NodeRecord.canUpdate(this, next) &&
+        (next !is SwingModifier.NodeElement<*, *> || next.sharesSlotWith(this))
 
 private fun SwingNodeHolder<*>.writeInPlace(
     record: NodeRecord<*, *>,
@@ -273,7 +285,7 @@ private fun SwingNodeHolder<*>.canWriteInPlace(
             // An empty list can start writing when its element changes.
             val canDeclareList = record is ComponentNodeRecord<*, *> && record.managesPropertyList
             !record.writesProperties && !next.writesComponentProperties && !canDeclareList &&
-                record.node !is DelegatingNode<*>
+                record.node.delegatingNode == null
         }
 
         is ParentLayoutNodeElement<*> -> {

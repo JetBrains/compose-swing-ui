@@ -22,13 +22,26 @@ internal fun SwingModifierState.detachNode(
     node: SwingModifier.Node,
     reportCallbackFailure: Boolean,
 ) {
-    runLifecycleCallback {
-        if (reportCallbackFailure) runReportingUncaught { node.onDetach() } else node.onDetach()
+    val previous = detaching
+    detaching = true
+    try {
+        runLifecycleCallback {
+            if (reportCallbackFailure) runReportingUncaught { node.onDetach() } else node.onDetach()
+        }
+    } finally {
+        detaching = previous
     }
 }
 
-/** Descendants resolve providers when they attach, so initial attachment skips provider sweeps. */
-internal inline fun <T> SwingModifierState.duringFreshAttachment(attach: () -> T): T {
+/**
+ * Use [fresh] only when descendants will resolve providers as they attach. Descendants that stay attached
+ * need a provider sweep to see changes.
+ */
+internal inline fun <T> SwingModifierState.duringFreshAttachment(
+    fresh: Boolean = true,
+    attach: () -> T,
+): T {
+    if (!fresh) return attach()
     val previous = attachingFresh
     attachingFresh = true
     try {

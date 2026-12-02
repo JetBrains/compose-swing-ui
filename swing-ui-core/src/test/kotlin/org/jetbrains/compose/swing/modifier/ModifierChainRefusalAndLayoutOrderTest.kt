@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.node.Inset
 import org.jetbrains.compose.swing.node.InsetLayout
+import org.jetbrains.compose.swing.node.NodeDemandScope
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
@@ -149,6 +150,42 @@ class ModifierChainRefusalAndLayoutOrderTest {
 
     @ParameterizedTest(name = "delegated declarations: {0}")
     @ValueSource(booleans = [false, true])
+    fun layoutOnlyChangeAfterAnElementThatNeedsNoNodeReachesTheParent(delegated: Boolean) = runComposeSwingTest {
+        val layout = InsetLayout()
+        val trace = Trace()
+        var second by mutableStateOf(false)
+        setContent {
+            SwingNode(factory = { JPanel(layout) }) {
+                SwingNode(
+                    factory = { JLabel() },
+                    modifier =
+                        if (delegated) {
+                            SwingModifier then
+                                DeclaringElement(
+                                    trace,
+                                    if (second) {
+                                        listOf(layoutOf(PlainLayout("L2")))
+                                    } else {
+                                        listOf(delegates(NeverNeeded), layoutOf(PlainLayout("L1")))
+                                    },
+                                )
+                        } else {
+                            SwingModifier then NeverNeeded then PlainLayout(if (second) "L2" else "L1")
+                        },
+                )
+            }
+        }
+        val label = onNodeOfType<JLabel>().fetch()
+        assertEquals(listOf("L1"), plainValues(layout, label))
+
+        second = true
+        awaitIdle()
+
+        assertEquals(listOf("L2"), plainValues(layout, label))
+    }
+
+    @ParameterizedTest(name = "delegated declarations: {0}")
+    @ValueSource(booleans = [false, true])
     fun exitingAnEarlierElementNeverRestoresTheOuterLayout(delegated: Boolean) = runComposeSwingTest {
         val layout = InsetLayout()
         val trace = Trace()
@@ -207,6 +244,18 @@ private data object FailingChainElement : SwingModifier.NodeElement<JLabel, Swin
     override val name: String get() = "failingCreate"
 
     override fun create(): SwingModifier.ComponentNode<JLabel> = error("create refused")
+
+    override fun update(node: SwingModifier.ComponentNode<JLabel>) = Unit
+}
+
+private data object NeverNeeded : SwingModifier.NodeElement<JLabel, SwingModifier.ComponentNode<JLabel>>() {
+    override val targetType: Class<JLabel> get() = JLabel::class.java
+    override val heldProperties: Set<String> get() = emptySet()
+    override val name: String get() = "neverNeeded"
+
+    override fun needsNode(scope: NodeDemandScope): Boolean = false
+
+    override fun create(): SwingModifier.ComponentNode<JLabel> = SwingModifier.ComponentNode()
 
     override fun update(node: SwingModifier.ComponentNode<JLabel>) = Unit
 }

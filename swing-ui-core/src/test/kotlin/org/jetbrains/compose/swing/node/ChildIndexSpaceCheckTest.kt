@@ -28,7 +28,7 @@ class ChildIndexSpaceCheckTest {
     ) {
         (host.component as JPanel).add(child.component)
         child.installation = Installation.Indexed
-        host.children += child
+        host.mutableChildren().add(child)
     }
 
     /** Installs [child] into [host]'s named region, consistently on every field the check reads. */
@@ -39,7 +39,7 @@ class ChildIndexSpaceCheckTest {
     ) {
         child.declaredSlot = DeclaredSlot(RawParentProtocol, attachment, name)
         child.installation = Installation.Region(name) {}
-        host.children += child
+        host.mutableChildren().add(child)
     }
 
     @Test
@@ -59,7 +59,7 @@ class ChildIndexSpaceCheckTest {
     fun aChildStillAwaitingAttachmentIsReported() {
         val root = CreatedNodeHolder(JPanel())
         val child = CreatedNodeHolder(JLabel("a")).apply { attachmentWait = AttachmentWait.Placement }
-        root.children += child
+        root.mutableChildren().add(child)
 
         val failure = assertFailsWith<IllegalStateException> { root.checkChildIndexSpace() }
         assertTrue(
@@ -78,7 +78,7 @@ class ChildIndexSpaceCheckTest {
 
         val shared = CreatedNodeHolder(JLabel("shared"))
         installSlot(hostA, shared, "a")
-        hostB.children += shared
+        hostB.mutableChildren().add(shared)
 
         val failure = assertFailsWith<IllegalStateException> { root.checkChildIndexSpace() }
         assertTrue(
@@ -99,7 +99,7 @@ class ChildIndexSpaceCheckTest {
             CreatedNodeHolder(
                 JLabel("a"),
             ).apply { declaredSlot = DeclaredSlot(RawParentProtocol, attachment, "a") }
-        host.children += child
+        host.mutableChildren().add(child)
 
         val failure = assertFailsWith<IllegalStateException> { root.checkChildIndexSpace() }
         assertTrue(
@@ -132,7 +132,8 @@ class ChildIndexSpaceCheckTest {
                     ChildPlacement.Slots.withContent(content = attachment)
             }
         for (text in listOf("1", "2")) {
-            root.children += CreatedNodeHolder(JLabel(text)).apply { installation = Installation.Region(null) {} }
+            val child = CreatedNodeHolder(JLabel(text)).apply { installation = Installation.Region(null) {} }
+            root.mutableChildren().add(child)
         }
 
         val failure = assertFailsWith<IllegalStateException> { root.checkChildIndexSpace() }
@@ -149,7 +150,7 @@ class ChildIndexSpaceCheckTest {
         attachIndexed(root, host)
 
         // In the applier's own children bookkeeping, but never actually added to the real JPanel.
-        host.children += CreatedNodeHolder(JLabel("ghost")).apply { installation = Installation.Indexed }
+        host.mutableChildren().add(CreatedNodeHolder(JLabel("ghost")).apply { installation = Installation.Indexed })
 
         val failure = assertFailsWith<IllegalStateException> { root.checkChildIndexSpace() }
         assertTrue(
@@ -171,8 +172,8 @@ class ChildIndexSpaceCheckTest {
         val second = CreatedNodeHolder(JLabel("second"))
         (host.component as JPanel).add(second.component)
         (host.component as JPanel).add(first.component)
-        host.children += first
-        host.children += second
+        host.mutableChildren().add(first)
+        host.mutableChildren().add(second)
 
         root.checkChildIndexSpace()
     }
@@ -189,7 +190,7 @@ class ChildIndexSpaceCheckTest {
         val composed = CreatedNodeHolder(JLabel("composed"))
         (host.component as JPanel).add(JPanel())
         (host.component as JPanel).add(composed.component)
-        host.children += composed
+        host.mutableChildren().add(composed)
 
         root.checkChildIndexSpace()
     }
@@ -207,7 +208,7 @@ class ChildIndexSpaceCheckTest {
         val elsewhere = JPanel()
         val reparented = CreatedNodeHolder(JLabel("reparented"))
         elsewhere.add(reparented.component)
-        host.children += reparented
+        host.mutableChildren().add(reparented)
 
         root.checkChildIndexSpace()
     }
@@ -220,7 +221,7 @@ class ChildIndexSpaceCheckTest {
 
         // onDeactivate already detached this child's component from the real JPanel; it still stands in
         // host.children only because nothing has removed it from the composition for good yet.
-        host.children += CreatedNodeHolder(JLabel("parked")).apply { onDeactivate() }
+        host.mutableChildren().add(CreatedNodeHolder(JLabel("parked")).apply { onDeactivate() })
 
         root.checkChildIndexSpace()
     }
@@ -238,7 +239,7 @@ class ChildIndexSpaceCheckTest {
                 declaredSlot = DeclaredSlot(RawParentProtocol, attachment, "a")
                 onDeactivate()
             }
-        host.children += parked
+        host.mutableChildren().add(parked)
 
         root.checkChildIndexSpace()
     }

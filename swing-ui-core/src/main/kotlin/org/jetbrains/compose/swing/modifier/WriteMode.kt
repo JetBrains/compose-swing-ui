@@ -59,6 +59,6 @@ internal sealed interface WriteMode {
             record: NodeRecord<*, *>,
             incoming: SwingModifier.Element,
             retry: Boolean,
-        ): Boolean = !retry && record is ComponentNodeRecord<*, *> && !record.writesProperties && record.reuse(incoming)
+        ): Boolean = !retry && record.reuseDuringRewrite(incoming)
     }
 }

@@ -129,6 +129,7 @@ internal class ChildRegions(
             if (childHost.componentCount == standing) childCheck.hold(this)
             batch.markChanged(childHost, child.component.bounds)
         }
+        batch.changedGroups.placed(child)
     }
 
     /**
@@ -249,13 +250,19 @@ internal class ChildRegions(
         val groups = changed.groups
         runEveryStep(
             {
-                groups.fastForEach { group ->
-                    if (!group.placesChildren || group.parent?.composedInAnyOf(groups) != false) return@fastForEach
-                    val container = group.componentHost.component as? Container ?: return@fastForEach
-                    group.children.fastForEachIndexed { index, child ->
-                        child.takeGroupDeclarations(group, index, container, this)
-                    }
-                }
+                runEveryStep(
+                    {
+                        groups.fastForEach { group ->
+                            if (!group.placesChildren) return@fastForEach
+                            if (group.parent?.composedInAnyOf(groups) != false) return@fastForEach
+                            val container = group.componentHost.component as? Container ?: return@fastForEach
+                            group.children.fastForEachIndexed { index, child ->
+                                child.takeGroupDeclarations(group, index, container, this)
+                            }
+                        }
+                    },
+                    { changed.completions?.completePlaced() },
+                )
                 refreshBeforeSettle()
                 changed.hosts.fastForEach { it.childSettle?.invoke() }
             },

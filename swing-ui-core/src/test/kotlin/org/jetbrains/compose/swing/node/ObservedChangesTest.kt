@@ -13,6 +13,9 @@ import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
+import io.mockk.mockk
+import io.mockk.spyk
+import io.mockk.verify
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -22,9 +25,43 @@ import org.jetbrains.compose.swing.test.runComposeSwingTest
 import java.awt.Component
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 class ObservedChangesTest {
+    @Test
+    fun aBatchReadsEachParentLinkOnce() = runComposeSwingTest {
+        val composition = mockk<SwingCompositionOwner>()
+        val holders =
+            buildList<VirtualNodeHolder> {
+                repeat(16) {
+                    val holder = VirtualNodeHolder()
+                    holder.moveTo(composition, forGood = false)
+                    holder.parent = lastOrNull()
+                    holder.attachmentWait = AttachmentWait.None
+                    add(spyk(holder))
+                }
+            }
+        val changes = ObservedChanges()
+        val delivered = mutableListOf<Int>()
+        for (index in holders.indices.reversed()) {
+            changes.enqueue(
+                object : ObservedChange {
+                    override val holder: NodeHolder = holders[index]
+
+                    override fun run() {
+                        delivered += index
+                    }
+                },
+            )
+        }
+
+        assertNull(changes.drain())
+
+        assertEquals(holders.indices.toList(), delivered)
+        holders.forEach { holder -> verify(exactly = 1) { holder.parent } }
+    }
+
     @Test
     fun aThrowingAncestorCallbackLeavesTheDescendantInTheDrain() = runComposeSwingTest {
         val fire = mutableStateOf(false)
@@ -353,7 +390,7 @@ private data class LocalDeclaringElement(
 
     override val targetType: Class<Component> get() = Component::class.java
 
-    override val key: Int get() = slot
+    override val repeats: Boolean get() = true
 
     override fun create(): LocalDeclaringNode = LocalDeclaringNode(local, slot, observed)
 

@@ -35,8 +35,15 @@ internal interface SwingCompositionOwner {
      */
     val snapshotObserver: OwnerSnapshotObserver
 
-    /** The counts of attached traversable nodes in this composition. */
-    val traversalKeys: TraversalKeys
+    var traversableNodeCount: Int
+
+    val demandOrder: DemandOrder? get() = null
+
+    fun enableDemandOrder() = Unit
+
+    val implicitProviders: ImplicitProviders
+
+    val implicitProvidersOrNull: ImplicitProviders? get() = implicitProviders
 
     /**
      * Runs [action] immediately on the Event Dispatch Thread, or after the component tree lock is released.

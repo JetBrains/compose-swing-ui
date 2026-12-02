@@ -19,7 +19,9 @@ internal class TestCompositionOwner internal constructor(
     override val snapshotObserver: OwnerSnapshotObserver =
         OwnerSnapshotObserver { onChanged -> deliverSnapshotChanges(onChanged) }
 
-    override val traversalKeys: TraversalKeys = TraversalKeys()
+    override var traversableNodeCount: Int = 0
+
+    override val implicitProviders: ImplicitProviders = ImplicitProviders()
 
     override var isReleased: Boolean = false
         private set

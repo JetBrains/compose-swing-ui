@@ -61,9 +61,9 @@ internal inline fun SwingNodeHolder<*>.visitAncestorNodes(
     key: Any?,
     block: (TraversableNode) -> Boolean,
 ) {
-    if (key == null) return
     val owner = owner
-    var ancestor = if (owner?.traversalKeys?.hasNodes(key) == false) null else parent
+    if (key == null || owner?.traversableNodeCount == 0) return
+    var ancestor = parent
     while (ancestor != null && ancestor.owner === owner) {
         if (ancestor is SwingNodeHolder<*>) {
             val records = ancestor.modifierState?.records
@@ -82,25 +82,4 @@ private inline fun NodeRecord<*, *>.visitIfMatching(
         if (node is TraversableNode && node.traverseKey == key) return block(node)
     }
     return true
-}
-
-/** Counts attached nodes by key. */
-internal class TraversalKeys {
-    private val keys = mutableMapOf<Any, Count>()
-
-    fun hasNodes(key: Any): Boolean = key in keys
-
-    fun add(key: Any) {
-        keys.getOrPut(key, ::Count).attached++
-    }
-
-    fun remove(key: Any) {
-        val count = keys.getValue(key)
-        count.attached--
-        if (count.attached == 0) keys.remove(key)
-    }
-
-    private class Count {
-        var attached = 0
-    }
 }

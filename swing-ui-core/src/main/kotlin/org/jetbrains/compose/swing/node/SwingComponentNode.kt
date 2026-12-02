@@ -37,7 +37,8 @@ public sealed class SwingComponentNode<out C : Component> {
     public abstract val component: C
 
     /**
-     * The last effective [SwingModifier] chain declared on this node, omitting declarations that hold no node.
+     * The last effective [SwingModifier] chain declared on this node. A style declaration with no node, because
+     * `needsNode` returned `false`, is omitted. Placement declarations stay visible whether or not a node backs them.
      *
      * Walk it with [SwingModifier.foldIn], which hands out a [SwingModifier.Element];
      * read the [name][SwingModifier.InspectableElement.name] and

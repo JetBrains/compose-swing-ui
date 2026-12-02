@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.node
 
-import org.jetbrains.compose.swing.style.refreshMovedStyles
 import org.jetbrains.compose.swing.tooling.isDebugInspectorInfoEnabled
 import org.jetbrains.compose.swing.util.fastForEach
 import org.jetbrains.compose.swing.util.fastForEachIn
@@ -61,9 +60,15 @@ internal inline fun SwingNodeHolder<*>.moveChildren(
 internal fun NodeHolder.insertInto(parent: NodeHolder) {
     val previousOwner = owner
     val relocated = attachmentWait == AttachmentWait.Relocation || previousOwner != null
+    if (relocated && this.parent !== parent) {
+        previousOwner?.demandOrder?.topologyChanged()
+        if (parent.owner !== previousOwner) {
+            parent.owner?.demandOrder?.topologyChanged()
+        }
+    }
     this.parent = parent
     attachedTo(parent.owner)
-    if (relocated) refreshMovedStyles(previousOwner)
+    if (relocated) reconcileMoved(previousOwner)
     if (isDebugInspectorInfoEnabled) {
         val components = ArrayList<SwingNodeHolder<*>>()
         flattenInto(components)
