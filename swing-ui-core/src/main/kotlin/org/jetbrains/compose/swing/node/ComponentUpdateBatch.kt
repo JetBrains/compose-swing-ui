@@ -6,7 +6,6 @@ import org.jetbrains.compose.swing.modifier.SwingModifierState
 import org.jetbrains.compose.swing.util.fastForEach
 import java.awt.Container
 import java.awt.Rectangle
-import java.util.ArrayDeque
 import java.util.Collections
 import java.util.IdentityHashMap
 
@@ -38,16 +37,6 @@ internal class ComponentUpdateBatch {
     /** The nodes whose composition locals map was replaced after an observed pass read it, run again at the end. */
     private val heldForLocalsRefresh: MutableList<SwingNodeHolder<*>> = ArrayList()
 
-    /** The nodes whose style ancestors changed, resolved again at the end, each after the ancestors held before it. */
-    private val heldForRestyle = ArrayDeque<SwingNodeHolder<*>>()
-
-    /**
-     * Whether [drainRestyles] is running. [SwingCompositionOwner.settleNow] runs no frame meanwhile: a frame's batch
-     * would discard the nodes still queued.
-     */
-    var isDrainingRestyles: Boolean = false
-        private set
-
     /** The nodes still to be settled against their children, in the order the batch held them. */
     private val heldForChildSettle: MutableList<SwingNodeHolder<*>> = ArrayList()
 
@@ -78,7 +67,6 @@ internal class ComponentUpdateBatch {
         changedGroups.clear()
         changedContainers.clear()
         heldForLocalsRefresh.clear()
-        heldForRestyle.clear()
         heldForChildSettle.clear()
         declaredForChildSettle.clear()
         section?.close()
@@ -116,33 +104,6 @@ internal class ComponentUpdateBatch {
     val isRunning: Boolean get() = section != null
 
     /**
-     * Holds [node] to resolve its style again once this batch has run every node's update block and modifier diff,
-     * so every ancestor has published what it resolved this pass. A pending node is queued once; a node held
-     * again after it runs is queued again.
-     */
-    fun holdForRestyle(node: SwingNodeHolder<*>) {
-        if (heldForRestyle.none { it === node }) heldForRestyle.addLast(node)
-    }
-
-    /**
-     * Resolves the queued styles, including those queued while it runs, in the order they were held. A call made
-     * while it runs returns at once, as the running loop serves what that call queued.
-     */
-    fun drainRestyles() {
-        if (isDrainingRestyles) return
-        isDrainingRestyles = true
-        try {
-            while (heldForRestyle.isNotEmpty()) {
-                val node = heldForRestyle.removeFirst()
-                if (node.owner?.updateBatch === this) node.refreshStyle()
-            }
-        } finally {
-            heldForRestyle.clear()
-            isDrainingRestyles = false
-        }
-    }
-
-    /**
      * Holds [node] to be settled against its children once this batch has brought them into place.
      * Holding a node twice settles it once, and a node that declares no such settle is not held at all.
      *
@@ -178,30 +139,32 @@ internal class ComponentUpdateBatch {
     }
 
     /**
-     * Runs [bringWidgetsUpToDate], brings up to date the modifier
-     * nodes that read a composition locals map this batch replaced, resolves again the styles whose ancestors
-     * changed, brings the containers this batch changed up to date, runs every settle this batch held, resolves
-     * again the styles those held in turn, and closes the section whichever way that goes - a batch that ends by
-     * throwing still leaves no section open.
+     * Runs [bringWidgetsUpToDate], brings up to date the modifier nodes that read a composition locals map this batch
+     * replaced, brings the containers this batch changed up to date, runs every settle this batch held, and closes the
+     * section whichever way that goes - a batch that ends by throwing still leaves no section open. [endApplyChanges]
+     * flushes the requests the batch made, once the widgets are up to date and again after the settles, while the
+     * section is still open, so a request that fails fails the batch.
      *
      * The host of a group whose declaration changed settles in [GroupDeclarationEffect] instead, once the group's
      * components have taken that declaration.
      *
      * Called from the applier's `onEndChanges`, which is the only place a batch ends.
      */
-    fun end(bringWidgetsUpToDate: () -> Unit) {
+    fun end(
+        bringWidgetsUpToDate: () -> Unit,
+        endApplyChanges: () -> Unit,
+    ) {
         try {
             bringWidgetsUpToDate()
             heldForLocalsRefresh.fastForEach { it.refreshLocalConsumers() }
-            drainRestyles()
+            endApplyChanges()
             changedGroups.hosts.fastForEach { heldForChildSettle.remove(it) }
             refreshChangedContainers()
             // A settle writes a widget property and cannot re-enter the applier, so nothing it runs adds to the list.
             heldForChildSettle.fastForEach { it.childSettle?.invoke() }
-            drainRestyles()
+            endApplyChanges()
         } finally {
             heldForLocalsRefresh.clear()
-            heldForRestyle.clear()
             heldForChildSettle.clear()
             declaredForChildSettle.clear()
             changedContainers.clear()

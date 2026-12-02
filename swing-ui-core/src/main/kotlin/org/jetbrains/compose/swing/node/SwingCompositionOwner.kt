@@ -2,7 +2,6 @@
 package org.jetbrains.compose.swing.node
 
 import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
-import org.jetbrains.compose.swing.core.runEveryStep
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.style.StyleCollector
 import kotlin.coroutines.CoroutineContext
@@ -23,7 +22,7 @@ import kotlin.coroutines.CoroutineContext
  * One owner stands for the whole life of the composition behind it, so what a node reads through it on
  * its first pass is what it reads on every later one, until the node moves to another composition.
  */
-internal interface SwingCompositionOwner {
+internal interface SwingCompositionOwner : ComponentUpdateRequests {
     /** Whether this owner's composition has been released, so none of its nodes is in a composition any more. */
     val isReleased: Boolean
 
@@ -75,10 +74,9 @@ internal interface SwingCompositionOwner {
      * rather than from an event of its own - which is what puts a declaration back onto a widget before
      * the user sees the change it answers. See [MirrorState.report].
      *
-     * Declines while a frame is already running or the restyles queued by the update batch are being resolved,
-     * leaving that settlement to the one the event queued,
-     * and skips entirely a composition that no recomposer of this library is driving. Runs on the event
-     * dispatch thread.
+     * Defers settlement until snapshot delivery and pending updates finish, leaving it to the one the event queued
+     * while a frame is already running, and skips entirely a composition that no recomposer of this library is
+     * driving. Runs on the event dispatch thread.
      */
     fun settleNow()
 
@@ -109,11 +107,3 @@ internal interface SwingCompositionOwner {
  */
 internal fun SwingComponentNode<*>.requireOwner(): SwingCompositionOwner =
     checkNotNull(owner) { "The node holding $component has not been attached to a composition" }
-
-/** Delivers snapshot changes and settles styles after the outermost delivery. */
-internal fun SwingCompositionOwner.deliverSnapshotChanges(onChanged: () -> Unit) {
-    runEveryStep(
-        { snapshotObserver.deliver(onChanged) },
-        { if (!snapshotObserver.isDelivering && !updateBatch.isRunning) updateBatch.drainRestyles() },
-    )
-}

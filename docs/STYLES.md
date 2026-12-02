@@ -455,7 +455,7 @@ Panel(style = { provideNestedStyle(CheckBoxes) { checked { font(bold) } } }) {
 
 ## Nested styles
 
-A component can provide a style to the descendants that apply a key, at any depth. Call `provideNestedStyle(key, style)` in the style of a component whose scope extends `NestedStyleProviderScope`. The block runs against the scope of the descendant that applies the key, so it can call every setter that descendant's scope has, and it reads the descendant's own state.
+A component can provide a style to the descendants in its composition that apply a key, at any depth. Call `provideNestedStyle(key, style)` in the style of a component whose scope extends `NestedStyleProviderScope`. The block runs against the scope of the descendant that applies the key, so it can call every setter that descendant's scope has, and it reads the descendant's own state.
 
 Calling `provideNestedStyle` inside a `provideNestedStyle` block is refused; provide the inner key from the component's own style instead.
 
@@ -496,7 +496,7 @@ The first `Rating` shows five stars and the second two: a descendant's own style
 
 ### Keys of the library components
 
-Every component receives a style that an ancestor provides for `AllComponents`, whatever its kind and whether or not it declares a style, before its kind's default. A component receives a style provided for another key only when its kind applies that key. The library's components apply the key of their kind, so a style provided for a kind wins over one provided for `AllComponents`, whatever the distance between the two providers. `AllComponents` styles set only what every component has.
+A style provided for `AllComponents` reaches every descendant in the same composition, including a bare `SwingNode`. It applies at the position of the descendant's first active style declaration, before that declaration's default and caller-provided styles. For a descendant with no explicit style, it applies after the explicit modifier properties. A descendant takes the styles in scope at its new position when it moves. Withdrawing a provider reveals any remaining ancestor's contribution. When the last contribution leaves, the property's restore policy applies. A component receives a style provided for another key only when its kind applies that key. The library's components apply the key of their kind, so a style provided for a kind wins over one provided for `AllComponents`, whatever the distance between the two providers. `AllComponents` styles set only what every component has.
 
 A custom component applies its own keys through its `SwingStyleKind`, with `applyNestedStyle`.
 

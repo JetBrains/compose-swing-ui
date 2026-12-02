@@ -22,7 +22,7 @@ class ComponentUpdateBatchHeldSettleTest {
         // The pass is abandoned here, the way a change pass that throws is: it never reaches end().
 
         batch.begin()
-        batch.end {}
+        batch.end({}) {}
 
         assertEquals(
             0,
@@ -39,7 +39,7 @@ class ComponentUpdateBatchHeldSettleTest {
 
         batch.begin()
         batch.holdForChildSettle(holder)
-        batch.end {}
+        batch.end({}) {}
 
         assertEquals(1, settled, "a settle held by the batch that ends it should still run")
     }

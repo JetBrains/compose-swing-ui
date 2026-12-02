@@ -1,14 +1,22 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.modifier
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.modifier.appearance.testTagOrNull
+import org.jetbrains.compose.swing.node.MeasuringHost
 import org.jetbrains.compose.swing.node.NodeMark
+import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.TestCompositionOwner
 import org.jetbrains.compose.swing.node.attachedChild
+import org.jetbrains.compose.swing.node.tagsOf
+import org.jetbrains.compose.swing.test.onNodeOfType
+import org.jetbrains.compose.swing.test.runComposeSwingTest
 import java.awt.Component
 import java.awt.Container
 import javax.swing.JButton
@@ -16,6 +24,7 @@ import javax.swing.JLabel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /** What the in-place walk answers where the full diff would refuse the declaration, and where it would not. */
 class ModifierInPlaceWalkTest {
@@ -110,6 +119,37 @@ class ModifierInPlaceWalkTest {
         owner.dispose()
     }
 
+    @Test
+    fun aLayoutNodeWrittenInPlaceBeforeTheWalkAbortsIsReadByTheParent() = runComposeSwingTest {
+        var next by mutableStateOf(false)
+        setContent {
+            SwingNode(factory = { MeasuringHost() }) {
+                SwingNode(
+                    factory = { JLabel() },
+                    modifier =
+                        if (next) {
+                            SwingModifier.then(NodeMark("new")).then(Unneeded(wanted = false))
+                        } else {
+                            SwingModifier.then(NodeMark("old")).then(Unneeded(wanted = true))
+                        },
+                )
+            }
+        }
+        val host = onNodeOfType<MeasuringHost>().fetch()
+        val label = host.components.single()
+        assertEquals(listOf("old"), host.recording.tagsOf(label))
+        val declared = host.recording.declarations.count { it.component === label }
+
+        next = true
+        awaitIdle()
+
+        assertEquals(listOf("new"), host.recording.tagsOf(label))
+        assertTrue(
+            host.recording.declarations.count { it.component === label } > declared,
+            "the parent declares the layout node the walk wrote again",
+        )
+    }
+
     private companion object {
         private const val KEY = "walk"
     }
@@ -148,6 +188,21 @@ private data class Valued(
     override fun create(): SwingModifier.ComponentNode<Component> = SwingModifier.ComponentNode()
 
     override fun update(node: SwingModifier.ComponentNode<Component>): Unit = Unit
+}
+
+/** A node element the walk finds unequal, which wants a node only while [wanted]. */
+private data class Unneeded(
+    val wanted: Boolean,
+) : SwingModifier.NodeElement<Component, SwingModifier.ComponentNode<Component>>() {
+    override val targetType: Class<Component> get() = Component::class.java
+
+    override val declaredValues: Map<String, Any?> get() = mapOf("wanted" to wanted)
+
+    override fun create(): SwingModifier.ComponentNode<Component> = SwingModifier.ComponentNode()
+
+    override fun update(node: SwingModifier.ComponentNode<Component>): Unit = Unit
+
+    override fun needsNode(): Boolean = wanted
 }
 
 /** A node element that is also a layout declaration, which the partition refuses. */

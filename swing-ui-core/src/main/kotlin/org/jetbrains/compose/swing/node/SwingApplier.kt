@@ -249,7 +249,8 @@ internal class SwingApplier internal constructor(
 
     override fun onEndChanges() {
         super.onEndChanges()
-        batch.end(regions::reconcile)
+        batch.end(regions::reconcile) { rootHolder.owner?.onEndApplyChanges() }
+        rootHolder.owner?.onEndApplyChanges()
     }
 }
 

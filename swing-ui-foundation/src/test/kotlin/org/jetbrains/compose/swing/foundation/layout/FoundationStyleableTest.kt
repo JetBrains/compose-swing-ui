@@ -29,7 +29,7 @@ import kotlin.test.Test
 class FoundationStyleableTest {
     @ParameterizedTest
     @ValueSource(strings = ["Box", "Empty Box", "Row", "Column", "Layout", "Canvas"])
-    fun receivesAllComponentsAndItsOwnStyleWins(component: String) =
+    fun inheritsAllComponentsAndItsOwnStyleWins(component: String) =
         runComposeSwingTest {
             var stage by mutableIntStateOf(0)
             val panelName =

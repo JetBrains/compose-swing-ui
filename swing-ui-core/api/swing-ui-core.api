@@ -323,7 +323,9 @@ public abstract class org/jetbrains/compose/swing/modifier/SwingModifier$Node {
 	public fun onAttach ()V
 	public fun onDetach ()V
 	public fun onReset ()V
+	protected final fun provideImplicitElement (Lorg/jetbrains/compose/swing/node/ImplicitElementKey;)V
 	public final fun visitDeclaredNodes (Lkotlin/jvm/functions/Function1;)V
+	protected final fun withdrawImplicitElement (Lorg/jetbrains/compose/swing/node/ImplicitElementKey;)V
 }
 
 public abstract class org/jetbrains/compose/swing/modifier/SwingModifier$NodeElement : org/jetbrains/compose/swing/modifier/SwingModifier$Element, org/jetbrains/compose/swing/modifier/SwingModifier$InspectableElement {
@@ -339,6 +341,7 @@ public abstract class org/jetbrains/compose/swing/modifier/SwingModifier$NodeEle
 	public fun getRestores-sp8GJzU ()I
 	public abstract fun getTargetType ()Ljava/lang/Class;
 	public abstract fun hashCode ()I
+	public fun needsNode ()Z
 	public abstract fun update (Lorg/jetbrains/compose/swing/modifier/SwingModifier$ComponentNode;)V
 }
 
@@ -499,6 +502,12 @@ public final class org/jetbrains/compose/swing/node/ExistingNodeHolder : org/jet
 	public fun onRelease ()V
 }
 
+public final class org/jetbrains/compose/swing/node/ImplicitElementKey {
+	public static final field $stable I
+	public fun <init> (Lorg/jetbrains/compose/swing/modifier/SwingModifier$NodeElement;)V
+	public final fun getElement ()Lorg/jetbrains/compose/swing/modifier/SwingModifier$NodeElement;
+}
+
 public final class org/jetbrains/compose/swing/node/MenuApplier : androidx/compose/runtime/AbstractApplier {
 	public static final field $stable I
 	public fun <init> (Lorg/jetbrains/compose/swing/node/SwingNodeHolder;)V
@@ -547,6 +556,7 @@ public final class org/jetbrains/compose/swing/node/NodeKt {
 	public static synthetic fun declare-aOxawFc$default (Landroidx/compose/runtime/Composer;Ljava/lang/Object;Lorg/jetbrains/compose/swing/node/MirrorState;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
 	public static synthetic fun declare-aOxawFc$default (Landroidx/compose/runtime/Composer;Ljava/lang/Object;Lorg/jetbrains/compose/swing/node/MirrorState;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
 	public static final fun groupDeclarationsOf (Lorg/jetbrains/compose/swing/modifier/SwingModifier;)Ljava/util/List;
+	public static final fun invalidateBelow (Lorg/jetbrains/compose/swing/modifier/SwingModifier$Node;)V
 	public static final fun invalidateLayout (Lorg/jetbrains/compose/swing/node/SwingComponentNode;)V
 	public static final fun movableComponentOf (Ljavax/swing/JComponent;)Lorg/jetbrains/compose/swing/node/MovableComponent;
 	public static final fun observeReads (Lorg/jetbrains/compose/swing/modifier/SwingModifier$Node;Lkotlin/jvm/functions/Function0;)V

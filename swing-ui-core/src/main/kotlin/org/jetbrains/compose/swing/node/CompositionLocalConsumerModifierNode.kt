@@ -15,14 +15,15 @@ import org.jetbrains.compose.swing.util.fastForEach
  * Opts a [SwingModifier.Node] subtype into reading a [CompositionLocal] the node's component was declared
  * under, through [currentValueOf]. The counterpart of AndroidX `CompositionLocalConsumerModifierNode`.
  *
- * When a static local changes value, or a local starts or stops being provided, where the component was declared,
- * every node implementing this reacts, whether or not it read that local: the
- * [update][SwingModifier.NodeElement.update] of a [SwingModifier.ComponentNode]'s element runs again, and the parent
- * measures, places and paints the component of a
- * [ParentLayoutNode][org.jetbrains.compose.swing.layout.ParentLayoutNode] again. A dynamic local read in a
- * `ComponentNode` element's `update` runs that `update` again when its value changes; to follow a dynamic local's
- * value in a `ParentLayoutNode`, read it inside [observeReads]. Any other read, such as one in
- * [onAttach][SwingModifier.Node.onAttach], is taken once per attach.
+ * When a static local changes value or a local starts or stops being provided, a [PropertyModifierNode]
+ * reapplies its properties. For a [SwingModifier.ComponentNode] with a direct element update,
+ * [update][SwingModifier.NodeElement.update] runs again while the element still
+ * [needs the node][SwingModifier.NodeElement.needsNode].
+ * A [ParentLayoutNode][org.jetbrains.compose.swing.layout.ParentLayoutNode] triggers layout and repaint.
+ *
+ * A dynamic local read in an element's `update` triggers another `update` when its value changes while
+ * the element still needs the node. To follow a dynamic local in a `ParentLayoutNode`, read it inside
+ * [observeReads]. A read in [onAttach][SwingModifier.Node.onAttach] takes the value at attachment.
  */
 public interface CompositionLocalConsumerModifierNode
 

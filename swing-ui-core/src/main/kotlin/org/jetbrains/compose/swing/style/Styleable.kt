@@ -5,15 +5,15 @@
 package org.jetbrains.compose.swing.style
 
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import java.awt.Component
+import org.jetbrains.compose.swing.node.ImplicitElementKey
 import javax.swing.JComponent
 
 /**
  * Declares [style] as the component's style. The style can set every java.awt.Component and JComponent property
  * and provide nested styles to the components below. Put it last in the modifier.
  *
- * Throws IllegalArgumentException when applied to a component that is not a JComponent; use the overload taking
- * a SwingStyleKind there.
+ * Throws IllegalStateException, naming the required type, when applied to a component that is not a JComponent; use
+ * the overload taking a SwingStyleKind there.
  *
  * Multiple styles apply in modifier order.
  *
@@ -26,16 +26,19 @@ import javax.swing.JComponent
 public fun SwingModifier.styleable(style: SwingStyle<ContainerStyleScope>): SwingModifier =
     styleable(ContainerKind, style)
 
-/**
- * The declaration of a component that declares no style of its own, so a style provided for [AllComponents] reaches
- * it. It holds a slot only while an ancestor provides nested styles.
- */
-internal val UnstyledComponent: StyleElement<*, *> =
-    StyleElement(
-        nestingStyleKind<ComponentStyleScope, Unit>({ base, _ -> object : ComponentStyleScope by base {} }, SwingStyle),
-        SwingStyle,
-        Unit,
-    )
+/** Supplies an implicit style element so components without a declared style can receive AllComponents styles. */
+internal object UnstyledComponent {
+    val element =
+        StyleElement(
+            nestingStyleKind<ComponentStyleScope, Unit>(
+                { base, _ -> object : ComponentStyleScope by base {} },
+                SwingStyle,
+            ),
+            SwingStyle,
+            Unit,
+        )
+    val key = ImplicitElementKey(element)
+}
 
 internal val ContainerKind =
     SwingStyleKind<ContainerStyleScope, Unit>(
@@ -43,18 +46,6 @@ internal val ContainerKind =
         default = SwingStyle,
         requiredType = JComponent::class.java,
     )
-
-/** Fails when [kind] requires a component type that [component] is not. */
-internal fun requireKindTarget(
-    kind: SwingStyleKind<*, *>,
-    component: Component,
-) {
-    val required = kind.requiredType
-    require(required.isInstance(component)) {
-        "styleable(style) needs a ${required.name}, but the component is a ${component.javaClass.name}; " +
-            "use the styleable overload taking a SwingStyleKind."
-    }
-}
 
 /**
  * Applies [kind]'s default style followed by [style] to this component.

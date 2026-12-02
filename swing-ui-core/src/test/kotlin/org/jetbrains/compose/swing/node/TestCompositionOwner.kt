@@ -12,14 +12,24 @@ import kotlin.coroutines.CoroutineContext
  * The [SwingCompositionOwner] a test attaches an applier's root to, standing in for the content
  * composition that owns one in production. Its observer is created on first access, as a composition's is.
  */
-internal class TestCompositionOwner internal constructor(
+internal class TestCompositionOwner private constructor(
     coordinator: AfterValidationCoordinator,
-    override val diagnostics: SwingCompositionDiagnostics? = null,
-) : SwingCompositionOwner {
+    override val diagnostics: SwingCompositionDiagnostics?,
+    private val pendingUpdates: PendingUpdates,
+) : SwingCompositionOwner,
+    ComponentUpdateRequests by pendingUpdates {
+    internal constructor(
+        coordinator: AfterValidationCoordinator,
+        diagnostics: SwingCompositionDiagnostics? = null,
+    ) : this(
+        coordinator,
+        diagnostics,
+        pendingUpdatesFor(ComponentUpdateBatch()) { deliver, onChanged -> deliver(onChanged) },
+    )
+
     constructor(diagnostics: SwingCompositionDiagnostics? = null) : this(sharedAfterValidationCoordinator, diagnostics)
 
-    override val snapshotObserver: OwnerSnapshotObserver =
-        OwnerSnapshotObserver { onChanged -> deliverSnapshotChanges(onChanged) }
+    override val snapshotObserver: OwnerSnapshotObserver get() = pendingUpdates.snapshotObserver
 
     override val styleCollector: StyleCollector by lazy(LazyThreadSafetyMode.NONE) { StyleCollector() }
 
@@ -49,7 +59,7 @@ internal class TestCompositionOwner internal constructor(
     /** A case that drives an applier without a composition around it has no pass to settle. */
     override fun settleNow(): Unit = Unit
 
-    override val updateBatch: ComponentUpdateBatch = ComponentUpdateBatch()
+    override val updateBatch: ComponentUpdateBatch get() = pendingUpdates.updateBatch
 
     /**
      * A job of its own, so a node's `coroutineScope` cancels independently of this owner's lifetime.

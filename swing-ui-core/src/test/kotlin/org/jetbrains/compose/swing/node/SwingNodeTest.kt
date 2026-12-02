@@ -220,7 +220,7 @@ class SwingNodeTest {
     fun aStyleKindRequiringANarrowerTypeThanTheComponentIsRejectedWithNoPublisher() {
         val kind = SwingStyleKind<ComponentStyleScope, Unit>({ base, _ -> base }, SwingStyle, JLabel::class.java)
         val failure =
-            assertFailsWith<IllegalArgumentException> {
+            assertFailsWith<IllegalStateException> {
                 runComposeSwingTest {
                     setContent {
                         SwingNode(factory = { JPanel() }, modifier = SwingModifier.styleable(kind, SwingStyle))

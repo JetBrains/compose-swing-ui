@@ -12,6 +12,7 @@ import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.modifier.ComponentNodeType
 import org.jetbrains.compose.swing.modifier.ModifierChanges
 import org.jetbrains.compose.swing.modifier.ModifierNodeType
+import org.jetbrains.compose.swing.modifier.ModifierPositions
 import org.jetbrains.compose.swing.modifier.NodeRecord
 import org.jetbrains.compose.swing.modifier.ParentLayoutNodeType
 import org.jetbrains.compose.swing.modifier.PropertySlotKey
@@ -23,9 +24,9 @@ import org.jetbrains.compose.swing.modifier.runDetachLifecycleReportingCallbackF
 import org.jetbrains.compose.swing.modifier.updateModifierNodes
 import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.node.checkParentElementsAccepted
+import org.jetbrains.compose.swing.node.invalidateBelow
+import org.jetbrains.compose.swing.node.invalidateDemandBelow
 import org.jetbrains.compose.swing.node.observeReads
-import org.jetbrains.compose.swing.node.receivesAllComponents
-import org.jetbrains.compose.swing.node.restyleBelow
 import org.jetbrains.compose.swing.util.fastFirstOrNull
 import org.jetbrains.compose.swing.util.fastForEach
 import org.jetbrains.compose.swing.util.fastForEachReversed
@@ -40,13 +41,19 @@ internal class StyleElement<S : ComponentStyleScope, T>(
     val style: SwingStyle<S>,
     val state: T,
 ) : SwingModifier.NodeElement<Component, StyleNode>() {
-    override val targetType: Class<Component> get() = Component::class.java
+    // The kind's required type is a Component subclass, and targetType is only read to test and cast components
+    // against it, so the widened Class<Component> never receives a value that is not an instance of the real type.
+    @Suppress("UNCHECKED_CAST")
+    override val targetType: Class<Component> get() = kind.requiredType as Class<Component>
 
     override val restores: RestorePolicy get() = RestorePolicy.None
 
     override val name: String get() = "styleable"
 
     override val declaredValues: Map<String, Any?> get() = mapOf("style" to style, "kind" to kind, "state" to state)
+
+    override fun needsNode(): Boolean =
+        this === UnstyledComponent.element || style !== SwingStyle || !kind.defaultAppliesOnlyNestedStyles
 
     override fun create(): StyleNode = StyleNode(kind)
 
@@ -111,6 +118,9 @@ internal class StyleNode(
         }
     internal var nextStyle: StyleNode? = null
 
+    /** Positions of component elements while this style has declarations that do not need a node. */
+    internal var componentPositions: ModifierPositions? = null
+
     private val componentWrites = RecordWriteMark()
     private val layoutWrites = RecordWriteMark()
 
@@ -159,9 +169,8 @@ internal class StyleNode(
                 (publication?.value ?: ProvidedStyles.Empty) !== ProvidedStyles.Empty
             }
 
-    /** Whether the last resolve provided a style for [AllComponents]. Read without observation. */
-    internal val providesAllComponents: Boolean
-        get() = Snapshot.withoutReadObservation { publication?.value?.nested?.containsKey(AllComponents) == true }
+    internal val canBecomeDormant: Boolean
+        get() = ownStyle?.let { it.style === SwingStyle && it.kind.defaultAppliesOnlyNestedStyles } == true
 
     /** The parent-layout values declared by the last layout reconciliation. */
     internal var declaredLayout: List<ParentLayoutElement> = emptyList()
@@ -243,32 +252,15 @@ internal class StyleNode(
     /** The nested blocks and locals this node provides, read as a descendant resolves. */
     val providedStyles: ProvidedStyles get() = publication?.value ?: ProvidedStyles.Empty
 
-    override fun onAttach() {
-        val holder = checkNotNull(holder)
-        requireKindTarget(kind, holder.component)
-        // A style added to a node that has children already reaches them.
-        if (holder.children.isNotEmpty()) {
-            holder.restyleBelow()
-        }
-    }
-
     /** Resolves [element] against the component's style providers and observed inputs. */
     fun resolve(element: StyleElement<*, *>): Boolean {
         val holder = checkNotNull(holder) { "Node is not attached" }
         kind = element.kind
-        requireKindTarget(kind, holder.component)
         val owner = checkNotNull(holder.owner) { "Node is not attached to a composition" }
         if (!isStale && !readsLocal && element == ownStyle) return false
         readsLocal = false
-        val collected =
-            if (element.collectsNothingUnder(holder)) {
-                if (observed) owner.snapshotObserver.clear(this)
-                observed = false
-                null
-            } else {
-                observed = true
-                collectObserved(owner.styleCollector, element, holder)
-            }
+        observed = true
+        val collected = collectObserved(owner.styleCollector, element, holder)
         isStale = false
         ownStyle = null
         return try {
@@ -276,7 +268,7 @@ internal class StyleNode(
                 applyCollected(element, collected, publication?.value ?: ProvidedStyles.Empty)
             }
         } finally {
-            collected?.release()
+            collected.release()
         }
     }
 
@@ -296,7 +288,8 @@ internal class StyleNode(
         ownStyle = element
         kindScope = scope
         val before = providesStyles
-        val beforeAll = providesAllComponents
+        val inheritedStyle = UnstyledComponent.key
+        val beforeAll = inheritedStyle in implicitKeys
         val state = publication
         if (state == null) {
             if (provides !== ProvidedStyles.Empty) {
@@ -307,7 +300,12 @@ internal class StyleNode(
         }
         val after = provides !== ProvidedStyles.Empty
         // Descendants that resolved before this node published anything, or AllComponents, have not observed it yet.
-        if (before != after || beforeAll != providesAllComponents) holder?.restyleBelow()
+        val providesAll = AllComponents in provides.nested
+        if (beforeAll != providesAll) {
+            if (providesAll) provideImplicitElement(inheritedStyle) else withdrawImplicitElement(inheritedStyle)
+        } else if (before != after) {
+            invalidateBelow()
+        }
     }
 
     override fun onReset() {
@@ -375,7 +373,7 @@ internal class StyleNode(
                 ownStyle = null
                 kindScope = null
                 publication?.value = ProvidedStyles.Empty
-                if (provides) holder?.restyleBelow()
+                if (provides && implicitKeys.isEmpty()) holder?.invalidateDemandBelow()
             }
         failure?.let { throw it }
     }
@@ -438,24 +436,13 @@ private fun StyleNode.collectObserved(
     return checkNotNull(collected) { "The observed collect did not run" }
 }
 
-/**
- * Whether resolving this element yields nothing: no style to run, a default that only nests, no key to apply. The
- * unstyled declaration applies only [AllComponents], so it yields nothing unless an ancestor provides that key.
- */
-internal fun StyleElement<*, *>.collectsNothingUnder(holder: SwingNodeHolder<*>): Boolean =
-    if (this === UnstyledComponent) {
-        !holder.receivesAllComponents
-    } else {
-        style === SwingStyle && kind.defaultAppliesOnlyNestedStyles && holder.publisherAbove == null
-    }
-
 /** The one callback every observed style resolve shares, so the observer keeps a single scope map for them. */
 private val OnStyleReadChanged: (StyleNode) -> Unit = { node ->
     node.restyle(replay = false)
     val holder = node.holder
-    val batch = holder?.owner?.updateBatch
-    if (holder != null && batch != null && holder.modifierState?.finished != false) {
-        batch.holdForRestyle(holder)
+    val owner = holder?.owner
+    if (holder != null && owner != null && holder.modifierState?.finished != false) {
+        owner.onRequestPropertyUpdate(holder)
     } else {
         node.restyle()
     }

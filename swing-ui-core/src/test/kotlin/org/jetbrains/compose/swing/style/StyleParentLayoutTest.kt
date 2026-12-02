@@ -18,6 +18,7 @@ import org.jetbrains.compose.swing.layout.ParentLayoutNode
 import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.modifier.key
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.setContent
@@ -30,6 +31,7 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.awt.BorderLayout
+import java.awt.Component
 import java.awt.LayoutManager
 import javax.swing.JLabel
 import javax.swing.JPanel
@@ -162,11 +164,19 @@ class StyleParentLayoutTest {
     }
 
     @Test
-    fun layoutValueUpdatesExistingNode() = runComposeSwingTest {
+    fun aLayoutValueAfterADormantStyleUpdatesTheExistingNode() = runComposeSwingTest {
         var amount by mutableStateOf<Int?>(1)
         val layout = InsetLayout()
         setContent {
-            SwingNode(factory = { JPanel(layout) }) { StyledLabel("styled", amount) }
+            SwingNode(factory = { JPanel(layout) }) {
+                SwingNode(
+                    factory = { JLabel("styled") },
+                    modifier =
+                        SwingModifier
+                            .styleable(PlainProbe, SwingStyle)
+                            .styleable(PlainProbe) { amount?.let { InsetProperty.provide(it) } },
+                )
+            }
         }
         var declared: InsetNode? = null
         onNodeWithText("styled").assertProperty(1) {
@@ -230,57 +240,74 @@ class StyleParentLayoutTest {
         assertEquals(declarations + 1, layout.declarations.size, "the parent is declared after the failed write")
     }
 
-    @Test
-    fun multipleStylesComposeParentLayoutKeysAndRestoreRemainingNodes() = runComposeSwingTest {
-        var includeFirst by mutableStateOf(true)
-        var includeLater by mutableStateOf(false)
-        val layout = InsetLayout()
-        val firstOnly = stylePropertyOf<Int> { Inset(it, key = "first-only") }
-        val laterOnly = stylePropertyOf<Int> { Inset(it, key = "later-only") }
-        val first =
-            SwingStyle<ProbeScope> {
-                InsetProperty.provide(1)
-                firstOnly.provide(10)
-            }
-        val later =
-            SwingStyle<ProbeScope> {
-                InsetProperty.provide(2)
-                laterOnly.provide(20)
+    @ParameterizedTest(name = "keepStylePosition = {0}")
+    @ValueSource(booleans = [false, true])
+    fun multipleStylesComposeParentLayoutKeysAndRestoreRemainingNodes(keepStylePosition: Boolean) =
+        runComposeSwingTest {
+            var includeFirst by mutableStateOf(true)
+            var includeLater by mutableStateOf(false)
+            val layout = InsetLayout()
+            val firstOnly = stylePropertyOf<Int> { Inset(it, key = "first-only") }
+            val laterOnly = stylePropertyOf<Int> { Inset(it, key = "later-only") }
+            val first =
+                SwingStyle<ProbeScope> {
+                    InsetProperty.provide(1)
+                    firstOnly.provide(10)
+                }
+            val later =
+                SwingStyle<ProbeScope> {
+                    InsetProperty.provide(2)
+                    laterOnly.provide(20)
+                }
+
+            fun styleModifier(
+                style: SwingStyle<ProbeScope>,
+                included: Boolean,
+            ): SwingModifier = when {
+                included -> SwingModifier.styleable(PlainProbe, style)
+                keepStylePosition -> SwingModifier.styleable(PlainProbe, SwingStyle)
+                else -> SwingModifier
             }
 
-        setContent {
-            SwingNode(factory = { JPanel(layout) }) {
-                val modifier =
-                    SwingModifier
-                        .then(if (includeFirst) SwingModifier.styleable(PlainProbe, first) else SwingModifier)
-                        .then(if (includeLater) SwingModifier.styleable(PlainProbe, later) else SwingModifier)
-                SwingNode(factory = { JLabel("styled") }, modifier = modifier)
+            setContent {
+                SwingNode(factory = { JPanel(layout) }) {
+                    val modifier =
+                        styleModifier(first, includeFirst)
+                            .testTag("styled")
+                            .then(styleModifier(later, includeLater))
+                    SwingNode(factory = { JLabel("styled") }, modifier = modifier)
+                }
             }
+            val label = onNodeWithTag("styled")
+            val child = label.fetch()
+
+            fun nodes(component: Component) = layout.elementsOf(component).filterIsInstance<InsetNode>()
+
+            val originalSameKeyNode = nodes(child).single { it.amount == 1 }
+            val firstOnlyNode = nodes(child).single { it.amount == 10 }
+            label.assertProperty(listOf(1, 10)) { nodes(this).map { it.amount }.sorted() }
+
+            includeLater = true
+            awaitIdle()
+            label.assertProperty(listOf(2, 10, 20)) { nodes(this).map { it.amount }.sorted() }
+            assertSame(firstOnlyNode, nodes(child).single { it.amount == 10 })
+
+            includeLater = false
+            awaitIdle()
+            label.assertProperty(listOf(1, 10)) { nodes(this).map { it.amount }.sorted() }
+            assertSame(originalSameKeyNode, nodes(child).single { it.amount == 1 })
+            assertSame(firstOnlyNode, nodes(child).single { it.amount == 10 })
+
+            includeLater = true
+            awaitIdle()
+            val laterSameKeyNode = nodes(child).single { it.amount == 2 }
+            val laterOnlyNode = nodes(child).single { it.amount == 20 }
+            includeFirst = false
+            awaitIdle()
+            label.assertProperty(listOf(2, 20)) { nodes(this).map { it.amount }.sorted() }
+            assertSame(laterSameKeyNode, nodes(child).single { it.amount == 2 })
+            assertSame(laterOnlyNode, nodes(child).single { it.amount == 20 })
         }
-        val label = onNodeWithText("styled").fetch<JLabel>()
-
-        fun nodes() = layout.elementsOf(label).filterIsInstance<InsetNode>()
-
-        val originalSameKeyNode = nodes().single { it.amount == 1 }
-        val firstOnlyNode = nodes().single { it.amount == 10 }
-        assertEquals(listOf(1, 10), nodes().map { it.amount }.sorted())
-
-        includeLater = true
-        awaitIdle()
-        assertEquals(listOf(2, 10, 20), nodes().map { it.amount }.sorted())
-        assertSame(firstOnlyNode, nodes().single { it.amount == 10 })
-
-        includeLater = false
-        awaitIdle()
-        assertEquals(listOf(1, 10), nodes().map { it.amount }.sorted())
-        assertSame(originalSameKeyNode, nodes().single { it.amount == 1 })
-
-        includeLater = true
-        awaitIdle()
-        includeFirst = false
-        awaitIdle()
-        assertEquals(listOf(2, 20), nodes().map { it.amount }.sorted())
-    }
 
     @Test
     fun styleLayoutOverridesModifier() = runComposeSwingTest {

@@ -15,6 +15,7 @@ import org.jetbrains.compose.swing.components.style.Labels
 import org.jetbrains.compose.swing.components.style.MenuItems
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.appearance.name
 import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.setContent
@@ -45,6 +46,36 @@ import kotlin.test.assertNotEquals
  * The window cases compose their peers `visible = false` and need a display, so they report SKIPPED headless.
  */
 class StylePropagationTest {
+    @Test
+    fun aNewProviderRestylesAChildWhoseModifierAlsoChanges() = runComposeSwingTest {
+        var providing by mutableStateOf(false)
+        val provider = SwingStyle<ContainerStyleScope> { provideNestedStyle(AllComponents) { background(Color.RED) } }
+        val childStyle = SwingStyle<SwingComponentStyleScope> { foreground(Color.GREEN) }
+        setContent {
+            Panel(style = if (providing) provider else SwingStyle) {
+                SwingNode(
+                    factory = { JLabel("child").apply { background = Color.BLUE } },
+                    modifier =
+                        SwingModifier
+                            .styleable(TestNodeKind, childStyle)
+                            .name(if (providing) "updated" else "original"),
+                )
+            }
+        }
+        onNodeOfType<JLabel>().apply {
+            assertProperty(Color.GREEN) { foreground }
+            assertProperty(Color.BLUE) { background }
+        }
+
+        providing = true
+        awaitIdle()
+
+        onNodeOfType<JLabel>().apply {
+            assertProperty("updated") { name }
+            assertProperty(Color.RED) { background }
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
     fun providerChangesReachAttachedThirdPartyLabels(replaceStyle: Boolean) = runComposeSwingTest {

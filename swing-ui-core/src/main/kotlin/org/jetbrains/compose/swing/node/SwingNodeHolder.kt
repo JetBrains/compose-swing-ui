@@ -15,14 +15,14 @@ import org.jetbrains.compose.swing.layout.ParentSlotElement
 import org.jetbrains.compose.swing.layout.SlotAttachment
 import org.jetbrains.compose.swing.layout.acceptedHost
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.SwingModifier.NodeElement
 import org.jetbrains.compose.swing.modifier.SwingModifierState
 import org.jetbrains.compose.swing.modifier.attachNodes
 import org.jetbrains.compose.swing.modifier.detachNodes
 import org.jetbrains.compose.swing.modifier.layout.SlotElement
 import org.jetbrains.compose.swing.modifier.resetModifierState
-import org.jetbrains.compose.swing.style.StyleElement
+import org.jetbrains.compose.swing.modifier.visibleDeclarations
 import org.jetbrains.compose.swing.style.StyleNode
-import org.jetbrains.compose.swing.style.collectsNothingUnder
 import org.jetbrains.compose.swing.tooling.NODE_KEY
 import org.jetbrains.compose.swing.tooling.isDebugInspectorInfoEnabled
 import org.jetbrains.compose.swing.util.fastFirstOrNull
@@ -256,9 +256,30 @@ internal sealed class SwingNodeHolder<T : Component> :
 
     override val modifier: SwingModifier
         get() {
-            val declared = modifierState?.declared ?: return SwingModifier
-            return declared.foldIn<SwingModifier>(SwingModifier) { chain, element ->
-                if (element is StyleElement<*, *> && element.collectsNothingUnder(this)) chain else chain.then(element)
+            val state = modifierState ?: return SwingModifier
+            val declared = state.declared
+            val positions = state.records?.positions
+            val trailingDormantStyle = state.records?.trailingDormantStyle
+            return when {
+                positions != null -> {
+                    declared.visibleDeclarations(positions)
+                }
+
+                trailingDormantStyle != null -> {
+                    declared.foldIn<SwingModifier>(SwingModifier) { visible, element ->
+                        if (element === trailingDormantStyle) visible else visible then element
+                    }
+                }
+
+                state.positionalCount != 0 -> {
+                    declared
+                }
+
+                else -> {
+                    declared.foldIn<SwingModifier>(SwingModifier) { visible, element ->
+                        if (element is NodeElement<*, *>) visible else visible then element
+                    }
+                }
             }
         }
 
@@ -315,10 +336,10 @@ internal sealed class SwingNodeHolder<T : Component> :
      */
     internal val publisherAbove: SwingNodeHolder<*>?
         get() {
-            var ancestor = parent?.componentHost
+            var ancestor = parent
             while (ancestor != null) {
-                if (ancestor.providesStyles) return ancestor
-                ancestor = ancestor.parent?.componentHost
+                if (ancestor is SwingNodeHolder<*> && ancestor.providesStyles) return ancestor
+                ancestor = ancestor.parent
             }
             return null
         }

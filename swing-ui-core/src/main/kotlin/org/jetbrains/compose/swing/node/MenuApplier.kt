@@ -138,7 +138,8 @@ internal class MenuApplier(
 
     override fun onEndChanges() {
         super.onEndChanges()
-        batch.end {}
+        batch.end({}) { root.owner?.onEndApplyChanges() }
+        root.owner?.onEndApplyChanges()
         // Packed after every pass, not only after container changes: an update block that lengthens an
         // item's text touches no container.
         root.packShowingPopups()

@@ -38,6 +38,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.awt.Canvas
 import java.awt.Color
 import java.awt.Component
 import java.awt.Container
@@ -112,12 +113,27 @@ internal class StyleNodeTest {
     @Test
     fun theKindlessStyleRejectsANonJComponentBeforeWritingProperties() = runComposeSwingTest {
         val target = object : Component() {}.apply { background = Color.BLUE }
-        assertFailsWith<IllegalArgumentException> {
+        assertFailsWith<IllegalStateException> {
             setContent {
                 SwingNode(factory = { target }, modifier = SwingModifier.styleable { background(Color.RED) })
             }
         }
         assertEquals(Color.BLUE, target.background)
+    }
+
+    @Test
+    fun theKindlessStyleRejectsCanvasEvenWithNoDemand() = runComposeSwingTest {
+        val failure =
+            assertFailsWith<IllegalStateException> {
+                setContent {
+                    SwingNode(factory = ::Canvas, modifier = SwingModifier.styleable(SwingStyle))
+                }
+            }
+        assertEquals(
+            "Modifier element styleable requires a javax.swing.JComponent target, " +
+                "but the component is a java.awt.Canvas",
+            failure.message,
+        )
     }
 
     @Test
@@ -149,7 +165,7 @@ internal class StyleNodeTest {
             assertEquals(Color.BLUE, target.background)
             assertEquals(childTip, child.component.toolTipText, "the child receives no rejected nested style")
             assertEquals(before, resolutions, "a rejected provider must not provide or restyle its child")
-            assertIs<IllegalArgumentException>(failure)
+            assertIs<IllegalStateException>(failure)
         } finally {
             child.resetModifierState()
             parent.resetModifierState()
@@ -172,7 +188,7 @@ internal class StyleNodeTest {
     @Test
     fun switchingANonJComponentFromAKindToTheKindlessStyleFails() {
         var target: Component? = null
-        assertFailsWith<IllegalArgumentException> {
+        assertFailsWith<IllegalStateException> {
             runComposeSwingTest {
                 var custom by mutableStateOf(true)
                 setContent {

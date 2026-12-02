@@ -37,28 +37,12 @@ public sealed class SwingComponentNode<out C : Component> {
     public abstract val component: C
 
     /**
-     * The effective [SwingModifier] chain currently declared on this node: the elements passed directly on the
-     * node's own modifier.
+     * The explicit [SwingModifier] declarations currently applied to this component, including placement.
+     * A style appears as a single declaration. An element that needs no node is omitted once its node detaches.
      *
-     * Walk it with [SwingModifier.foldIn], which hands out a [SwingModifier.Element];
-     * read the [name][SwingModifier.InspectableElement.name] and
-     * [declaredValues][SwingModifier.InspectableElement.declaredValues] of each one that is a
-     * [SwingModifier.InspectableElement] to show what the component carries.
-     *
-     * A [composed][org.jetbrains.compose.swing.modifier.composed] entry appears as the entries its factory
-     * returned for this component.
-     *
-     * It is the whole effective declared modifier chain, placement included: an element saying where the
-     * component sits in its parent stands in it alongside the ones saying what it looks like. Inherited
-     * defaults are flattened into their effective property elements; provider-key boundaries are not
-     * preserved and key names are not presented as synthetic modifier elements. A style stays the single
-     * element it was declared as; its properties are not expanded into elements of their own. A style that can
-     * collect nothing under the node's ancestors is left out.
-     *
-     * It answers whatever the composition declared last, whether or not the pass that declared it had
-     * anything to write, so it never lags the composition. Every node holds its modifier whatever
-     * [org.jetbrains.compose.swing.tooling.isDebugInspectorInfoEnabled] says; what that switch decides is
-     * whether a tool can reach the node at all.
+     * Walk it with [SwingModifier.foldIn]. For a [SwingModifier.InspectableElement], read its
+     * [name][SwingModifier.InspectableElement.name] and [declaredValues][SwingModifier.InspectableElement.declaredValues].
+     * A [composed][org.jetbrains.compose.swing.modifier.composed] entry appears as its resulting declarations.
      */
     public abstract val modifier: SwingModifier
 

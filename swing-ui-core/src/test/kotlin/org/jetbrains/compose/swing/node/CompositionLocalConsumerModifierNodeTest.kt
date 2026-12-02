@@ -159,6 +159,31 @@ class CompositionLocalConsumerModifierNodeTest {
     }
 
     @Test
+    fun aChangedLocalStaticRefreshesAnActiveConsumerWithoutUpdatingADetachedConsumer() = runComposeSwingTest {
+        var value by mutableStateOf("initial")
+        var needed by mutableStateOf(true)
+        lateinit var droppedNode: DemandLocalElement.Node
+        val onCreate: (DemandLocalElement.Node) -> Unit = { droppedNode = it }
+        setContent {
+            CompositionLocalProvider(LocalStatic provides value) {
+                Label("", modifier = DemandLocalElement(needed, onCreate).nameFrom(LocalStatic))
+            }
+        }
+        assertEquals(listOf("initial"), droppedNode.updates)
+
+        needed = false
+        awaitIdle()
+        assertEquals(listOf("initial"), droppedNode.updates)
+        assertFalse(droppedNode.isAttached)
+
+        value = "changed"
+        awaitIdle()
+        onNodeOfType<JLabel>().assert(SwingMatcher.hasName("changed"))
+        assertFalse(droppedNode.isAttached)
+        assertEquals(listOf("initial"), droppedNode.updates)
+    }
+
+    @Test
     fun aChangedLocalStaticIsReadByTheParentLayingOutALayoutNode() = runComposeSwingTest {
         var value by mutableStateOf("hello")
         var node: StaticReadingLayoutNode? = null
@@ -366,6 +391,29 @@ class CompositionLocalConsumerModifierNodeTest {
         assertFalse(node.isAttached)
         assertFailsWith<IllegalStateException> { node.currentValueOf(LocalDynamic) }
         assertFailsWith<IllegalStateException> { node.component }
+    }
+}
+
+private data class DemandLocalElement(
+    val needed: Boolean,
+    val onCreate: (Node) -> Unit,
+) : SwingModifier.NodeElement<Component, DemandLocalElement.Node>() {
+    override val declaredValues get() = mapOf("needed" to needed)
+
+    override val targetType: Class<Component> get() = Component::class.java
+
+    override fun needsNode(): Boolean = needed
+
+    override fun create(): Node = Node().also(onCreate)
+
+    override fun update(node: Node) {
+        node.updates += node.currentValueOf(LocalStatic)
+    }
+
+    class Node :
+        SwingModifier.ComponentNode<Component>(),
+        CompositionLocalConsumerModifierNode {
+        val updates = mutableListOf<String>()
     }
 }
 

@@ -31,6 +31,8 @@ internal fun SwingModifierState.attachNodes(
 ) {
     updateProperties(holder) {
         val held = startWrite()
+        val records = records
+        records?.positions?.discardBeforeReattachment(holder, records)
         val retained = records?.standingOuter().orEmpty()
         val batch = holder.owner?.updateBatch
         val previousState = batch?.diffingState

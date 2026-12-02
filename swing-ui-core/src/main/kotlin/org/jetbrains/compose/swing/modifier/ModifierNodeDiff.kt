@@ -3,10 +3,12 @@ package org.jetbrains.compose.swing.modifier
 
 import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
 import org.jetbrains.compose.swing.core.collectFailure
-import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
-import org.jetbrains.compose.swing.layout.requireInheritableIsNotAdditive
+import org.jetbrains.compose.swing.node.DemandScope
+import org.jetbrains.compose.swing.node.ImplicitDeclaration
 import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.node.finishStyleReconciliation
+import org.jetbrains.compose.swing.node.invalidateDemandBelow
+import org.jetbrains.compose.swing.style.StyleNode
 import org.jetbrains.compose.swing.util.fastAny
 import org.jetbrains.compose.swing.util.fastFirstOrNull
 import org.jetbrains.compose.swing.util.fastForEach
@@ -53,74 +55,257 @@ internal fun SwingNodeHolder<*>.writeModifierNodes(
     retrying: Boolean,
 ): ModifierChanges {
     val state = checkNotNull(modifierState)
-    val diagnostics = owner?.diagnostics
     val records = state.records
     if (
         elements.isEmpty() &&
         records?.fastAny { it.matchesUpdate(nodeType, declaringNode) } != true
     ) {
         if (declaringNode == null) state.finishStyleReconciliation()
+        if (declaringNode is StyleNode && nodeType === ComponentNodeType) declaringNode.componentPositions = null
         return ModifierChanges.None
     }
-    val previous = records.standingOrEmpty(nodeType, declaringNode)
-    val retained = arrayOfNulls<NodeRecord<*, *>>(elements.size)
-    val departing = departingRecords(previous, elements, retained)
-    val layoutNodesDeparted = departing.fastAny { it.nodeType === ParentLayoutNodeType }
-    removeModifierNodes(departing, layoutNodesDeparted, diagnostics)?.let { throw it }
-    val arriving = if (previous.isEmpty()) ArrayList<NodeRecord<*, *>>(elements.size) else ArrayList()
-    var started = 0
-    var changes = departureChanges(departing, layoutNodesDeparted)
-    val attachFailure =
-        collectFailure(null) {
-            val inPlace =
-                updateInPlace(elements, retained, departing.isEmpty() && previous.size == elements.size, retrying)
-            if (inPlace != null) {
-                changes += inPlace
-                if (declaringNode == null) state.finishStyleReconciliation()
-                return@collectFailure
-            }
-            val ordered = markModifierNodes(elements, retained, declaringNode, arriving)
-            if (state.records?.order?.replace(declaringNode, nodeType, ordered) == true) {
-                changes += ModifierChanges.NodesAddedOrRemoved
-                state.invalidatePropertyOrder()
-            }
-            if (declaringNode == null) state.finishStyleReconciliation()
-            ordered.fastForEachIndexed { index, record ->
-                if (record.isStanding) {
-                    changes += updateRetainedRecord(record, elements[index], retrying)
-                } else {
-                    started++
-                    changes += attachRecord(record, state, diagnostics)
-                }
-            }
-        }
-    val cleanupFailure = state.detachOrphaned(arriving, started, attachFailure)
-    collectFailure(cleanupFailure) {
-        if (declaringNode == null) state.finishStyleReconciliation()
-    }?.let { throw it }
-    return changes
+    return ModifierNodeUpdate(this, elements, declaringNode, nodeType, retrying).apply()
 }
 
-private fun departingRecords(
-    previous: List<NodeRecord<*, *>>,
-    elements: List<SwingModifier.Element>,
-    retained: Array<NodeRecord<*, *>?>,
-): List<NodeRecord<*, *>> =
-    if (previous.isEmpty()) {
-        emptyList()
-    } else {
-        ArrayList<NodeRecord<*, *>>().also { matchModifierNodes(previous, elements, retained, it) }
+private class ModifierNodeUpdate(
+    private val holder: SwingNodeHolder<*>,
+    private val elements: List<SwingModifier.Element>,
+    private val declaringNode: SwingModifier.ComponentNode<*>?,
+    private val nodeType: ModifierNodeType<*>?,
+    private val retrying: Boolean,
+) {
+    private val recordsByPosition = arrayOfNulls<NodeRecord<*, *>>(elements.size)
+    private val state = checkNotNull(holder.modifierState)
+    private val diagnostics = holder.owner?.diagnostics
+    private val previous =
+        state.records
+            ?.takeIf { records -> records.fastAny { it.isStandingFor(nodeType, declaringNode) } }
+            ?.standing(nodeType, declaringNode)
+            .orEmpty()
+    private val positions =
+        when {
+            declaringNode == null -> state.records?.positions
+            declaringNode is StyleNode && nodeType === ComponentNodeType -> declaringNode.componentPositions
+            else -> null
+        }
+    private val trailingDormantStyle = state.records.takeIf { declaringNode == null }?.trailingDormantStyle
+    private val departing =
+        if (previous.isEmpty()) {
+            ArrayList()
+        } else {
+            matchModifierNodes(previous, elements, recordsByPosition, positions, trailingDormantStyle)
+        }
+    private val arriving = if (previous.isEmpty()) ArrayList<NodeRecord<*, *>>(elements.size) else ArrayList()
+    private var started = 0
+
+    /** Whether the prefix pass paired every element with a previous record and nothing departs or sits dormant. */
+    private val shapeUnchanged: Boolean
+        get() =
+            elements.isNotEmpty() && departing.isEmpty() && previous.size == elements.size &&
+                positions == null && trailingDormantStyle == null
+
+    fun apply(): ModifierChanges {
+        var changes = ModifierChanges.None
+
+        /**
+         * Updates each record where it stands when [shapeUnchanged] holds, every element is paired with an attached
+         * record and still wants its node, which leaves nothing to depart, arrive, reorder or resolve. Answers `null`,
+         * having written nothing, where the full update has work to do.
+         */
+        fun updateInPlace(): ModifierChanges? {
+            val scope = if (shapeUnchanged) DemandScope(holder) else null
+            var index = 0
+            val blocked =
+                scope == null ||
+                    elements.fastAny { element ->
+                        val record = recordsByPosition[index++]
+                        record?.isAttached != true ||
+                            (element is SwingModifier.NodeElement<*, *> && !scope.resolve(element, element))
+                    }
+            if (blocked) return null
+            var updated = ModifierChanges.None
+            elements.fastForEachIndexed { position, element ->
+                updated +=
+                    updateRetainedRecord(
+                        checkNotNull(recordsByPosition[position]),
+                        element,
+                    )
+            }
+            return updated
+        }
+
+        val updateFailure =
+            collectFailure(null) {
+                val unchanged = updateInPlace()
+                if (unchanged != null) {
+                    changes = unchanged
+                    return@collectFailure
+                }
+                val demand = BooleanArray(elements.size) { true }
+                val scope = DemandScope(holder)
+                val exitFailure =
+                    collectFailure(null) {
+                        resolveRetainedDemand(demand, scope)
+                        departWithoutDemand(demand)
+                    }
+                changes += departureChanges(departing, departing.fastAny { it.nodeType === ParentLayoutNodeType })
+                removeDepartures(exitFailure)?.let { throw it }
+                val ordered = markModifierNodes(demand, scope)
+                rememberDemandPositions(demand)
+                changes += orderModifierNodes(ordered)
+                changes += applyRecords(demand)
+                state.records.takeIf { declaringNode == null }?.compactDemandPositions(elements, recordsByPosition)
+            }
+        val cleanupFailure = state.detachOrphaned(arriving, started, updateFailure)
+        collectFailure(cleanupFailure) {
+            if (declaringNode == null) state.finishStyleReconciliation()
+        }?.let { throw it }
+        return changes
     }
 
-private fun NodeRecords?.standingOrEmpty(
-    nodeType: ModifierNodeType<*>?,
-    declaringNode: SwingModifier.Node?,
-): List<NodeRecord<*, *>> =
-    if (this?.fastAny { it.isStandingFor(nodeType, declaringNode) } == true) {
-        standing(nodeType, declaringNode)
-    } else {
-        emptyList()
+    private fun applyRecords(demand: BooleanArray): ModifierChanges {
+        var changes = ModifierChanges.None
+        elements.fastForEachIndexed { index, element ->
+            val record = recordsByPosition[index] ?: return@fastForEachIndexed
+            if (record.isStanding) {
+                if (demand[index]) {
+                    changes += updateRetainedRecord(record, element)
+                }
+            } else {
+                started++
+                changes += holder.attachRecord(record, state, diagnostics)
+            }
+        }
+        return changes
     }
+
+    private fun resolveRetainedDemand(
+        demand: BooleanArray,
+        scope: DemandScope,
+    ) {
+        elements.fastForEachIndexed { index, declaration ->
+            if (recordsByPosition[index]?.isAttached == true) {
+                val element = if (declaration is ImplicitDeclaration) declaration.key.element else declaration
+                if (element is SwingModifier.NodeElement<*, *>) demand[index] = scope.resolve(declaration, element)
+            }
+        }
+    }
+
+    private fun departWithoutDemand(demand: BooleanArray) {
+        elements.fastForEachIndexed { index, _ ->
+            if (demand[index]) return@fastForEachIndexed
+            val record = recordsByPosition[index] as? ComponentNodeRecord<*, *> ?: return@fastForEachIndexed
+            if (!record.isAttached) return@fastForEachIndexed
+            departing.add(record)
+            recordsByPosition[index] = null
+        }
+    }
+
+    private fun removeDepartures(previousFailure: Throwable?): Throwable? {
+        if (departing.isEmpty()) return previousFailure
+        val records = checkNotNull(checkNotNull(holder.modifierState).records)
+        if (trailingDormantStyle != null) {
+            // A failed update can leave holes in the previous property records.
+            records.setPositions(
+                ModifierPositions(
+                    previous.map { it.element } + trailingDormantStyle,
+                    Array(previous.size + 1) { previous.getOrNull(it) },
+                ),
+            )
+        }
+        val reversed = previous.asReversed().filter(departing.toHashSet()::contains)
+        var failure = collectFailure(previousFailure) { reversed.filter { it.isAttached }.detachAll(diagnostics) }
+        reversed.fastForEach { record ->
+            failure = collectFailure(failure) { records.detachAndRemove(record, diagnostics) }
+        }
+        if (departing.fastAny { it.nodeType === ParentLayoutNodeType }) {
+            failure = collectFailure(failure) { holder.declaration.withdrawLayoutNodes()?.revalidate() }
+        }
+        return failure
+    }
+
+    private fun markModifierNodes(
+        demand: BooleanArray,
+        scope: DemandScope,
+    ): List<NodeRecord<*, *>> {
+        val currentState = checkNotNull(holder.modifierState)
+        val ordered = ArrayList<NodeRecord<*, *>>(elements.size)
+        elements.fastForEachIndexed { index, declaration ->
+            val element = if (declaration is ImplicitDeclaration) declaration.key.element else declaration
+            var matched = recordsByPosition[index]
+            if (element is SwingModifier.NodeElement<*, *>) {
+                if (matched?.isAttached != true && demand[index]) demand[index] = scope.resolve(declaration, element)
+                if (!demand[index] && discardUnattached(index)) matched = null
+                if (!demand[index] && matched == null) return@fastForEachIndexed
+            }
+            val record =
+                matched ?: NodeRecord.mark(element, holder, declaringNode).also {
+                    currentState.insert(it)
+                    recordsByPosition[index] = it
+                }
+            if (matched == null || !record.isAttached) {
+                if (matched != null) record.prepareReattach(element, holder)
+                arriving.add(record)
+                record.withdraw()
+            }
+            ordered.add(record)
+        }
+        return ordered
+    }
+
+    /** Removes the unattached component record at [index], whose element needs no node. */
+    private fun discardUnattached(index: Int): Boolean {
+        val record = recordsByPosition[index] as? ComponentNodeRecord<*, *>
+        val discard = record != null && !record.isAttached
+        if (discard) {
+            checkNotNull(state.records).detachAndRemove(record, diagnostics)
+            recordsByPosition[index] = null
+        }
+        return discard
+    }
+
+    private fun rememberDemandPositions(demand: BooleanArray) {
+        val hasDormantDeclarations = !demand.all { it }
+        if (declaringNode == null) {
+            val hasImplicit = elements.lastOrNull() is ImplicitDeclaration
+            val records = state.records ?: return
+            records.setPositions(
+                if ((hasImplicit || hasDormantDeclarations) && recordsByPosition.any { it != null }) {
+                    ModifierPositions(elements, recordsByPosition)
+                } else {
+                    null
+                },
+            )
+        } else if (declaringNode is StyleNode && nodeType === ComponentNodeType) {
+            // The style collector recycles its list after resolution.
+            declaringNode.componentPositions =
+                if (hasDormantDeclarations) ModifierPositions(elements.toList(), recordsByPosition) else null
+        }
+    }
+
+    private fun orderModifierNodes(ordered: List<NodeRecord<*, *>>): ModifierChanges {
+        val moved = state.records?.order?.replace(declaringNode, nodeType, ordered) == true
+        if (moved) {
+            state.invalidatePropertyOrder()
+            if (ordered.fastAny { it.node.implicitKeys.isNotEmpty() }) holder.invalidateDemandBelow()
+        }
+        if (declaringNode == null) state.finishStyleReconciliation()
+        return if (moved) ModifierChanges.NodesAddedOrRemoved else ModifierChanges.None
+    }
+
+    private fun updateRetainedRecord(
+        record: NodeRecord<*, *>,
+        declaration: SwingModifier.Element,
+    ): ModifierChanges {
+        val diagnostics = holder.owner?.diagnostics
+        return if (retrying || providerChanged(positions, record, declaration) || !record.reuse(declaration)) {
+            val element = if (declaration is ImplicitDeclaration) declaration.key.element else declaration
+            record.updateChanges(holder, record.updateTo(element, holder.component, diagnostics))
+        } else {
+            ModifierChanges.None
+        }
+    }
+}
 
 private fun NodeRecord<*, *>.matchesUpdate(
     nodeType: ModifierNodeType<*>?,
@@ -129,35 +314,12 @@ private fun NodeRecord<*, *>.matchesUpdate(
     isStandingFor(nodeType, declaringNode) ||
         (this.declaringNode === declaringNode && (if (nodeType == null) key == null else this.nodeType === nodeType))
 
-/** Refuses, before anything is written, a retained record whose element the component cannot take. */
-private fun SwingNodeHolder<*>.checkRetainedElements(
-    elements: List<SwingModifier.Element>,
-    retained: Array<NodeRecord<*, *>?>,
-) {
-    elements.fastForEachIndexed { index, element ->
-        if (retained[index]?.isAttached != true) return@fastForEachIndexed
-        if (element is SwingModifier.NodeElement<*, *>) checkedTarget(element, component)
-        if (element is ParentLayoutNodeElement<*>) element.requireInheritableIsNotAdditive()
-    }
-}
-
-/**
- * Updates each record where it stands when [shapeUnchanged] and every element is paired with an attached record.
- * Answers `null`, having written nothing, where the full update has work to do.
- */
-private fun SwingNodeHolder<*>.updateInPlace(
-    elements: List<SwingModifier.Element>,
-    retained: Array<NodeRecord<*, *>?>,
-    shapeUnchanged: Boolean,
-    retrying: Boolean,
-): ModifierChanges? {
-    checkRetainedElements(elements, retained)
-    if (!shapeUnchanged || elements.isEmpty() || !retained.all { it?.isAttached == true }) return null
-    var changes = ModifierChanges.None
-    elements.fastForEachIndexed { index, element ->
-        changes += updateRetainedRecord(checkNotNull(retained[index]), element, retrying)
-    }
-    return changes
+private fun DemandScope.resolve(
+    declaration: SwingModifier.Element,
+    element: SwingModifier.NodeElement<*, *>,
+): Boolean {
+    checkedTarget(element, holder.component)
+    return !(declaration is ImplicitDeclaration && declaration.provider == null) && ask(element)
 }
 
 private fun departureChanges(
@@ -183,54 +345,6 @@ private fun SwingNodeHolder<*>.attachRecord(
             ModifierChanges.NodesAddedOrRemoved
         }
     return added + record.updateChanges(this, invalidates)
-}
-
-private fun SwingNodeHolder<*>.removeModifierNodes(
-    departing: List<NodeRecord<*, *>>,
-    layoutNodesDeparted: Boolean,
-    diagnostics: SwingCompositionDiagnostics?,
-): Throwable? {
-    if (departing.isEmpty()) return null
-    val records = checkNotNull(checkNotNull(modifierState).records)
-    val reversed = departing.asReversed()
-    var failure = collectFailure(null) { reversed.filter { it.isAttached }.detachAll(diagnostics) }
-    reversed.fastForEach { record ->
-        failure = collectFailure(failure) { records.detachAndRemove(record, diagnostics) }
-    }
-    if (layoutNodesDeparted) {
-        failure = collectFailure(failure) { declaration.withdrawLayoutNodes()?.revalidate() }
-    }
-    return failure
-}
-
-private fun SwingNodeHolder<*>.markModifierNodes(
-    elements: List<SwingModifier.Element>,
-    retained: Array<NodeRecord<*, *>?>,
-    declaringNode: SwingModifier.Node?,
-    arriving: MutableList<NodeRecord<*, *>>,
-): List<NodeRecord<*, *>> {
-    val state = checkNotNull(modifierState)
-    elements.fastForEachIndexed { index, element ->
-        val previous = retained[index]
-        val record = previous ?: NodeRecord.mark(element, this, declaringNode).also { state.insert(it) }
-        if (previous == null || !record.isAttached) {
-            if (previous != null) record.prepareReattach(element, this)
-            arriving.add(record)
-            record.withdraw()
-        }
-        retained[index] = record
-    }
-    return retained.requireNoNulls().asList()
-}
-
-private fun SwingNodeHolder<*>.updateRetainedRecord(
-    record: NodeRecord<*, *>,
-    element: SwingModifier.Element,
-    retrying: Boolean,
-): ModifierChanges {
-    if (!retrying && record.reuse(element)) return ModifierChanges.None
-    val invalidates = record.updateTo(element, component, owner?.diagnostics)
-    return record.updateChanges(this, invalidates)
 }
 
 /** Changes that require publishing updated nodes or parent-layout declarations. */
@@ -279,4 +393,16 @@ internal value class ModifierChanges private constructor(
         /** A node's listener reads nodes that were updated. */
         val ListenerNeedsUpdatedNodes: ModifierChanges = ModifierChanges(LISTENER_NEEDS_UPDATED_NODES)
     }
+}
+
+/** Whether [declaration] is implicit and its provider differs from the one [record] held in [positions]. */
+private fun providerChanged(
+    positions: ModifierPositions?,
+    record: NodeRecord<*, *>,
+    declaration: SwingModifier.Element,
+): Boolean {
+    if (declaration !is ImplicitDeclaration || positions == null) return false
+    val oldIndex = positions.elements.indices.firstOrNull { positions.recordAt(it) === record }
+    val old = oldIndex?.let { positions.elements[it] } as? ImplicitDeclaration
+    return old?.provider !== declaration.provider
 }

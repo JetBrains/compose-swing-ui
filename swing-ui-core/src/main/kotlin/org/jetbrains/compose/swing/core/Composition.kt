@@ -13,13 +13,15 @@ import kotlinx.coroutines.cancel
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.AfterValidationActions
 import org.jetbrains.compose.swing.node.ComponentUpdateBatch
+import org.jetbrains.compose.swing.node.ComponentUpdateRequests
 import org.jetbrains.compose.swing.node.NodeHolder
 import org.jetbrains.compose.swing.node.OwnerSnapshotObserver
+import org.jetbrains.compose.swing.node.PendingUpdates
 import org.jetbrains.compose.swing.node.SwingComponentNode
 import org.jetbrains.compose.swing.node.SwingCompositionOwner
 import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.node.attachedTo
-import org.jetbrains.compose.swing.node.deliverSnapshotChanges
+import org.jetbrains.compose.swing.node.pendingUpdatesFor
 import org.jetbrains.compose.swing.node.sharedAfterValidationCoordinator
 import org.jetbrains.compose.swing.style.StyleCollector
 import org.jetbrains.compose.swing.tooling.InspectedContent
@@ -136,13 +138,34 @@ private inline fun <R> withMutableSnapshot(
  * every node below takes it from its parent as it is inserted. It detaches the root as it is disposed, and when
  * its construction fails.
  */
-internal class SwingContentComposition internal constructor(
+internal class SwingContentComposition private constructor(
     private val parent: CompositionContext,
     private val root: SwingNodeHolder<*>,
     private val compositionDataHost: JComponent?,
     applierFactory: () -> AbstractApplier<out NodeHolder>,
+    private val pendingUpdates: PendingUpdates,
 ) : SwingCompositionOwner,
+    ComponentUpdateRequests by pendingUpdates,
     RootForTest {
+    internal constructor(
+        parent: CompositionContext,
+        root: SwingNodeHolder<*>,
+        compositionDataHost: JComponent?,
+        applierFactory: () -> AbstractApplier<out NodeHolder>,
+    ) : this(
+        parent,
+        root,
+        compositionDataHost,
+        applierFactory,
+        pendingUpdatesFor(ComponentUpdateBatch()) { deliver, onChanged ->
+            if (SwingUtilities.isEventDispatchThread()) {
+                deliver(onChanged)
+            } else {
+                SwingUtilities.invokeLater { deliver(onChanged) }
+            }
+        },
+    )
+
     init {
         GlobalSnapshotManager.ensureStarted()
     }
@@ -160,14 +183,7 @@ internal class SwingContentComposition internal constructor(
      * there, which is where [GlobalSnapshotManager] publishes an ordinary write, and posted with
      * `invokeLater` when a snapshot is applied on another thread.
      */
-    override val snapshotObserver: OwnerSnapshotObserver =
-        OwnerSnapshotObserver { onChanged ->
-            if (SwingUtilities.isEventDispatchThread()) {
-                deliverSnapshotChanges(onChanged)
-            } else {
-                SwingUtilities.invokeLater { deliverSnapshotChanges(onChanged) }
-            }
-        }
+    override val snapshotObserver: OwnerSnapshotObserver get() = pendingUpdates.snapshotObserver
 
     override val styleCollector: StyleCollector by lazy(LazyThreadSafetyMode.NONE) { StyleCollector() }
 
@@ -192,10 +208,11 @@ internal class SwingContentComposition internal constructor(
         afterValidationActions.cancelAfterValidation(node)
 
     override fun settleNow() {
-        if (!updateBatch.isDrainingRestyles) parent.swingFrameClock()?.settleInPlace()
+        val clock = parent.swingFrameClock() ?: return
+        pendingUpdates.settleNow(clock)
     }
 
-    override val updateBatch: ComponentUpdateBatch = ComponentUpdateBatch()
+    override val updateBatch: ComponentUpdateBatch get() = pendingUpdates.updateBatch
 
     override val diagnostics: SwingCompositionDiagnostics? = parent.effectCoroutineContext[SwingCompositionDiagnostics]
 

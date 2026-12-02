@@ -34,6 +34,7 @@ import kotlinx.coroutines.cancel
 import org.jetbrains.compose.swing.annotations.InternalSwingUiApi
 import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
+import org.jetbrains.compose.swing.core.checkEventDispatchThread
 import org.jetbrains.compose.swing.core.collectFailure
 import org.jetbrains.compose.swing.core.runEveryStep
 import org.jetbrains.compose.swing.core.watchRestore
@@ -43,21 +44,28 @@ import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.requireInheritableIsNotAdditive
 import org.jetbrains.compose.swing.modifier.layout.checkOnePlacement
 import org.jetbrains.compose.swing.node.CompositionLocalConsumerModifierNode
+import org.jetbrains.compose.swing.node.ImplicitDeclaration
+import org.jetbrains.compose.swing.node.ImplicitElementKey
 import org.jetbrains.compose.swing.node.SwingCompositionOwner
 import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.node.SwingNodeUpdater
 import org.jetbrains.compose.swing.node.checkParentElementsAccepted
+import org.jetbrains.compose.swing.node.forEachStyle
+import org.jetbrains.compose.swing.node.implicitDeclarations
+import org.jetbrains.compose.swing.node.invalidateDemandBelow
 import org.jetbrains.compose.swing.node.observeReads
 import org.jetbrains.compose.swing.node.observesLocals
 import org.jetbrains.compose.swing.node.parentReads
 import org.jetbrains.compose.swing.node.requireOwner
 import org.jetbrains.compose.swing.node.runReportingUncaught
+import org.jetbrains.compose.swing.style.StyleElement
 import org.jetbrains.compose.swing.style.StyleNode
-import org.jetbrains.compose.swing.style.UnstyledComponent
 import org.jetbrains.compose.swing.util.fastFirstOrNull
 import org.jetbrains.compose.swing.util.fastForEach
+import org.jetbrains.compose.swing.util.fastForEachIn
 import org.jetbrains.compose.swing.util.fastForEachIndexed
 import java.awt.Component
+import kotlin.coroutines.CoroutineContext
 
 /**
  * An ordered, immutable collection of [Element]s applied to a Swing component - the Swing analogue of
@@ -166,7 +174,10 @@ public interface SwingModifier {
      */
     @Suppress("AbstractClassCanBeConcreteClass") // A node is always one of the library's families, never this base.
     public abstract class Node internal constructor() {
-        private var scope: CoroutineScope? = null
+        // A scope and demand state share one slot because most nodes use neither.
+        private var resources: NodeResources? = null
+
+        private val demandState: NodeDemandState? get() = resources as? NodeDemandState
 
         /** The node holder whose modifier this node is attached in, or `null` while it is not attached. */
         internal var holder: SwingNodeHolder<*>? = null
@@ -204,7 +215,11 @@ public interface SwingModifier {
         public val coroutineScope: CoroutineScope
             get() {
                 val context = requireOwner().coroutineContext
-                return scope ?: CoroutineScope(context + Job(context[Job])).also { scope = it }
+                val demand = demandState
+                val scope = demand?.scope ?: resources as? NodeCoroutineScope
+                return scope ?: NodeCoroutineScope(context + Job(context[Job])).also {
+                    if (demand == null) resources = it else demand.scope = it
+                }
             }
 
         /**
@@ -248,6 +263,36 @@ public interface SwingModifier {
             holder?.visitDeclaredNodes(block)
         }
 
+        internal val implicitKeys: List<ImplicitElementKey> get() = demandState?.keys.orEmpty()
+
+        /**
+         * Declares [key]'s element on eligible descendants, which asks them again whether a node is attached.
+         * Call on the Event Dispatch Thread while attached.
+         * Providing the same key again has no effect.
+         */
+        protected fun provideImplicitElement(key: ImplicitElementKey) {
+            checkEventDispatchThread()
+            val holder = checkNotNull(holder) { "Node is not attached" }
+            if (key in implicitKeys) return
+            resources = NodeDemandState.of(resources).apply { keys += key }
+            holder.invalidateDemandBelow()
+        }
+
+        /**
+         * Stops providing [key]. Losing the last provider of a key detaches the nodes it kept attached. Detach
+         * withdraws every key this node provides.
+         * Call on the Event Dispatch Thread while attached.
+         */
+        protected fun withdrawImplicitElement(key: ImplicitElementKey) {
+            checkEventDispatchThread()
+            val holder = checkNotNull(holder) { "Node is not attached" }
+            val demand = demandState ?: return
+            if (key !in demand.keys) return
+            demand.keys -= key
+            resources = demand.retainedResources
+            holder.invalidateDemandBelow()
+        }
+
         internal fun requireOwner(): SwingCompositionOwner {
             val holder = checkNotNull(holder) { "The modifier node is not attached" }
             return checkNotNull(holder.owner) { "The modifier node's component is not in a composition" }
@@ -255,18 +300,13 @@ public interface SwingModifier {
 
         /**
          * Marks the node attached in the modifier of [holder], and so to its composition, without running
-         * [onAttach]; [runAttachLifecycle] follows.
+         * [onAttach]; the record invokes it after the new nodes are attached.
          */
         internal fun attach(holder: SwingNodeHolder<*>) {
             check(!isAttached) { "A modifier node may not be attached to multiple components simultaneously" }
             // Fails for a holder no composition has attached, so an attached node always reaches its owner.
             holder.requireOwner()
             this.holder = holder
-        }
-
-        internal open fun runAttachLifecycle() {
-            check(isAttached) { "attach(holder) must run before runAttachLifecycle()" }
-            onAttach()
         }
 
         internal fun reset() {
@@ -281,6 +321,7 @@ public interface SwingModifier {
         /** Marks the node detached once [runDetachLifecycle] has run, cancelling [coroutineScope]. */
         internal fun detach() {
             check(isAttached) { "Cannot detach a node that is not attached" }
+            val scope = demandState?.scope ?: resources as? NodeCoroutineScope
             try {
                 scope?.cancel(ModifierNodeDetachedCancellationException())
             } finally {
@@ -289,9 +330,32 @@ public interface SwingModifier {
                     owner.snapshotObserver.clear(this)
                 }
                 markPropertyChange()
-                scope = null
+                val hadImplicitKeys = implicitKeys.isNotEmpty()
+                resources = null
+                val previousHolder = holder
                 holder = null
+                if (hadImplicitKeys) previousHolder?.invalidateDemandBelow()
             }
+        }
+    }
+
+    private sealed interface NodeResources
+
+    private class NodeCoroutineScope(
+        override val coroutineContext: CoroutineContext,
+    ) : NodeResources,
+        CoroutineScope
+
+    private class NodeDemandState(
+        var scope: NodeCoroutineScope?,
+    ) : NodeResources {
+        var keys: List<ImplicitElementKey> = emptyList()
+
+        val retainedResources: NodeResources? get() = if (keys.isNotEmpty()) this else scope
+
+        companion object {
+            fun of(resources: NodeResources?): NodeDemandState =
+                resources as? NodeDemandState ?: NodeDemandState(resources as? NodeCoroutineScope)
         }
     }
 
@@ -413,7 +477,17 @@ public interface SwingModifier {
          */
         override val declaredValues: Map<String, Any?> get() = emptyMap()
 
-        /** Creates the stateful node. Called once per slot, when the element first enters the modifier. */
+        /**
+         * Whether this declaration needs a node. Core asks during modifier updates, without observing snapshot reads.
+         * Equal elements must give the same answer when their providers are unchanged. Include every other input
+         * in equality and declare a new element when an input changes.
+         *
+         * A node whose declaration stops needing it detaches at once, as it does when the declaration is removed.
+         * Core has already checked the component against [targetType] when it asks.
+         */
+        public open fun needsNode(): Boolean = true
+
+        /** Creates the stateful node when this declaration first needs one. */
         public abstract fun create(): N
 
         /**
@@ -610,7 +684,8 @@ internal abstract class NodeRecord<N : SwingModifier.Node, E : SwingModifier.Ele
         // Re-throws every exception after withdrawing the record and detaching the node; catching Throwable ensures
         // errors during attach are unwound rather than leaving a half-attached node in the chain.
         try {
-            node.runAttachLifecycle()
+            check(node.isAttached) { "attach(holder) must run before attachment callbacks" }
+            node.onAttach()
         } catch (
             @Suppress("TooGenericExceptionCaught") failure: Throwable,
         ) {
@@ -789,14 +864,13 @@ internal class ComponentNodeRecord<T : Component, N : SwingModifier.ComponentNod
 
     // Only a component element is paired with a component record.
     override fun reuse(incoming: SwingModifier.Element): Boolean {
-        if (!canUpdate(this, incoming) ||
-            !element.reuse(node, incoming as SwingModifier.NodeElement<*, *>)
-        ) {
-            return false
-        }
-        val previous = element
-        element = previous.javaClass.cast(incoming)
-        return true
+        val declaration = incoming as? ImplicitDeclaration
+        val next = declaration?.key?.element ?: incoming
+        val reusable =
+            canUpdate(this, next) &&
+                element.reuse(node, next as SwingModifier.NodeElement<*, *>)
+        if (reusable) element = element.javaClass.cast(next)
+        return reusable
     }
 
     /**
@@ -947,8 +1021,41 @@ internal class NodeRecords : AbstractList<NodeRecord<*, *>>() {
      * How many positional records of the outer modifier the store holds. A positional record is never committed,
      * so it leaves the store when it is withdrawn and every one held is standing.
      */
-    var positionalCount: Int = 0
+    val positionalCount: Int
+        get() {
+            var count = 0
+            records.fastForEach { if (it.isOuterPositional) count++ }
+            return count
+        }
+
+    /** Maps declarations to records when the standing records alone cannot match the next modifier. */
+    var positions: ModifierPositions? = null
         private set
+
+    /** A single dormant style after property records whose indices follow directly from their order. */
+    var trailingDormantStyle: StyleElement<*, *>? = null
+        private set
+
+    fun setPositions(
+        positions: ModifierPositions?,
+        trailingDormantStyle: StyleElement<*, *>? = null,
+    ) {
+        this.positions = positions
+        this.trailingDormantStyle = trailingDormantStyle
+    }
+
+    fun compactDemandPositions(
+        elements: List<SwingModifier.Element>,
+        recordsByPosition: Array<NodeRecord<*, *>?>,
+    ) {
+        val trailingStyle = elements.lastOrNull() as? StyleElement<*, *>
+        if (trailingStyle != null && elements.size >= 2 && recordsByPosition.last() == null) {
+            elements.fastForEachIn(0 until elements.lastIndex) { element ->
+                if (element !is PropertyElement<*>) return
+            }
+            setPositions(null, trailingStyle)
+        }
+    }
 
     /**
      * Reads an occupied physical position, including a withdrawn committed record.
@@ -1023,12 +1130,9 @@ internal class NodeRecords : AbstractList<NodeRecord<*, *>>() {
         if (index >= 0) {
             val standing = records[index]
             if (standing === record) return
-            if (standing.isOuterPositional) positionalCount--
-            if (record.isOuterPositional) positionalCount++
             records[index] = record
             return
         }
-        if (record.isOuterPositional) positionalCount++
         records.add(record)
     }
 
@@ -1065,7 +1169,7 @@ internal class NodeRecords : AbstractList<NodeRecord<*, *>>() {
     /** Drops all records after modifier teardown. */
     fun clear() {
         records.clear()
-        positionalCount = 0
+        setPositions(null)
     }
 
     /** The physical order of declarations within this record store. */
@@ -1113,8 +1217,8 @@ internal class NodeRecords : AbstractList<NodeRecord<*, *>>() {
 
     /** Removes one occupied position without retaining its references. */
     private fun removeAt(index: Int) {
-        if (records[index].isOuterPositional) positionalCount--
         records.removeAt(index)
+        if (records.isEmpty()) setPositions(null)
     }
 }
 
@@ -1134,11 +1238,8 @@ private val OnLocalReadChanged: (SwingModifier.ComponentNode<*>) -> Unit = { nod
  */
 @InternalSwingUiApi
 public class SwingModifierState internal constructor() {
-    /**
-     * Whether the node's ancestors changed since its style slots were last checked against them: a declaration
-     * takes a slot only while it can collect something under them.
-     */
-    internal var ancestorsChanged: Boolean = false
+    /** Whether a provider of an implicit element changed since the demand of this node's declarations was checked. */
+    internal var demandInvalidated: Boolean = false
 
     /** The linked style declarations, kept separately from their descriptor entries. */
     internal var firstStyle: StyleNode? = null
@@ -1205,8 +1306,11 @@ public class SwingModifierState internal constructor() {
      * leaves it alone: the records it writes are marked by their owner, see [RecordWrites].
      */
     @Suppress("RememberedSwingModifier")
-    // The node owns its applied chain: each finished pass replaces it, and it dies with the node.
+    // A demand update can replay the last successful declaration after a write fails.
     private var applied: SwingModifier = SwingModifier
+
+    /** The last declaration an application completed, which a demand update replays when the last write failed. */
+    internal val settledModifier: SwingModifier get() = (applied as? UnfinishedPass)?.settled ?: applied
 
     /** Whether the last application completed without leaving an unfinished write. */
     internal val finished: Boolean get() = applied !is UnfinishedPass
@@ -1224,7 +1328,7 @@ public class SwingModifierState internal constructor() {
     internal fun startWrite(): SwingModifier {
         val held = applied
         if (held !is UnfinishedPass) {
-            applied = UnfinishedPass
+            applied = if (held === SwingModifier) UnfinishedPass.Empty else UnfinishedPass(held)
         }
         return held
     }
@@ -1250,8 +1354,8 @@ public class SwingModifierState internal constructor() {
      */
     internal inline fun updateProperties(
         holder: SwingNodeHolder<*>,
-        changed: () -> Boolean = { false },
-        afterResolve: () -> Unit = {},
+        noinline changed: () -> Boolean = { false },
+        crossinline afterResolve: () -> Unit = {},
         crossinline block: () -> Unit,
     ) {
         if (!propertyUpdates.begin()) {
@@ -1259,17 +1363,13 @@ public class SwingModifierState internal constructor() {
             afterResolve()
             return
         }
-        try {
-            val failure = collectFailure(null, block)
-            collectFailure(failure) { resolveProperties(holder) }?.let { throw it }
-            afterResolve()
-        } finally {
-            propertyUpdates.end()
-            if (propertyUpdates.takeDeclaredNodesChanged() || changed()) {
-                propertyUpdates.notifyDeclaredNodes(holder)
-            } else {
-                propertyUpdates.reportWithoutNodes(holder)
-            }
+        // Outside an apply batch and a snapshot delivery, the update is itself the delivery the owner flushes after, so
+        // a request made inside it waits for its end.
+        val owner = holder.owner
+        if (owner != null && !owner.snapshotObserver.isDelivering && !owner.updateBatch.isRunning) {
+            owner.deliverSnapshotChanges { runPropertyUpdate(holder, changed, afterResolve, block) }
+        } else {
+            runPropertyUpdate(holder, changed, afterResolve, block)
         }
     }
 
@@ -1420,12 +1520,18 @@ internal class PropertyUpdates {
     }
 }
 
-/** Marks a modifier update that has started and has yet to complete. */
-internal object UnfinishedPass : SwingModifier {
+/** Marks a modifier update that has started and has yet to complete, retaining the declaration [settled] before it. */
+internal class UnfinishedPass(
+    val settled: SwingModifier,
+) : SwingModifier {
     override fun <R> foldIn(
         initial: R,
         operation: (R, SwingModifier.Element) -> R,
     ): R = initial
+
+    companion object {
+        val Empty = UnfinishedPass(SwingModifier)
+    }
 }
 
 /**
@@ -1470,12 +1576,37 @@ internal fun SwingNodeUpdater<out Component>.applyModifier(modifier: SwingModifi
     updater.set(modifier) { if (!usedUp) applyModifierDiff(it) }
 }
 
+/** The pass [SwingModifierState.updateProperties] runs: [block], then the resolution, then [afterResolve]. */
+internal inline fun SwingModifierState.runPropertyUpdate(
+    holder: SwingNodeHolder<*>,
+    noinline changed: () -> Boolean,
+    crossinline afterResolve: () -> Unit,
+    crossinline block: () -> Unit,
+) {
+    try {
+        val failure = collectFailure(null, block)
+        collectFailure(failure) { resolveProperties(holder) }?.let { throw it }
+        afterResolve()
+    } finally {
+        propertyUpdates.end()
+        if (propertyUpdates.takeDeclaredNodesChanged() || changed()) {
+            propertyUpdates.notifyDeclaredNodes(holder)
+        } else {
+            propertyUpdates.reportWithoutNodes(holder)
+        }
+    }
+}
+
 /**
  * Applies [modifier] and publishes changes to the holder's declared nodes and parent layout.
  */
 internal fun SwingNodeHolder<*>.applyModifierDiff(modifier: SwingModifier) {
     val state = modifierState ?: SwingModifierState().also { modifierState = it }
     val incoming = partitionModifier(modifier, state)
+    if (state.demandInvalidated) {
+        state.demandInvalidated = false
+        state.forEachStyle(this) { it.restyle(replay = false) }
+    }
     val multipleStyles = state.firstStyle?.nextStyle != null || incoming.hasMultipleStyles
     val previousStyleLayout = if (multipleStyles) declaration.parentLayoutElements else null
     val batch = owner?.updateBatch
@@ -1494,6 +1625,7 @@ internal fun SwingNodeHolder<*>.applyModifierDiff(modifier: SwingModifier) {
             val failure =
                 collectFailure(null) {
                     if (state.takeKeys(incoming.keys)) {
+                        state.records?.setPositions(null)
                         reset = state.unwindComponentNodes(owner?.diagnostics)
                         state.resolveProperties(this)
                     }
@@ -1523,14 +1655,12 @@ private fun SwingNodeHolder<*>.partitionModifier(
     // Walk the modifier once, routing each entry to whatever reads it. The partition is the fold's
     // accumulator, so the walk carries its destinations rather than capturing them. It is sized for the records
     // installed, which a modifier changing its values rather than its shape declares again.
-    val incoming = ModifierPartition(state.positionalCount, holder = this)
+    val incoming = ModifierPartition(state.positionalCount)
     modifier.foldIn(incoming) { partition, element ->
         partition.take(element)
         partition
     }
-    // A component that declares no style takes the unstyled declaration, so a style provided for AllComponents
-    // reaches it too.
-    if (!incoming.hasStyle) incoming.take(UnstyledComponent)
+    incoming.inherit(implicitDeclarations(incoming.positional), state.records?.positions)
 
     // A placement says where the node is attached rather than what its component looks like, so the walk
     // routes it here rather than into a slot, which is what keeps it away from the element diff it has no

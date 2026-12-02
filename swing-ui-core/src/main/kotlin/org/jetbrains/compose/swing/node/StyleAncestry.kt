@@ -3,12 +3,8 @@ package org.jetbrains.compose.swing.node
 
 import org.jetbrains.compose.swing.modifier.ComponentNodeType
 import org.jetbrains.compose.swing.modifier.SwingModifierState
-import org.jetbrains.compose.swing.modifier.applyModifierDiff
-import org.jetbrains.compose.swing.style.AllComponents
 import org.jetbrains.compose.swing.style.StyleElement
 import org.jetbrains.compose.swing.style.StyleNode
-import org.jetbrains.compose.swing.style.UnstyledComponent
-import org.jetbrains.compose.swing.style.collectsNothingUnder
 import org.jetbrains.compose.swing.util.fastForEach
 
 internal fun SwingModifierState.finishStyleReconciliation() {
@@ -77,19 +73,6 @@ internal inline fun SwingModifierState.forEachStyleReversed(
     }
 }
 
-/** Whether an ancestor provides a style for [AllComponents]. */
-internal val SwingNodeHolder<*>.receivesAllComponents: Boolean
-    get() {
-        var ancestor = publisherAbove
-        while (ancestor != null) {
-            var provides = false
-            ancestor.modifierState?.forEachStyle(ancestor) { if (it.providesAllComponents) provides = true }
-            if (provides) return true
-            ancestor = ancestor.publisherAbove
-        }
-        return false
-    }
-
 internal val SwingNodeHolder<*>.providesStyles: Boolean
     get() {
         var provides = false
@@ -97,69 +80,29 @@ internal val SwingNodeHolder<*>.providesStyles: Boolean
         return provides
     }
 
-/**
- * Whether the style declarations of this node's applied modifier, or the unstyled declaration where it declares
- * none, that can collect something under the current ancestors are not the ones holding a slot. The ancestors
- * decide that for every declaration of a node at once, so comparing their counts is enough.
- */
-private fun SwingNodeHolder<*>.hasStaleStyleSlots(state: SwingModifierState): Boolean {
-    var slots = 0
-    state.forEachStyle(this) { slots++ }
-    var styles = 0
-    var collecting = 0
-    state.declared.foldIn(Unit) { _, element ->
-        if (element is StyleElement<*, *>) {
-            styles++
-            if (!element.collectsNothingUnder(this)) collecting++
+internal fun NodeHolder.invalidateMovedStyles(batch: ComponentUpdateBatch) {
+    if (this is SwingNodeHolder<*> && !deactivated) {
+        val state = modifierState
+        if (state != null && (publisherAbove != null || state.styleNode != null)) {
+            val publisher = publisherAbove
+            var shouldAsk = publisher != null && state.hasDormantStyle
+            state.forEachStyle(this) {
+                if (publisher == null && it.canBecomeDormant) shouldAsk = true
+                it.restyle(replay = false)
+            }
+            if (shouldAsk) requestDemandUpdate() else owner?.onRequestPropertyUpdate(this)
         }
     }
-    if (styles == 0 && !UnstyledComponent.collectsNothingUnder(this)) collecting++
-    return collecting != slots
+    children.fastForEach { it.invalidateMovedStyles(batch) }
 }
 
-/**
- * Resolves descendant styles when the current update batch ends, or immediately when this node stands in no
- * composition. Outside a batch and a snapshot delivery, the queued styles are resolved once the whole walk is held.
- */
-internal fun SwingNodeHolder<*>.restyleBelow() {
-    val batch = owner?.updateBatch
-    flattenedChildren.fastForEach { it.restyleComponentSubtree(batch) }
-    if (batch != null && !batch.isRunning && owner?.snapshotObserver?.isDelivering != true) batch.drainRestyles()
-}
-
-/** Resolves again every style of this subtree: held in [batch] for its drain where there is one, otherwise at once. */
-internal fun NodeHolder.restyleSubtree(batch: ComponentUpdateBatch?) {
-    val components = ArrayList<SwingNodeHolder<*>>()
-    flattenInto(components)
-    components.fastForEach { it.restyleComponentSubtree(batch) }
-}
-
-/** Resolves styles in component order, using each host's projection through componentless groups. */
-private fun SwingNodeHolder<*>.restyleComponentSubtree(batch: ComponentUpdateBatch?) {
-    val state = modifierState
-    // Every component takes part: one that declares no style takes the unstyled declaration.
-    if (state != null) {
-        state.forEachStyle(this) { it.restyle(replay = false) }
-        state.ancestorsChanged = true
-        if (batch != null) {
-            batch.holdForRestyle(this)
-        } else {
-            refreshStyle()
-        }
-    }
-    flattenedChildren.fastForEach { it.restyleComponentSubtree(batch) }
-}
-
-/** Diffs again where ancestor changes give a style declaration a slot or take one away, then resolves stale styles. */
-internal fun SwingNodeHolder<*>.refreshStyle() {
-    val state = modifierState ?: return
-    if (state.ancestorsChanged) {
-        state.ancestorsChanged = false
-        if (hasStaleStyleSlots(state)) applyModifierDiff(state.declared)
-    }
-    var first: StyleNode? = null
-    state.forEachStyle(this) {
-        if (first == null && it.isStale) first = it
-    }
-    first?.restyle()
-}
+private val SwingModifierState.hasDormantStyle: Boolean
+    get() =
+        records?.positions?.hasDormantElement { it is StyleElement<*, *> }
+            ?: (
+                records?.trailingDormantStyle != null ||
+                    (
+                        positionalCount == 0 &&
+                            settledModifier.foldIn(false) { found, element -> found || element is StyleElement<*, *> }
+                    )
+            )

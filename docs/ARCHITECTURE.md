@@ -131,21 +131,13 @@ When several declarations set one property, the last one in declaration order wi
 
 ### Descendants and updates
 
-Nested styles and style locals stay within the composition that declares them. A style reaches only the composition that declares it, so a separately composed host, such as a rendered cell, a popup, a secondary window or a `setContent(parent = ...)` composition, needs its shared styles declared at its own root. Components outside the composition are untouched.
-
-A change to snapshot state read inside a style updates the components whose styles read it, without recomposition. Changing a provided nested style or style local updates descendants that consume the changed value. Moving a component or its ancestor under another parent, or adding a style above existing children, updates descendant styles to reflect their new ancestors. Descendants receive their ancestors' styles on the first frame.
+A separately composed host receives styles from its own composition. See [Nested styles](STYLES.md#nested-styles) for how providers reach descendants and [When a style runs](STYLES.md#when-a-style-runs) for updates.
 
 A change to a rendered cell becomes visible when its widget repaints. Changes during cell rendering do not request another repaint.
 
 ### Locals
 
 A style local (`styleLocalOf`) is a property a descendant inherits. `foreground`, `font` and `componentOrientation` are locals. A styled component that leaves a local unset takes the value of the nearest styled ancestor that set one, where the property's descriptor handles the component's class. An ancestor that sets `null` stops the inheritance at that container, so its descendants keep the look and feel's value. A component without a style declaration inherits properties through Swing.
-
-### Nested styles
-
-A container provides a style for a descendant kind with `provideNestedStyle(key, style)`, and a component applies the styles provided for a key with `applyNestedStyle(key)`. A descendant that applies a key receives the provided styles farthest provider first, against the descendant's own scope and state.
-
-`AllComponents` reaches every descendant in the same composition, including components without a style declaration. The library's components then apply the key of their kind. A style provided for that key wins over `AllComponents` whatever the distance between the providers. Other components receive a style provided for a kind only if their own kind applies that key.
 
 ### Precedence
 

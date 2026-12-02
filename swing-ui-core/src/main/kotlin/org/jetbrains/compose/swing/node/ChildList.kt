@@ -55,17 +55,30 @@ internal inline fun SwingNodeHolder<*>.moveChildren(
 }
 
 /**
- * Inserts this subtree into [parent]'s composition on the top-down pass. A moved subtree resolves its
- * styles against its new ancestors before its nodes are published for inspection.
+ * Inserts this subtree into [parent]'s composition before its modifier is updated.
  */
 internal fun NodeHolder.insertInto(parent: NodeHolder) {
     val moved = owner != null
     this.parent = parent
     attachedTo(parent.owner)
-    if (moved) restyleSubtree(parent.owner?.updateBatch)
+    if (moved) {
+        // The ancestors a declaration reads changed with the parent, so the moved subtree is asked again.
+        parent.owner?.updateBatch?.let { invalidateDemandSubtree(it) }
+    }
     if (isDebugInspectorInfoEnabled) {
         val components = ArrayList<SwingNodeHolder<*>>()
         flattenInto(components)
         components.fastForEach { it.publishForInspection() }
     }
 }
+
+internal val NodeHolder.compositionRoot: NodeHolder
+    get() {
+        var root = this
+        var parent = root.parent
+        while (parent != null) {
+            root = parent
+            parent = root.parent
+        }
+        return root
+    }

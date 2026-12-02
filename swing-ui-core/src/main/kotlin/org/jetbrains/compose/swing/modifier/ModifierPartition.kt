@@ -10,17 +10,16 @@ import org.jetbrains.compose.swing.layout.ParentRequirementElement
 import org.jetbrains.compose.swing.layout.ParentSlotElement
 import org.jetbrains.compose.swing.layout.requireInheritableIsNotAdditive
 import org.jetbrains.compose.swing.modifier.layout.SlotElement
-import org.jetbrains.compose.swing.node.SwingNodeHolder
+import org.jetbrains.compose.swing.node.ImplicitDeclaration
+import org.jetbrains.compose.swing.node.isMaskedBy
 import org.jetbrains.compose.swing.style.StyleElement
-import org.jetbrains.compose.swing.style.collectsNothingUnder
-import org.jetbrains.compose.swing.style.requireKindTarget
 import org.jetbrains.compose.swing.util.fastFirstOrNull
 import org.jetbrains.compose.swing.util.fastForEach
+import org.jetbrains.compose.swing.util.fastForEachIndexed
 
 /** Collects node elements in declaration order and resolves declarations interpreted by the parent. */
 internal class ModifierPartition(
     capacity: Int = 0,
-    private val holder: SwingNodeHolder<*>? = null,
 ) {
     val positional: List<SwingModifier.Element> get() = elements
     private val elements = ArrayList<SwingModifier.Element>(capacity)
@@ -100,10 +99,6 @@ internal class ModifierPartition(
         if (element is StyleElement<*, *>) {
             hasMultipleStyles = hasStyle
             hasStyle = true
-            if (holder != null && element.collectsNothingUnder(holder)) {
-                requireKindTarget(element.kind, holder.component)
-                return
-            }
         }
         val singleton =
             elements.fastFirstOrNull {
@@ -116,6 +111,24 @@ internal class ModifierPartition(
             return
         }
         elements.add(element)
+    }
+
+    fun inherit(
+        declarations: List<ImplicitDeclaration>,
+        previous: ModifierPositions?,
+    ) {
+        var position = elements.size
+        elements.addAll(declarations)
+        previous?.elements?.fastForEachIndexed { index, element ->
+            if (element is ImplicitDeclaration) {
+                val supplied = elements.indexOfFirst { it is ImplicitDeclaration && it.key === element.key }
+                if (supplied >= 0) {
+                    position = supplied + 1
+                } else if (previous.recordAt(index) != null && !element.key.isMaskedBy(elements)) {
+                    elements.add(position++, ImplicitDeclaration(element.key, provider = null))
+                }
+            }
+        }
     }
 
     private fun takeParentElement(element: ParentElement) {

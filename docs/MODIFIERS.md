@@ -111,9 +111,19 @@ A component that implements `SwingComponentNodeListener` is told each `SwingComp
 
 A listener that throws from `onAttached` has the throw reported to the thread's uncaught-exception handler, and the node stays attached, as if the call had returned. A listener that throws from `onDetached` has the throw reported the same way, and the node detaches as if the call had returned: the reads and pending requests recorded under the node are dropped. A node that moves to another composition, or is reused, after such a throw is still told it attached again.
 
+### Attaching nodes
+
+Override `NodeElement.needsNode()` to decide whether an element needs a node. Core checks the element's `targetType` against the component first, so a misplaced element fails whether or not it needs a node. Core asks during a modifier update on the Event Dispatch Thread. Snapshot reads in this method create no subscriptions. Include each input in the declaration's equality and declare a new element when an input changes. When an ancestor changes something that `needsNode()` reads, its attached node can call `invalidateBelow()` on the Event Dispatch Thread to ask again whether the declarations below it are attached. A component moved to another parent asks again for each declaration of the moved subtree.
+
+When a retained declaration stops needing its node, core detaches and removes the node at once, as it does when the declaration is removed. If it needs a node again, a new node attaches.
+
+An attached node can call `provideImplicitElement(key)` on the Event Dispatch Thread to supply a declaration to its descendants, including components with an empty modifier. Use a shared `ImplicitElementKey` with an immutable element that targets every `Component`. Each descendant applies one element per key after its explicit modifier, in order from the farthest provider to the nearest. An explicit element of the same class masks the inherited element even when it needs no node.
+
+Call `withdrawImplicitElement(key)` on the Event Dispatch Thread to withdraw a declaration. Detaching the provider withdraws its declarations. A node stays attached while another ancestor supplies its key. Losing the last provider detaches its node.
+
 ## Failure
 
-A throw out of an element's `create()` or `update(node)`, or a node's `onAttach()`, ends the recomposer that drives the content, as any throw while changes are applied does. A throw out of a node's `onReset()` or `onDetach()` does not: it is reported to the thread's uncaught-exception handler, and the node resets or detaches as if the callback had returned. What it leaves the modifier's nodes in is fixed:
+A throw out of an element's `needsNode()`, `create()` or `update(node)`, or a node's `onAttach()`, ends the recomposer that drives the content, as any throw while changes are applied does. A throw out of a node's `onReset()` or `onDetach()` does not: it is reported to the thread's uncaught-exception handler, and the node resets or detaches as if the callback had returned. What it leaves the modifier's nodes in is fixed:
 
 - A node whose `onAttach()` threw is detached at once: its `onDetach()` runs, its `coroutineScope` is cancelled and its observed reads are cleared. `onDetach()` must therefore tolerate an `onAttach()` that did not finish. A throw from that `onDetach()` is suppressed on the `onAttach()` failure, not reported.
 - A node whose `onAttach()` returned runs `onDetach()` exactly once when it detaches, even where its element's `update` then threw.

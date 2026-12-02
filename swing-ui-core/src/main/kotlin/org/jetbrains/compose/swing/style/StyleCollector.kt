@@ -82,7 +82,7 @@ internal class StyleCollector : NestedStyleProviderScope {
                     this,
                 ) { scopeFor(node) }
             // A component that declares no style keeps inheriting through Swing; it takes only AllComponents.
-            if (element !== UnstyledComponent) inheritLocals(checkNotNull(node.holder).component.javaClass)
+            if (element !== UnstyledComponent.element) inheritLocals(checkNotNull(node.holder).component.javaClass)
             result.scope = scope
             return result
         } finally {
