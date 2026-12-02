@@ -158,7 +158,7 @@ internal class MenuApplier(
             is JMenu -> node.popupMenu.let { if (it.isVisible) it.pack() }
             else -> Unit
         }
-        flattenedChildren.fastForEach { it.packShowingPopups() }
+        flattenedChildren.fastForEach { if (!it.deactivated) it.packShowingPopups() }
     }
 }
 

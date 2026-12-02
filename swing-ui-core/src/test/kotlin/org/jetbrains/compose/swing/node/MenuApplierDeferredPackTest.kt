@@ -128,4 +128,30 @@ class MenuApplierDeferredPackTest {
             "the pack walk must reach a submenu's own popup, which is the only popup a menu bar has",
         )
     }
+
+    @Test
+    fun thePackWalkSkipsAParkedSubmenusPopup() = runSwingTest {
+        val popup = RecordingPopup()
+        val applier = MenuApplier(CreatedNodeHolder(popup).attachedTo(TestCompositionOwner()))
+        val submenu = RecordingMenu()
+        val menuHolder = CreatedNodeHolder(submenu)
+        val sibling = RecordingMenu()
+
+        applier.pass {
+            insertBottomUp(0, menuHolder)
+            insertBottomUp(1, CreatedNodeHolder(sibling))
+        }
+        yield()
+        val parkedPopup = submenu.popupMenu as RecordingPopup
+        val siblingPopup = sibling.popupMenu as RecordingPopup
+        val parkedBefore = parkedPopup.packedCounts.size
+        val siblingBefore = siblingPopup.packedCounts.size
+
+        menuHolder.onDeactivate()
+        applier.pass { }
+        yield()
+
+        assertEquals(parkedBefore, parkedPopup.packedCounts.size, "a parked menu's popup is not packed")
+        assertEquals(siblingBefore + 2, siblingPopup.packedCounts.size, "the active sibling is packed on both turns")
+    }
 }
