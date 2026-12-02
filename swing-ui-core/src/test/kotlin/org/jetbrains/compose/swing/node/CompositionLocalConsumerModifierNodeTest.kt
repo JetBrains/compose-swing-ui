@@ -18,7 +18,11 @@ import org.jetbrains.compose.swing.layout.ParentLayoutElement
 import org.jetbrains.compose.swing.layout.ParentLayoutNode
 import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
+import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
+import org.jetbrains.compose.swing.modifier.ComponentPropertyScope
+import org.jetbrains.compose.swing.modifier.PropertyModifierNode
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.test.SwingMatcher
 import org.jetbrains.compose.swing.test.interaction.assertIsOfType
 import org.jetbrains.compose.swing.test.interaction.assertProperty
@@ -63,58 +67,59 @@ private class NameFromLocalNode(
 
 private class NameFromLocalElement(
     private val local: CompositionLocal<String>,
-    override val additive: Boolean = false,
     private val onCreate: (NameFromLocalNode) -> Unit = {},
 ) : SwingModifier.NodeElement<Component, NameFromLocalNode>() {
-    override val declaredValues: Map<String, Any?> get() = mapOf("local" to local, "additive" to additive)
+    override val name: String get() = "name"
+
+    override val declaredValues: Map<String, Any?> get() = mapOf("local" to local)
 
     override val targetType: Class<Component> get() = Component::class.java
 
-    override fun create(): NameFromLocalNode = NameFromLocalNode(local, restores = !additive).also(onCreate)
+    override fun create(): NameFromLocalNode = NameFromLocalNode(local, restores = true).also(onCreate)
 
     override fun update(node: NameFromLocalNode) {
         node.component.name = node.currentValueOf(node.local)
     }
 
-    override fun equals(other: Any?): Boolean =
-        other is NameFromLocalElement && local === other.local && additive == other.additive
+    override fun equals(other: Any?): Boolean = other is NameFromLocalElement && local === other.local
 
-    override fun hashCode(): Int = 31 * System.identityHashCode(local) + additive.hashCode()
+    override fun hashCode(): Int = System.identityHashCode(local)
 }
 
-private fun SwingModifier.nameFrom(
-    local: CompositionLocal<String>,
-    additive: Boolean = false,
-): SwingModifier = this then NameFromLocalElement(local, additive)
+private fun SwingModifier.nameFrom(local: CompositionLocal<String>): SwingModifier =
+    this then NameFromLocalElement(local)
 
-private class FixedNameNode : SwingModifier.ComponentNode<Component>() {
-    private var original: String? = null
+private val NameProperty =
+    ComponentPropertyDescriptor<Component, String?>("name", { it.name }, { component, value -> component.name = value })
 
-    override fun onAttach() {
-        original = component.name
-    }
-
-    override fun onDetach() {
-        component.name = original
+/** Contributes the name from [local] to [NameProperty], so a later contribution to it stands over it. */
+private class PropertyNameFromLocalNode(
+    private val local: CompositionLocal<String>,
+) : SwingModifier.ComponentNode<Component>(),
+    CompositionLocalConsumerModifierNode,
+    PropertyModifierNode {
+    override fun ComponentPropertyScope.applyProperties() {
+        set(NameProperty, currentValueOf(local))
     }
 }
 
-/** Writes the same property as [NameFromLocalElement] under another key, reading no local. */
-private data class FixedNameElement(
-    private val value: String,
-) : SwingModifier.NodeElement<Component, FixedNameNode>() {
-    override val declaredValues: Map<String, Any?> get() = mapOf("value" to value)
+private class PropertyNameFromLocalElement(
+    private val local: CompositionLocal<String>,
+) : SwingModifier.NodeElement<Component, PropertyNameFromLocalNode>() {
+    override val name: String get() = "propertyName"
+
+    override val declaredValues: Map<String, Any?> get() = mapOf("local" to local)
 
     override val targetType: Class<Component> get() = Component::class.java
 
-    override fun create(): FixedNameNode = FixedNameNode()
+    override fun create(): PropertyNameFromLocalNode = PropertyNameFromLocalNode(local)
 
-    override fun update(node: FixedNameNode) {
-        node.component.name = value
-    }
+    override fun update(node: PropertyNameFromLocalNode): Unit = Unit
+
+    override fun equals(other: Any?): Boolean = other is PropertyNameFromLocalElement && local === other.local
+
+    override fun hashCode(): Int = System.identityHashCode(local)
 }
-
-private fun SwingModifier.fixedName(name: String): SwingModifier = this then FixedNameElement(name)
 
 class CompositionLocalConsumerModifierNodeTest {
     @Test
@@ -249,43 +254,57 @@ class CompositionLocalConsumerModifierNodeTest {
     }
 
     @Test
-    fun aChangedLocalStaticLeavesALaterPropertyElementStanding() = runComposeSwingTest {
+    fun aChangedLocalStaticLeavesALaterPropertyContributionStanding() = runComposeSwingTest {
         var value by mutableStateOf("hello")
+        var declared by mutableStateOf(true)
         setContent {
             CompositionLocalProvider(LocalStatic provides value) {
-                Label("", modifier = SwingModifier.nameFrom(LocalStatic).fixedName("later"))
+                Label(
+                    "",
+                    modifier =
+                        if (declared) {
+                            SwingModifier
+                                .then(PropertyNameFromLocalElement(LocalStatic))
+                                .property(NameProperty, "later")
+                        } else {
+                            SwingModifier
+                        },
+                )
             }
         }
         value = "changed"
         awaitIdle()
-        onNodeOfType<JLabel>().assertProperty("later", "the later declaration stands") { name }
+        onNodeOfType<JLabel>().assertProperty("later", "the later contribution stands") { name }
+        declared = false
+        awaitIdle()
+        onNodeOfType<JLabel>().assertProperty(null, "both contributions are released") { name }
     }
 
     @Test
-    fun aChangedLocalDynamicLeavesALaterPropertyElementStanding() = runComposeSwingTest {
+    fun aChangedLocalDynamicLeavesALaterPropertyContributionStanding() = runComposeSwingTest {
         var value by mutableStateOf("hello")
+        var declared by mutableStateOf(true)
         setContent {
             CompositionLocalProvider(LocalDynamic provides value) {
-                Label("", modifier = SwingModifier.nameFrom(LocalDynamic).fixedName("later"))
+                Label(
+                    "",
+                    modifier =
+                        if (declared) {
+                            SwingModifier
+                                .then(PropertyNameFromLocalElement(LocalDynamic))
+                                .property(NameProperty, "later")
+                        } else {
+                            SwingModifier
+                        },
+                )
             }
         }
         value = "changed"
         awaitIdle()
-        onNodeOfType<JLabel>().assertProperty("later", "the later declaration stands") { name }
-    }
-
-    @Test
-    fun aChangedLocalStaticKeepsAnAdditiveElementAfterEveryPropertyElement() = runComposeSwingTest {
-        var value by mutableStateOf("hello")
-        setContent {
-            CompositionLocalProvider(LocalStatic provides value) {
-                Label("", modifier = SwingModifier.nameFrom(LocalStatic, additive = true).fixedName("property"))
-            }
-        }
-        onNodeOfType<JLabel>().assert(SwingMatcher.hasName("hello"))
-        value = "changed"
+        onNodeOfType<JLabel>().assertProperty("later", "the later contribution stands") { name }
+        declared = false
         awaitIdle()
-        onNodeOfType<JLabel>().assertProperty("changed", "additive elements apply after property elements") { name }
+        onNodeOfType<JLabel>().assertProperty(null, "both contributions are released") { name }
     }
 
     @Test

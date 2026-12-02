@@ -39,13 +39,11 @@ public fun SwingModifier.drawBehind(onDraw: DrawScope.() -> Unit): SwingModifier
 public fun SwingModifier.drawWithContent(onDraw: ContentDrawScope.() -> Unit): SwingModifier =
     decoration(DrawWithContentElement(onDraw))
 
-/** The additive element behind [SwingModifier.drawBehind]. Its own class keeps an update from landing on a node. */
+/** The element behind [SwingModifier.drawBehind]. Its own class keeps an update from landing on a node. */
 private class DrawBehindElement(
     private val onDraw: DrawScope.() -> Unit,
 ) : SwingModifier.NodeElement<Component, DrawBehindNode>() {
     override val name: String get() = "drawBehind"
-
-    override val additive: Boolean get() = true
 
     override val targetType: Class<Component> get() = Component::class.java
 
@@ -81,15 +79,13 @@ private class DrawBehindNode(
 }
 
 /**
- * The additive element behind [SwingModifier.drawWithContent]. Its own class keeps an update from landing on
+ * The element behind [SwingModifier.drawWithContent]. Its own class keeps an update from landing on
  * a [DrawBehindNode].
  */
 private class DrawWithContentElement(
     private val onDraw: ContentDrawScope.() -> Unit,
 ) : SwingModifier.NodeElement<Component, DrawWithContentNode>() {
     override val name: String get() = "drawWithContent"
-
-    override val additive: Boolean get() = true
 
     override val targetType: Class<Component> get() = Component::class.java
 

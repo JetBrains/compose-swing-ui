@@ -20,6 +20,9 @@ import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.layout.SlotAttachment
 import org.jetbrains.compose.swing.layout.parentProtocolOf
+import org.jetbrains.compose.swing.modifier.ComponentProperties
+import org.jetbrains.compose.swing.modifier.ComponentPropertyScope
+import org.jetbrains.compose.swing.modifier.PropertyModifierNode
 import org.jetbrains.compose.swing.modifier.ResolvedParentDeclarations
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.applyModifierDiff
@@ -52,6 +55,24 @@ import kotlin.test.assertTrue
 
 /** Holds the parent-layout protocol to the core runtime behavior without depending on Foundation. */
 class ParentDeclarationTest {
+    @Test
+    fun aParentLayoutNodeCanContributeAndRestoreAComponentProperty() = runComposeSwingTest {
+        var modifier: SwingModifier by mutableStateOf(DisablingLayoutNodeElement)
+        setContent {
+            SwingNode(factory = { JPanel(RecordingMeasurementLayout()) }, content = {
+                Label("child", modifier = modifier)
+            })
+        }
+        awaitIdle()
+        val child = onRoot().onChild().onChild().assertIsOfType<JLabel>()
+        child.assertProperty(false, "the parent layout node disables its component") { isEnabled }
+
+        modifier = SwingModifier
+        awaitIdle()
+
+        child.assertProperty(true, "removing the layout node restores its component's enabled state") { isEnabled }
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("layoutNodeChanges")
     fun aModifierUpdatePublishesOnDetachAndAfterTheUpdate(
@@ -504,8 +525,8 @@ class ParentDeclarationTest {
                 SwingModifier then RecordingLayoutNodeElement("a", mutableListOf()) then
                     RecordingLayoutNodeElement("b", mutableListOf()),
                 SwingModifier,
-                listOf(1, 0),
-                listOf(null, null),
+                listOf(0),
+                listOf(null),
             ),
             Arguments.of(
                 "remove a layout node and replace the parent data",
@@ -670,6 +691,22 @@ private data object AnyHostLayoutNodeElement : ParentLayoutNodeElement<AnyHostLa
 
 private class AnyHostLayoutNode : ParentLayoutNode() {
     override val parentProtocol: ParentProtocol<*> get() = AnyHostLayoutNodeElement.parentProtocol
+}
+
+private data object DisablingLayoutNodeElement : ParentLayoutNodeElement<DisablingLayoutNode>() {
+    override val parentProtocol: ParentProtocol<*> get() = TestMeasurementParentProtocol
+
+    override fun create(): DisablingLayoutNode = DisablingLayoutNode()
+
+    override fun update(node: DisablingLayoutNode) = Unit
+}
+
+private class DisablingLayoutNode :
+    ParentLayoutNode(),
+    PropertyModifierNode {
+    override val parentProtocol: ParentProtocol<*> get() = TestMeasurementParentProtocol
+
+    override fun ComponentPropertyScope.applyProperties() = set(ComponentProperties.enabled, false)
 }
 
 internal data class TestParentLayoutElement(

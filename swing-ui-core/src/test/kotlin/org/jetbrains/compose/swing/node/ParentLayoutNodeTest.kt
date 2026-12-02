@@ -8,7 +8,6 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.swing.KeyReadingElement
 import org.jetbrains.compose.swing.RecordingMeasurementLayout
 import org.jetbrains.compose.swing.captureParentContext
 import org.jetbrains.compose.swing.components.Label
@@ -19,13 +18,14 @@ import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.layout.parentProtocolOf
 import org.jetbrains.compose.swing.modifier.DeclaredNodesListener
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.modifier.applyDeclaredModifier
 import org.jetbrains.compose.swing.modifier.applyModifierDiff
 import org.jetbrains.compose.swing.modifier.layout.slot
 import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.style.NestedProbe
 import org.jetbrains.compose.swing.style.SwingStyle
 import org.jetbrains.compose.swing.style.styleable
+import org.jetbrains.compose.swing.test.interaction.assertProperty
+import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -72,6 +72,51 @@ class ParentLayoutNodeTest {
     }
 
     @Test
+    fun aReplacementCallbackDoesNotSeeDepartedLayoutNodesInItsParent() = runComposeSwingTest {
+        val layout = RecordingMeasurementLayout()
+        val events = mutableListOf<String>()
+        var replacing by mutableStateOf(false)
+        setContent {
+            SwingNode(factory = { JPanel(layout) }) {
+                val modifier = if (replacing) SwingModifier.then(ReadParentDeclaration) else SwingModifier
+                val name = if (replacing) "replacement" else "initial"
+                SwingNode(
+                    factory = { LayoutReadingButton() },
+                    modifier = modifier.then(RecordingLayoutNodeElement(name, events)),
+                )
+            }
+        }
+        val button = onNodeOfType<LayoutReadingButton>()
+        button.assertProperty(listOf(true)) { layout.elementsOf(this).map { (it as ParentLayoutNode).isAttached } }
+
+        replacing = true
+        awaitIdle()
+
+        button.assertProperty(emptyList()) { layoutsSeenOnAttach }
+        button.assertProperty(listOf(true)) { layout.elementsOf(this).map { (it as ParentLayoutNode).isAttached } }
+    }
+
+    private class LayoutReadingButton : JButton() {
+        var layoutsSeenOnAttach: List<Boolean>? = null
+    }
+
+    private data object ReadParentDeclaration :
+        SwingModifier.NodeElement<LayoutReadingButton, SwingModifier.ComponentNode<LayoutReadingButton>>() {
+        override val targetType: Class<LayoutReadingButton> get() = LayoutReadingButton::class.java
+
+        override fun create(): SwingModifier.ComponentNode<LayoutReadingButton> =
+            object : SwingModifier.ComponentNode<LayoutReadingButton>() {
+                override fun onAttach() {
+                    val layout = component.parent.layout as RecordingMeasurementLayout
+                    component.layoutsSeenOnAttach =
+                        layout.elementsOf(component).map { (it as ParentLayoutNode).isAttached }
+                }
+            }
+
+        override fun update(node: SwingModifier.ComponentNode<LayoutReadingButton>) = Unit
+    }
+
+    @Test
     fun aLayoutNodeElementCreatesAttachesThenUpdatesItsNodeOnce() {
         val owner = TestCompositionOwner()
         val root = JPanel(RecordingMeasurementLayout())
@@ -91,11 +136,11 @@ class ParentLayoutNodeTest {
         val owner = TestCompositionOwner()
         val child = attachedChild(owner, JButton("child"))
         val events = mutableListOf<String>()
-        child.applyModifierDiff(SwingModifier.then(RecordingLayoutNodeElement("a", events)))
+        child.applyModifierDiff(SwingModifier.then(RecordingLayoutNodeElement("a", events, key = "retained")))
 
         val firstNode = child.declaration.parentLayoutElements.single()
         events.clear()
-        child.applyModifierDiff(SwingModifier.then(RecordingLayoutNodeElement("b", events)))
+        child.applyModifierDiff(SwingModifier.then(RecordingLayoutNodeElement("b", events, key = "retained")))
 
         assertEquals(listOf("update(b)"), events, "a changed declaration of the same kind must not recreate the node")
         assertSame(firstNode, child.declaration.parentLayoutElements.single())
@@ -108,12 +153,14 @@ class ParentLayoutNodeTest {
         val child = attachedChild(owner, JButton("child"))
         val events = mutableListOf<String>()
         child.applyModifierDiff(
-            SwingModifier then RecordingLayoutNodeElement("a", events) then RecordingLayoutNodeElement("b", events),
+            SwingModifier then RecordingLayoutNodeElement("a", events) then
+                RecordingLayoutNodeElement("b", events, key = "retained"),
         )
         events.clear()
 
         child.applyModifierDiff(
-            SwingModifier then RecordingLayoutNodeElement("a", events) then RecordingLayoutNodeElement("c", events),
+            SwingModifier then RecordingLayoutNodeElement("a", events) then
+                RecordingLayoutNodeElement("c", events, key = "retained"),
         )
 
         assertEquals(listOf("update(c)"), events, "only the slot whose declaration changed is updated")
@@ -168,17 +215,13 @@ class ParentLayoutNodeTest {
         val child: SwingNodeHolder<*> = CreatedNodeHolder(JButton("child")).attachedTo(owner)
         root.add(child.component)
         child.declaration.attachedUnder(root, child.declaration.checkAttachableUnder(root))
-        val keyed = KeyReadingElement()
         val events = mutableListOf<String>()
-        child.applyDeclaredModifier(SwingModifier then keyed then RecordingLayoutNodeElement("a", events, key = "slot"))
+        child.applyModifierDiff(SwingModifier then RecordingLayoutNodeElement("a", events, key = "slot"))
         val node = child.declaration.parentLayoutElements.single()
         val declarations = layout.declarations.size
-        val keyReads = keyed.keyReads
         events.clear()
 
-        child.applyDeclaredModifier(SwingModifier then keyed then RecordingLayoutNodeElement("b", events, key = "slot"))
-
-        assertEquals(keyReads, keyed.keyReads, "a layout node written in place must leave the modifier undiffed")
+        child.applyModifierDiff(SwingModifier then RecordingLayoutNodeElement("b", events, key = "slot"))
 
         assertEquals(listOf("update(b)"), events, "the slot's node must be written once with the new element")
         assertEquals(declarations + 1, layout.declarations.size, "the parent must be declared to once again")
@@ -222,13 +265,13 @@ class ParentLayoutNodeTest {
         val owner = TestCompositionOwner()
         val child = attachedChild(owner, JButton("child"))
         val events = mutableListOf<String>()
-        child.applyDeclaredModifier(
+        child.applyModifierDiff(
             SwingModifier then RecordingLayoutNodeElement("a", events, key = "k") then
                 RecordingLayoutNodeElement("b", events, key = "k"),
         )
         events.clear()
 
-        child.applyDeclaredModifier(
+        child.applyModifierDiff(
             SwingModifier then RecordingLayoutNodeElement("c", events, key = "k") then
                 RecordingLayoutNodeElement("b", events, key = "k"),
         )
@@ -348,9 +391,9 @@ class ParentLayoutNodeTest {
         val layout = RecordingMeasurementLayout()
         val owner = TestCompositionOwner()
         val child = attachedChild(owner, JButton("child"), layout)
-        child.applyDeclaredModifier(initial)
+        child.applyModifierDiff(initial)
 
-        child.applyDeclaredModifier(updated)
+        child.applyModifierDiff(updated)
 
         assertEquals(
             expected,
@@ -413,10 +456,10 @@ class ParentLayoutNodeTest {
 
         assertEquals(
             listOf(
-                "onReset first: 2 of 2",
                 "onReset second: 2 of 2",
-                "onDetach first: 2 of 2",
+                "onReset first: 2 of 2",
                 "onDetach second: 2 of 2",
+                "onDetach first: 2 of 2",
             ),
             sightings,
             "reuse must reset and then run every onDetach before any node detaches",
@@ -435,7 +478,7 @@ class ParentLayoutNodeTest {
     }
 
     @Test
-    fun layoutNodesEnteringAStandingChainAreEachMarkedAndRunOnTheirOwn() {
+    fun layoutNodesEnteringAKeptModifierAreMarkedBeforeCallbacks() {
         val owner = TestCompositionOwner()
         val child = attachedChild(owner, JButton("child"))
         val chain = mutableListOf<SwingModifier.Node>()
@@ -450,9 +493,9 @@ class ParentLayoutNodeTest {
         )
 
         assertEquals(
-            listOf("onAttach first: 1 of 1", "onAttach second: 2 of 2"),
+            listOf("onAttach first: 2 of 2", "onAttach second: 2 of 2"),
             sightings,
-            "a node entering a standing chain must run onAttach before the next one is created and marked",
+            "both nodes are marked attached before the first callback",
         )
         owner.dispose()
     }

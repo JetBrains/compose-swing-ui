@@ -1,23 +1,29 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.modifier.accessibility
 
-import javax.accessibility.AccessibleContext
+import org.jetbrains.annotations.Nls
+import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
+import java.awt.Component
 
-/**
- * The accessible name this context was given, or `null` where it is deriving one.
- *
- * @see explicitOrNull for how the two are told apart.
- */
-internal fun AccessibleContext.declaredAccessibleName(): String? =
-    explicitOrNull({ accessibleName }, { accessibleName = it })
+internal val AccessibleNameDescriptor =
+    ComponentPropertyDescriptor<Component, @Nls String?>(
+        name = "accessibleName",
+        read = { component ->
+            component.accessibleContext?.run { explicitOrNull({ accessibleName }, { accessibleName = it }) }
+        },
+        write = { component, value -> component.accessibleContext?.accessibleName = value },
+    )
 
-/**
- * The accessible description this context was given, or `null` where it is deriving one.
- *
- * @see explicitOrNull for how the two are told apart.
- */
-internal fun AccessibleContext.declaredAccessibleDescription(): String? =
-    explicitOrNull({ accessibleDescription }, { accessibleDescription = it })
+internal val AccessibleDescriptionDescriptor =
+    ComponentPropertyDescriptor<Component, @Nls String?>(
+        name = "accessibleDescription",
+        read = { component ->
+            component.accessibleContext?.run {
+                explicitOrNull({ accessibleDescription }, { accessibleDescription = it })
+            }
+        },
+        write = { component, value -> component.accessibleContext?.accessibleDescription = value },
+    )
 
 /**
  * The string [read] answers only because it was set, or `null` where the context derives one instead.

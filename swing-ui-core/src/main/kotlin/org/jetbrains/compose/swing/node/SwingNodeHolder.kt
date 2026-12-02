@@ -458,7 +458,7 @@ internal sealed class SwingNodeHolder<T : Component> :
                 {
                     if (!deactivated) {
                         tellComponentDetached()
-                        if (forGood) resetModifierState() else modifierState?.detachNodes(previous.diagnostics)
+                        if (forGood) resetModifierState() else modifierState?.detachNodes(this, previous.diagnostics)
                     }
                 },
                 { previous.snapshotObserver.clear(this) },

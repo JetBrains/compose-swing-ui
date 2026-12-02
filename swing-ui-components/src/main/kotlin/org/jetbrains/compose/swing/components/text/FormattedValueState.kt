@@ -130,7 +130,6 @@ public fun rememberFormattedValueState(initialValue: Any? = null): FormattedValu
 /** Binds [state] to the composable's field through the modifier chain; see [binding]. */
 internal fun SwingModifier.formattedValueStateBinding(state: FormattedValueState): SwingModifier =
     binding(
-        JFormattedTextField::class.java,
         "formattedValueState",
         state,
         FormattedValueState::bind,

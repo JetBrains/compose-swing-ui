@@ -236,8 +236,6 @@ internal data class ReservingElement(
 ) : SwingModifier.NodeElement<Component, ReservingNode>() {
     override val name: String get() = "reserving"
 
-    override val additive: Boolean get() = true
-
     override val targetType: Class<Component> get() = Component::class.java
 
     override fun create(): ReservingNode = ReservingNode(outsets)

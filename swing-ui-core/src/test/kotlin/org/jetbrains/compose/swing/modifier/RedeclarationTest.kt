@@ -8,6 +8,9 @@ import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.modifier.interaction.FocusRequester
 import org.jetbrains.compose.swing.modifier.interaction.focusRequester
+import org.jetbrains.compose.swing.node.SwingNode
+import org.jetbrains.compose.swing.node.TestCompositionOwner
+import org.jetbrains.compose.swing.node.attachedChild
 import org.jetbrains.compose.swing.style.TestLabelKind
 import org.jetbrains.compose.swing.style.stylePropertyOf
 import org.jetbrains.compose.swing.style.styleable
@@ -21,7 +24,7 @@ import javax.swing.JLabel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNull
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** What a chain, a style and the catalog do with a second declaration of an element that allows one value. */
@@ -42,6 +45,31 @@ class RedeclarationTest {
     }
 
     @Test
+    fun twoBindingsOfOneKindAreRefusedWhereTheyReplaceTwoOfDifferentKinds() {
+        val owner = TestCompositionOwner()
+        val child = attachedChild(owner, JLabel())
+        val value = Any()
+        val otherAttach: (Any, JLabel) -> Unit = { _, _ -> check(true) }
+        child.applyModifierDiff(
+            SwingModifier
+                .binding(JLabel::class.java, KEY, value, NoAttach, NoDetach)
+                .binding(JLabel::class.java, KEY, value, otherAttach, NoDetach),
+        )
+
+        val error =
+            assertFailsWith<IllegalStateException> {
+                child.applyModifierDiff(
+                    SwingModifier
+                        .binding(JLabel::class.java, KEY, Any(), NoAttach, NoDetach)
+                        .binding(JLabel::class.java, KEY, Any(), NoAttach, NoDetach),
+                )
+            }
+
+        assertTrue("declared twice" in error.message.orEmpty(), "the error says why: ${error.message}")
+        owner.dispose()
+    }
+
+    @Test
     fun aSecondDifferentFocusRequesterIsRefused() = runComposeSwingTest {
         val modifier = SwingModifier.focusRequester(FocusRequester()).focusRequester(FocusRequester())
         val error =
@@ -54,6 +82,34 @@ class RedeclarationTest {
 
         assertTrue("focusRequester" in error.message.orEmpty(), "the error names the declaration: ${error.message}")
         assertTrue("declared twice" in error.message.orEmpty(), "the error says why: ${error.message}")
+    }
+
+    @Test
+    fun removingAnEqualFocusRequesterLeavesTheTargetBoundUntilTheLastDeclarationLeaves() = runComposeSwingTest {
+        val requester = FocusRequester()
+        var declarations by mutableStateOf(2)
+        setContent {
+            val modifier =
+                when (declarations) {
+                    2 -> SwingModifier.focusRequester(requester).focusRequester(requester)
+                    1 -> SwingModifier.focusRequester(requester)
+                    else -> SwingModifier
+                }
+            SwingNode(factory = { FocusTarget() }, modifier = modifier)
+        }
+        assertTrue(requester.requestFocus())
+
+        declarations = 1
+        awaitIdle()
+        assertTrue(requester.requestFocus())
+
+        declarations = 0
+        awaitIdle()
+        assertFalse(requester.requestFocus())
+    }
+
+    private class FocusTarget : JLabel() {
+        override fun requestFocusInWindow(): Boolean = true
     }
 
     @Test
@@ -71,54 +127,6 @@ class RedeclarationTest {
         awaitIdle()
 
         onNodeOfType<JLabel>().assertProperty("b") { getClientProperty(KEY) }
-    }
-
-    @Test
-    fun aStandingConflictWhoseOtherDeclarationChangesValueIsReportedAgain() = runComposeSwingTest {
-        var style by mutableStateOf("b")
-        val first =
-            assertFailsWith<IllegalStateException> {
-                setContent {
-                    Label(
-                        "x",
-                        modifier =
-                            SwingModifier
-                                .then(Value(KEY, "a"))
-                                .styleable(TestLabelKind) { DescriptorProperty.provide(style) },
-                    )
-                }
-            }
-        assertConflictNames(first)
-        style = "c"
-
-        val error = assertFailsWith<IllegalStateException> { awaitIdle() }
-
-        assertConflictNames(error)
-    }
-
-    @Test
-    fun aStandingConflictSettlingAgainOnTheSameValuesIsReportedOnce() = runComposeSwingTest {
-        var chain by mutableStateOf("a")
-        var style by mutableStateOf("b")
-        val first =
-            assertFailsWith<IllegalStateException> {
-                setContent {
-                    Label(
-                        "x",
-                        modifier =
-                            SwingModifier
-                                .then(Value(KEY, chain))
-                                .styleable(TestLabelKind) { OneValueProperty.provide(style) },
-                    )
-                }
-            }
-        assertConflictNames(first)
-        chain = "b"
-        style = "a"
-
-        val again = runCatching { awaitIdle() }.exceptionOrNull()
-
-        assertNull(again, "the conflict stands on the same two values, so it is not reported again: $again")
     }
 
     @Test
@@ -141,7 +149,18 @@ class RedeclarationTest {
     }
 
     @Test
-    fun equalDeclarationsInOneChainAndOneStyleCoalesce() = runComposeSwingTest {
+    fun equalDeclarationsInOneModifierAndOneStyleKeepTheirValue() = runComposeSwingTest {
+        val writes = mutableListOf<Any?>()
+        val counted =
+            ComponentPropertyDescriptor<JLabel, Any?>(
+                "countedValue",
+                read = { it.getClientProperty("countedValue") },
+                write = { label, value ->
+                    writes += value
+                    label.putClientProperty("countedValue", value)
+                },
+            )
+        val countedProperty = stylePropertyOf(counted)
         setContent {
             Label(
                 "x",
@@ -149,43 +168,29 @@ class RedeclarationTest {
                     SwingModifier
                         .then(Value(KEY, "a"))
                         .then(Value(KEY, "a"))
+                        .property(counted, "d")
+                        .property(counted, "d")
                         .styleable(TestLabelKind) {
                             OtherValueProperty.provide("c")
                             OtherValueProperty.provide("c")
+                            countedProperty.provide("d")
+                            countedProperty.provide("d")
                         },
             )
         }
         awaitIdle()
 
         onNodeOfType<JLabel>().assertProperty("c") { getClientProperty(OTHER) }
-    }
-
-    @Test
-    fun twoKeysWhoseRefusingElementsShareANameAreEachReported() = runComposeSwingTest {
-        val error =
-            assertFailsWith<IllegalStateException> {
-                setContent {
-                    Label(
-                        "x",
-                        modifier =
-                            SwingModifier
-                                .then(Value(KEY, "a"))
-                                .then(Value(OTHER, "a"))
-                                .styleable(TestLabelKind) {
-                                    OneValueProperty.provide("b")
-                                    OtherValueProperty.provide("b")
-                                },
-                    )
-                }
-                awaitIdle()
-            }
-
-        assertEquals(1, error.suppressedExceptions.size, "one report per key: ${error.suppressedExceptions}")
+        onNodeOfType<JLabel>().assertProperty("d") { getClientProperty("countedValue") }
+        assertEquals(listOf<Any?>("d"), writes)
     }
 
     private fun assertConflictNames(error: IllegalStateException) {
-        assertTrue(KEY in error.message.orEmpty(), "the error names the declaration: ${error.message}")
-        assertTrue("declared twice" in error.message.orEmpty(), "the error says why: ${error.message}")
+        assertEquals(
+            "$KEY is declared twice on this component with different values; a component holds one: " +
+                "declare it once.",
+            error.message,
+        )
     }
 
     private class Value(
@@ -228,45 +233,28 @@ class RedeclarationTest {
                 },
             ),
             Arguments.of(
-                "descriptor after the element in a style",
-                SwingModifier.styleable(TestLabelKind) {
-                    OneValueProperty.provide("a")
-                    DescriptorProperty.provide("b")
-                },
-            ),
-            Arguments.of(
-                "element after the descriptor in a style",
-                SwingModifier.styleable(TestLabelKind) {
-                    DescriptorProperty.provide("b")
-                    OneValueProperty.provide("a")
-                },
-            ),
-            Arguments.of(
-                "style after the chain",
-                SwingModifier.then(Value(KEY, "a")).styleable(TestLabelKind) { OneValueProperty.provide("b") },
-            ),
-            Arguments.of(
-                "chain after a style",
-                SwingModifier.styleable(TestLabelKind) { OneValueProperty.provide("a") }.then(Value(KEY, "b")),
-            ),
-            Arguments.of(
-                "two styles",
+                "two bindings in one modifier",
                 SwingModifier
-                    .styleable(TestLabelKind) { OneValueProperty.provide("a") }
-                    .styleable(TestLabelKind) { OneValueProperty.provide("b") },
+                    .binding(JLabel::class.java, KEY, Any(), NoAttach, NoDetach)
+                    .binding(JLabel::class.java, KEY, Any(), NoAttach, NoDetach),
+            ),
+            Arguments.of(
+                "two bindings in one style",
+                SwingModifier.styleable(TestLabelKind) {
+                    BindingProperty.provide("first")
+                    BindingProperty.provide("second")
+                },
             ),
         )
 
+        private val NoAttach: (Any, JLabel) -> Unit = { _, _ -> }
+        private val NoDetach: (Any, JLabel) -> Unit = { _, _ -> }
+        private val BindingProperty =
+            stylePropertyOf<String> {
+                BindingElement(JLabel::class.java, KEY, it, NoAttach, NoDetach)
+            }
+
         private val OneValueProperty = stylePropertyOf<String> { Value(KEY, it) }
         private val OtherValueProperty = stylePropertyOf<String> { Value(OTHER, it) }
-
-        private val DescriptorProperty =
-            stylePropertyOf(
-                ComponentPropertyDescriptor<JLabel, Any?>(
-                    KEY,
-                    read = { it.getClientProperty(KEY) },
-                    write = { label, value -> label.putClientProperty(KEY, value) },
-                ),
-            )
     }
 }

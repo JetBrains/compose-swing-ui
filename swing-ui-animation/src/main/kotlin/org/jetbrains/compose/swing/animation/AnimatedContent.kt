@@ -751,8 +751,6 @@ internal data class AnimatedContentChildData(
 ) : ParentDataModifier {
     override val parentProtocol: ParentProtocol<*> get() = AnimatedContentParentDataProtocol
 
-    override val key: Any get() = AnimatedContentChildData::class
-
     override val name: String get() = "animatedContentChild"
 
     override val declaredValues: Map<String, Any?>

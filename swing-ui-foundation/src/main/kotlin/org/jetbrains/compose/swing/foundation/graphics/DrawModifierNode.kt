@@ -17,7 +17,7 @@ import java.awt.Insets
  *
  * It is a [DecorationModifierNode] whose [paint] runs [draw]: the component must be [Decoratable], and draw
  * nodes and decorations run in the order the modifier declares them. The element declaring a draw node is
- * [additive][SwingModifier.NodeElement.additive], and a child declares it through [decoration].
+ * A child declares it through [decoration].
  *
  * Snapshot state read in [draw] is observed: a change to it repaints the component, without laying it out
  * again.

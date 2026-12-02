@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
-import org.jetbrains.compose.swing.KeyReadingElement
 import org.jetbrains.compose.swing.assertPixelColor
 import org.jetbrains.compose.swing.foundation.graphics.drawscope.DrawScope
 import org.jetbrains.compose.swing.foundation.layout.CONTAINER_TAG
@@ -232,21 +231,18 @@ class CanvasTest {
     fun aNewOnDrawIsWrittenWithoutReadingAModifierKey() =
         runComposeSwingTest {
             var color by mutableStateOf(Color.RED)
-            val keyed = KeyReadingElement()
             setContent {
                 val captured = color
-                Canvas(modifier = SwingModifier.testTag("canvas").then(keyed).styleable { preferredSize(64, 48) }) {
+                Canvas(modifier = SwingModifier.testTag("canvas").styleable { preferredSize(64, 48) }) {
                     drawRect(captured)
                 }
             }
             onNodeWithTag("canvas").captureToImage()
-            val keyReads = keyed.keyReads
 
             color = Color.BLUE
             awaitIdle()
 
             onNodeWithTag("canvas").captureToImage().assertPixelColor(Color.BLUE, 32, 24)
-            assertEquals(keyReads, keyed.keyReads, "a new onDraw must be written in place, leaving the rest undiffed")
         }
 
     @Test

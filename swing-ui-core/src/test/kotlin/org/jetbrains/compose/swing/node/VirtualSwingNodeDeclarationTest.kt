@@ -44,6 +44,7 @@ import javax.swing.JTextField
 import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -202,15 +203,10 @@ class VirtualSwingNodeDeclarationTest {
     @ParameterizedTest(name = "restore placement: {0}")
     @ValueSource(booleans = [true, false])
     fun reapplyingAStyledDeclarationMergesStyleOnlyForPublication(restore: Boolean) = runComposeSwingTest {
-        var keyReads = 0
-        val counted =
+        val ownLayout =
             object : ParentLayoutElement {
                 override val parentProtocol: ParentProtocol<*> get() = MeasuringProtocol
-                override val key: Any
-                    get() {
-                        keyReads++
-                        return "counted"
-                    }
+                override val key: String get() = "ownLayout"
             }
         var changed by mutableStateOf(false)
         setContent {
@@ -219,7 +215,7 @@ class VirtualSwingNodeDeclarationTest {
                     factory = { JLabel("a") },
                     modifier =
                         SwingModifier
-                            .then(counted)
+                            .then(ownLayout)
                             .then(Data("data", 1, MeasuringProtocol))
                             .then(NodeMark(if (changed && !restore) "after" else "before"))
                             .styleable(NestedProbe, SwingStyle),
@@ -230,14 +226,18 @@ class VirtualSwingNodeDeclarationTest {
             }
         }
         val host = hostOf()
-        keyReads = 0
         host.recording.declarations.clear()
 
         changed = true
         awaitIdle()
 
-        assertEquals(1, keyReads)
-        assertEquals(1, host.recording.declarations.size)
+        val publication = host.recording.declarations.single()
+        assertSame(ownLayout, publication.elements.first())
+        assertEquals(listOf("data"), publication.parentData)
+        assertEquals(
+            listOf(if (restore) "before" else "after", "styled"),
+            publication.elements.filterIsInstance<TaggedDeclaration>().map { it.tag },
+        )
     }
 }
 

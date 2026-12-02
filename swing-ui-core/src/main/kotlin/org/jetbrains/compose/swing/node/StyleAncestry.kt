@@ -15,7 +15,7 @@ internal fun SwingModifierState.finishStyleReconciliation() {
     var previous: StyleNode? = null
     firstStyle = null
     records?.fastForEach { record ->
-        if (record.isStandingFor(ComponentNodeType, null)) {
+        if (record.declaringNode == null && record.isAttached) {
             val style = record.node as? StyleNode
             if (style != null) {
                 style.previousStyle = previous

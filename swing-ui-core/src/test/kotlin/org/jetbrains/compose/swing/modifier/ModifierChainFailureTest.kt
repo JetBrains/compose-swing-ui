@@ -364,25 +364,23 @@ class ModifierChainFailureTest {
 
     @Test
     fun aDeclarationKeepsOneIdentityThroughItsRebindsAndRestore() = runSwingTest {
-        val declared = mutableListOf<ModifierInfo>()
-        val modifiers = mutableListOf<SwingModifier>()
-        val components = mutableListOf<Component>()
-        val restored = mutableListOf<ModifierInfo>()
+        val declared = mutableListOf<Triple<ModifierInfo, SwingModifier, Component>>()
+        val restored = mutableListOf<Triple<ModifierInfo, SwingModifier, Component>>()
         val diagnostics = mockk<SwingCompositionDiagnostics>()
         every { diagnostics.key } returns SwingCompositionDiagnostics.Key
         every { diagnostics.fold<Any?>(any(), any()) } answers { callOriginal() }
         every { diagnostics.get<SwingCompositionDiagnostics>(any()) } answers { callOriginal() }
         every { diagnostics.minusKey(any()) } answers { callOriginal() }
-        every { diagnostics.declaring(any(), any()) } answers {
+        every { diagnostics.declaringProperty<String?>(any(), any(), any()) } answers {
             val info = firstArg<ModifierInfo>()
-            declared += info
-            modifiers += info.modifier
-            components += info.component
-            secondArg<() -> Unit>().invoke()
+            declared += Triple(info, info.modifier, info.component)
+            thirdArg<() -> Unit>().invoke()
         }
-        every { diagnostics.restoring(any(), any()) } answers {
-            restored += firstArg<ModifierInfo>()
-            secondArg<() -> Unit>().invoke()
+        every { diagnostics.afterModifierUpdate(any()) } just Runs
+        every { diagnostics.restoringProperty<String?>(any(), any(), any(), any(), any()) } answers {
+            val info = firstArg<ModifierInfo>()
+            restored += Triple(info, info.modifier, info.component)
+            arg<() -> Unit>(4).invoke()
         }
         every { diagnostics.onRootForTestCreated(any()) } just Runs
         every { diagnostics.onRootForTestDisposed(any()) } just Runs
@@ -407,13 +405,20 @@ class ModifierChainFailureTest {
             present = false
             awaitUntil("the declaration has been restored") { restored.isNotEmpty() }
 
-            val identity = declared.first()
-            assertTrue(declared.size >= 2, "the first write and the update both reach the diagnostics")
-            assertTrue(declared.all { it === identity }, "every write receives the same instance")
-            assertSame(identity, restored.single())
-            assertEquals(SwingModifier.name("first"), modifiers.first())
-            assertEquals(SwingModifier.name("second"), modifiers.last())
-            assertTrue(components.all { it === label }, "the identity names the widget")
+            val identity = declared.first().first
+            declared.forEach { (info) -> assertSame(identity, info, "every write receives the same instance") }
+            val restoration = restored.single()
+            assertSame(identity, restoration.first)
+            assertEquals(
+                listOf(SwingModifier.name("first"), SwingModifier.name("second")),
+                declared.map { (_, modifier) -> modifier },
+                "each write is reported under the element whose contribution stood",
+            )
+            assertEquals(listOf(SwingModifier.name("second")), listOf(restoration.second))
+            assertTrue(
+                (declared + restored).all { (_, _, component) -> component === label },
+                "every report names the widget",
+            )
         } finally {
             content.dispose()
             recomposer.dispose()
@@ -425,7 +430,7 @@ class ModifierChainFailureTest {
         val refusal = IllegalStateException("attach refused")
         val repeat = IllegalStateException("detach refused again")
         val node = AttachRefusingNode(refusal, repeat)
-        val refusingProperty = stylePropertyOf<Unit> { NodeOf(node, additive = false) }
+        val refusingProperty = stylePropertyOf<Unit> { NodeOf(node) }
         val failure =
             assertFailsWith<IllegalStateException> {
                 setContent {
@@ -571,9 +576,8 @@ class ModifierChainFailureTest {
 
     private class NodeOf<N : SwingModifier.ComponentNode<JPanel>>(
         private val node: N,
-        override val additive: Boolean = true,
     ) : SwingModifier.NodeElement<JPanel, N>() {
-        override val declaredValues: Map<String, Any?> get() = mapOf("node" to node, "additive" to additive)
+        override val declaredValues: Map<String, Any?> get() = mapOf("node" to node)
 
         override val targetType: Class<JPanel> get() = JPanel::class.java
 

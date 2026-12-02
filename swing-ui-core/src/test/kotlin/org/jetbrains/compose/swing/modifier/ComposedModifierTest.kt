@@ -16,7 +16,6 @@ import org.jetbrains.compose.swing.fixtures.modifier.ComposedFixture
 import org.jetbrains.compose.swing.modifier.appearance.name
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.rawSwingTests
-import org.jetbrains.compose.swing.style.OpaqueDescriptor
 import org.jetbrains.compose.swing.style.background
 import org.jetbrains.compose.swing.style.preferredSize
 import org.jetbrains.compose.swing.test.onNodeOfType
@@ -65,7 +64,7 @@ class ComposedModifierTest {
             val base = SwingModifier.testTag("composed")
             Label(
                 "",
-                modifier = if (declared) base.composed { property(OpaqueDescriptor, true) } else base,
+                modifier = if (declared) base.composed { property(ComponentProperties.opaque, true) } else base,
                 style = {
                     preferredSize(32, 32)
                     background(Color.RED)

@@ -5,12 +5,10 @@
 package org.jetbrains.compose.swing.node
 
 import androidx.compose.runtime.CompositionLocal
-import org.jetbrains.compose.swing.modifier.ComponentNodeRecord
-import org.jetbrains.compose.swing.modifier.DeclaredNodesListener
+import org.jetbrains.compose.swing.modifier.ParentLayoutNodeType
+import org.jetbrains.compose.swing.modifier.PropertyModifierNode
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.modifier.WriteMode
-import org.jetbrains.compose.swing.modifier.notifyDeclaredNodes
-import org.jetbrains.compose.swing.style.rewriteSlotsFrom
+import org.jetbrains.compose.swing.modifier.refreshRecord
 import org.jetbrains.compose.swing.util.fastForEach
 
 /**
@@ -50,43 +48,26 @@ internal fun SwingNodeHolder<*>.observesLocals(): Boolean {
     return observes
 }
 
-/**
- * Runs consumer component slots' `update` again, with that of every property slot declared after the first
- * consumer one, lays out and repaints the parent of consumer layout slots, and hands the [DeclaredNodesListener]
- * its nodes where a rewritten node automatically invalidates its consumer.
- */
+/** Refreshes local consumers and resolves their properties in declaration order. */
 internal fun SwingNodeHolder<*>.refreshLocalConsumers() {
     val state = modifierState ?: return
     val diagnostics = requireOwner().diagnostics
-    val handed = state.handedNodes
-    val held = state.startWrite()
     var needsDeclaredNodes = false
-    state.rewritePropertySlotsFrom(
-        component,
-        diagnostics,
-        onInvalidates = { needsDeclaredNodes = true },
-    ) { it.node.refreshesOnLocalMap }
-    // A slot node of the style reads locals the modifier's own refresh does not reach.
     var laidOut = false
-    state.forEachStyle(this) { style ->
-        if (style.holdsLocalConsumers) {
-            style.rewriteSlotsFrom(onInvalidates = { needsDeclaredNodes = true }) { it.node.refreshesOnLocalMap }
-            if (style.layoutRefreshesOnLocalMap) laidOut = true
-        }
-    }
-    state.records?.fastForEach { record ->
-        if (record.isStandingFor(null, null) && record.key == null && record.node.refreshesOnLocalMap) {
-            if (record is ComponentNodeRecord<*, *>) {
-                if (record.refresh(component, diagnostics, mode = WriteMode.ReuseEqual)) needsDeclaredNodes = true
-            } else {
-                laidOut = true
+    state.updateProperties(this, { needsDeclaredNodes }) {
+        state.records?.toList()?.fastForEach { record ->
+            if (!record.isStanding || !record.isAttached) return@fastForEach
+            val node = record.node
+            if (!node.refreshesOnLocalMap) return@fastForEach
+            when {
+                record.nodeType === ParentLayoutNodeType -> laidOut = true
+                node is PropertyModifierNode -> state.propertySlots().invalidate()
+                else -> needsDeclaredNodes = state.refreshRecord(record, component, diagnostics) || needsDeclaredNodes
             }
         }
+        if (laidOut) {
+            component.revalidate()
+            (component.parent ?: component).repaint()
+        }
     }
-    state.adopt(held)
-    if (laidOut) {
-        component.revalidate()
-        (component.parent ?: component).repaint()
-    }
-    if (needsDeclaredNodes) notifyDeclaredNodes(chainChanged = true, handedNodes = handed)
 }

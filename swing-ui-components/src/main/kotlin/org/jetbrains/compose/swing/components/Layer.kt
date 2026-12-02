@@ -186,9 +186,7 @@ private class LayerDeclaration(
 }
 
 /**
- * The keyed element that gives a callback layer's [CallbackLayerUI] delegate the node it records
- * [CallbackLayerUI.onPaint]'s reads with. Held in a slot of its own, keyed apart from the caller's own
- * modifier, so an edit to their additive elements never disturbs it.
+ * Gives the [CallbackLayerUI] delegate the node that observes reads in [CallbackLayerUI.onPaint].
  */
 private class PaintObserverElement(
     private val delegate: CallbackLayerUI,

@@ -17,14 +17,14 @@ import javax.swing.JLabel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
+import kotlin.test.assertFalse
+import kotlin.test.fail
 
 /**
- * [ComponentPropertyDescriptor]'s multi-type constructor: a property several unrelated component types each declare
- * for themselves, expressed as [ComponentPropertyDescriptor.ComponentPropertyAccessor]s built with [accessor].
- * Applying it
- * reaches whichever accessor serves the component it lands on; a component none of them serve is rejected,
- * naming the types that are served.
+ * [ComponentPropertyDescriptor]: a property several unrelated component types each declare for themselves,
+ * expressed as [ComponentPropertyDescriptor.ComponentPropertyAccessor]s built with [accessor], and a single-type
+ * property. Applying one reaches whichever accessor serves the component it lands on; a component none of them serve
+ * is rejected before any accessor runs, naming the property and the types that are served.
  */
 class ComponentPropertyDescriptorTest {
     @Test
@@ -40,25 +40,28 @@ class ComponentPropertyDescriptorTest {
     }
 
     @Test
-    fun aReplacementHandleWithTheSameNameRebindsTheStandingPropertyNode() = runComposeSwingTest {
-        val writes = mutableListOf<String>()
+    fun aReplacementDescriptorWithTheSameNameWritesThroughItsOwnSetterAfterTheNewContribution() = runComposeSwingTest {
+        val initialWrites = mutableListOf<String>()
+        val replacementWrites = mutableListOf<String>()
         val initial =
             ComponentPropertyDescriptor<JLabel, String>(
                 name = "replacementGreeting",
                 read = { it.text },
                 write = { label, value ->
-                    writes += "initial:$value"
+                    initialWrites += value
                     label.text = value
                 },
+                restores = RestorePolicy.DeclaredPropertyOnly,
             )
         val replacement =
             ComponentPropertyDescriptor<JLabel, String>(
                 name = "replacementGreeting",
                 read = { it.text },
                 write = { label, value ->
-                    writes += "replacement:$value"
+                    replacementWrites += value
                     label.text = value
                 },
+                restores = RestorePolicy.DeclaredPropertyOnly,
             )
         var useReplacement by mutableStateOf(false)
         var value by mutableStateOf("first")
@@ -66,38 +69,82 @@ class ComponentPropertyDescriptorTest {
             val property = if (useReplacement) replacement else initial
             Label(text = "", modifier = SwingModifier.property(property, value))
         }
-        assertEquals(listOf("initial:first"), writes, "the initial handle writes the initial value")
+        val label = onNodeOfType<JLabel>()
+        assertEquals("first", initialWrites.first(), "the initial descriptor writes the initial value")
+        assertEquals(emptyList(), replacementWrites, "the replacement has not contributed yet")
 
         useReplacement = true
         awaitIdle()
-        assertEquals(
-            listOf("initial:first", "replacement:first"),
-            writes,
-            "the replacement handle writes through its own accessor",
-        )
+        assertEquals(listOf("first"), replacementWrites, "the replacement descriptor writes through its own setter")
+        label.assertProperty("first", "the replacement's value is displayed") { text }
 
         value = "second"
         awaitIdle()
         assertEquals(
-            listOf("initial:first", "replacement:first", "replacement:second"),
-            writes,
-            "later updates use the replacement handle's accessor",
+            listOf("first", "second"),
+            replacementWrites,
+            "later updates use the replacement descriptor's setter",
         )
+        assertFalse("second" in initialWrites, "the departed descriptor's setter never sees a later value")
+        label.assertProperty("second", "the later value is displayed") { text }
     }
 
     @Test
-    fun aMultiTypePropertyAppliedToAnUnservedTypeFailsNamingTheServedTypes() = runComposeSwingTest {
-        val failure =
-            assertFailsWith<IllegalStateException> {
-                setContent {
-                    Panel(modifier = SwingModifier.property(GreetingProperty, "hi")) { }
+    fun aMultiTypePropertyAppliedToAnUnservedTypeFailsNamingThePropertyAndTypesBeforeAnyAccessor() =
+        runComposeSwingTest {
+            val failure =
+                assertFailsWith<IllegalStateException> {
+                    setContent {
+                        Panel(modifier = SwingModifier.property(GuardedGreetingProperty, "hi")) { }
+                    }
                 }
+            assertEquals(
+                "Property guardedGreeting requires javax.swing.JLabel or javax.swing.AbstractButton, " +
+                    "but the component is a javax.swing.JPanel",
+                failure.message,
+            )
+        }
+
+    @Test
+    fun aSingleTypePropertyAppliedToAnUnservedTypeFailsNamingThePropertyAndTypesBeforeItsAccessor() =
+        runComposeSwingTest {
+            val failure =
+                assertFailsWith<IllegalStateException> {
+                    setContent {
+                        Label(text = "label", modifier = SwingModifier.property(GuardedButtonTextProperty, "hi"))
+                    }
+                }
+            assertEquals(
+                "Property guardedButtonText requires javax.swing.AbstractButton, " +
+                    "but the component is a javax.swing.JLabel",
+                failure.message,
+            )
+        }
+
+    @Test
+    fun aDescriptorNamingTheSameOverwrittenPropertyTwiceIsRefused() {
+        val overwritten =
+            ComponentPropertyDescriptor<JLabel, String>(name = "overwritten", read = { it.text }, write = { _, _ -> })
+        val singleType =
+            assertFailsWith<IllegalArgumentException> {
+                ComponentPropertyDescriptor<JLabel, String>(
+                    name = "duplicating",
+                    read = { it.text },
+                    write = { _, _ -> },
+                    alsoOverwrites = listOf(overwritten, overwritten),
+                )
             }
-        assertTrue(
-            failure.message.orEmpty().contains(JLabel::class.java.name) &&
-                failure.message.orEmpty().contains(AbstractButton::class.java.name),
-            "the failure should name every served type, but said: ${failure.message}",
-        )
+        val multiType =
+            assertFailsWith<IllegalArgumentException> {
+                ComponentPropertyDescriptor(
+                    "duplicating",
+                    accessor<JLabel, String>(read = { it.text }, write = { _, _ -> }),
+                    alsoOverwrites = listOf(overwritten, overwritten),
+                )
+            }
+        val expected = "Property duplicating names the same overwritten property more than once."
+        assertEquals(expected, singleType.message)
+        assertEquals(expected, multiType.message)
     }
 }
 
@@ -115,4 +162,20 @@ private val GreetingProperty =
             read = { it.text },
             write = { button, value -> button.text = value },
         ),
+    )
+
+/** The served types of [GreetingProperty], with accessors that fail the test when a target check lets them run. */
+private val GuardedGreetingProperty =
+    ComponentPropertyDescriptor(
+        "guardedGreeting",
+        accessor<JLabel, String>(read = { fail("read ran") }, write = { _, _ -> fail("write ran") }),
+        accessor<AbstractButton, String>(read = { fail("read ran") }, write = { _, _ -> fail("write ran") }),
+    )
+
+/** A single-type property whose accessors fail the test when a target check lets them run. */
+private val GuardedButtonTextProperty =
+    ComponentPropertyDescriptor<AbstractButton, String>(
+        name = "guardedButtonText",
+        read = { fail("read ran") },
+        write = { _, _ -> fail("write ran") },
     )

@@ -153,8 +153,6 @@ private class TestDrawElement(
 ) : SwingModifier.NodeElement<JComponent, TestDrawNode>() {
     override val targetType: Class<JComponent> get() = JComponent::class.java
 
-    override val additive: Boolean get() = true
-
     override fun create(): TestDrawNode = TestDrawNode(onDraw)
 
     override fun update(node: TestDrawNode) {

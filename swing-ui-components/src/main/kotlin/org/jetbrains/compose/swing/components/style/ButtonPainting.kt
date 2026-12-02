@@ -139,6 +139,7 @@ internal val ContentAreaFilledDescriptor =
         write = { component, value ->
             if (component.isContentAreaFilled != value) component.isContentAreaFilled = value
         },
+        restores = RestorePolicy.DeclaredPropertyOnly,
     )
 
 internal val FocusPaintedDescriptor =
@@ -150,15 +151,8 @@ internal val FocusPaintedDescriptor =
 
 private val BorderPaintedProperty = stylePropertyOf(BorderPaintedDescriptor)
 
-private val ContentAreaFilledProperty =
-    stylePropertyOf(ContentAreaFilledDescriptor, restores = RestorePolicy.DeclaredPropertyOnly)
+private val ContentAreaFilledProperty = stylePropertyOf(ContentAreaFilledDescriptor)
 
-private val RolloverEnabledProperty =
-    stylePropertyOf(
-        RolloverEnabledDescriptor,
-        // Writing either rollover icon switches the state on after announcing the icon, so the
-        // icon's own announcement comes too early to answer.
-        rewriteOn = "rolloverEnabled",
-    )
+private val RolloverEnabledProperty = stylePropertyOf(RolloverEnabledDescriptor)
 
 private val FocusPaintedProperty = stylePropertyOf(FocusPaintedDescriptor)

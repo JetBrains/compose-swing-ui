@@ -123,6 +123,7 @@ internal val IconDescriptor =
             read = { it.icon },
             write = { component, value -> component.icon = value },
         ),
+        restores = RestorePolicy.DeclaredPropertyOnly,
     )
 
 internal val PressedIconDescriptor =
@@ -163,6 +164,9 @@ internal val RolloverIconDescriptor =
         name = "rolloverIcon",
         read = { it.rolloverIcon },
         write = { component, value -> component.rolloverIcon = value },
+        // `setRolloverIcon` switches rollover painting on whatever it is given, the `null` a
+        // removal writes included.
+        alsoOverwrites = listOf(RolloverEnabledDescriptor),
     )
 
 internal val RolloverSelectedIconDescriptor =
@@ -170,42 +174,20 @@ internal val RolloverSelectedIconDescriptor =
         name = "rolloverSelectedIcon",
         read = { it.rolloverSelectedIcon },
         write = { component, value -> component.rolloverSelectedIcon = value },
+        // Switches rollover painting on whatever it is given, as the rollover icon's descriptor describes.
+        alsoOverwrites = listOf(RolloverEnabledDescriptor),
     )
 
-private val IconProperty = stylePropertyOf(IconDescriptor, restores = RestorePolicy.DeclaredPropertyOnly)
+private val IconProperty = stylePropertyOf(IconDescriptor)
 
 private val PressedIconProperty = stylePropertyOf(PressedIconDescriptor)
 
 private val SelectedIconProperty = stylePropertyOf(SelectedIconDescriptor)
 
-private val DisabledIconProperty =
-    stylePropertyOf(
-        DisabledIconDescriptor,
-        // Replacing the base icon drops a disabled icon that is a `UIResource`, a set one included, and announces
-        // the base icon rather than the drop. A look and feel change drops such an icon too, after announcing the
-        // look and feel it took, and leaves it dropped.
-        rewriteOn = "icon",
-    )
+private val DisabledIconProperty = stylePropertyOf(DisabledIconDescriptor)
 
-private val DisabledSelectedIconProperty =
-    stylePropertyOf(
-        DisabledSelectedIconDescriptor,
-        // Replacing the selected icon drops a disabled selected icon that is a `UIResource`, as the disabled icon's
-        // property describes for the base icon.
-        rewriteOn = "selectedIcon",
-    )
+private val DisabledSelectedIconProperty = stylePropertyOf(DisabledSelectedIconDescriptor)
 
-private val RolloverIconProperty =
-    stylePropertyOf(
-        RolloverIconDescriptor,
-        // `setRolloverIcon` switches rollover painting on whatever it is handed, the `null` a
-        // removal writes included.
-        alsoOverwrites = listOf(RolloverEnabledDescriptor),
-    )
+private val RolloverIconProperty = stylePropertyOf(RolloverIconDescriptor)
 
-private val RolloverSelectedIconProperty =
-    stylePropertyOf(
-        RolloverSelectedIconDescriptor,
-        // Switches rollover painting on whatever it is handed, as the rollover icon's property describes.
-        alsoOverwrites = listOf(RolloverEnabledDescriptor),
-    )
+private val RolloverSelectedIconProperty = stylePropertyOf(RolloverSelectedIconDescriptor)

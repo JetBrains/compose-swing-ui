@@ -41,7 +41,7 @@ public fun MyWidget(
 Use [`modifier`](MODIFIERS.md) for placement, listeners and decoration, and `style` for the component's own properties. Declare it with `modifier.styleable(MyWidgetKind, style)`, last in the modifier, so the style applies after the caller's modifier. [Styles](STYLES.md) covers the scope, the kind and the keys. See [Choosing the signature](#choosing-the-signature) for the rest of the signature.
 
 - `factory` runs once per node. Create a fresh component and any models or layout managers it owns in each call. A caller can supply an existing model or declare a layout policy as an input. When parked content reactivates, a new node creates a new component. Use `ExistingSwingNode` to configure a component its parent already owns.
-- `update` applies values from the composable to the component. Apply every declared input for the component's whole life, including a change back to the default. Read Compose state in the composable body and pass the values to `update`. A modifier element or style that sets the same property takes precedence over a value written directly in `update`. See [Styles](ARCHITECTURE.md#styles).
+- `update` applies values from the composable to the component. Apply every declared input for the component's whole life, including a change back to the default. Read Compose state in the composable body and pass the values to `update`. When `update` and a modifier or style write the same property, the latest write stands; see [Order and merge](MODIFIERS.md#order-and-merge). See also [Resolution order and precedence](STYLES.md#resolution-order-and-precedence).
 - `onRelease` runs **once**, when the node leaves the composition for good. A throw from it is reported to the thread's uncaught-exception handler, and the node is released as if it had returned.
 
 `SwingNode` is `inline` and `reified` on the component type, so inside `update` the component is available as the strongly-typed `this`.
@@ -50,12 +50,12 @@ Use [`modifier`](MODIFIERS.md) for placement, listeners and decoration, and `sty
 
 Two things about every component belong to the composition rather than to your code:
 
-- **the value of any property it declares** - a style or a modifier that sets a property records what the component had, and puts that back when the setting goes;
+- **the value of any property it declares** - what a property gives back when the last style or modifier that sets it goes follows [Restore](STYLES.md#restore);
 - **the children of any container it builds** - insertion, order and removal are the applier's.
 
 A component a parent built and keeps - a scroll pane's scroll bar, a layer's glass pane - stays its parent's; the composition owns only what it declares on it (see [Configuring a component its parent owns](#configuring-a-component-its-parent-owns)).
 
-So leave a component your composition built to the composition. Writing a property the composition also writes means the next recomposition asserts what the composition declares and your write is gone; adding or removing a child behind the applier's back leaves the two disagreeing about what the container holds. Neither failure is loud - the value simply reverts, or the tree drifts.
+So leave a component your composition built to the composition. A direct write to a property the composition also writes stands only until the composition next writes it ([Order and merge](MODIFIERS.md#order-and-merge)), so your write is gone; adding or removing a child behind the applier's back leaves the two disagreeing about what the container holds. Neither failure is loud - the value simply reverts, or the tree drifts.
 
 The only component your code constructs is the one its own `factory` returns. A container's children arrive as composables the container emits, and the applier turns each into a component and places it; a child your code instantiates has no node behind it, so nothing updates it, reuses it or releases it.
 
@@ -264,7 +264,7 @@ When `scrolling` changes, the same `console` moves between the two containers an
 
 The component stays the caller's:
 
-- Placing it takes it out of the container it is in. When the placement ends, everything the modifier wrote is given back and the component leaves the container the placement put it in. The library never puts it back: add it where you keep it, from the code that ends the placement or later.
+- Placing it takes it out of the container it is in. When the placement ends, what the modifier wrote is given back as [Restore](STYLES.md#restore) says, and the component leaves the container the placement put it in. The library never puts it back: add it where you keep it, from the code that ends the placement or later.
 - While the call stays composed, the composition decides where the component is. Do not add it to another container.
 - One component is placed by one call at a time. Two calls composed at once in one `Recomposer` throw `IllegalStateException`. Under independent roots, such as two windows, the call composed last takes the component over.
 
@@ -286,7 +286,7 @@ set(value) { /* this: T */ this.someProperty = it }
 
 A call is matched with the value it declared last pass by where it sits among the others, so an `update` block makes the same calls in the same order on every pass. A `set` inside a conditional is a bug - state the condition in the value, not in whether the call happens. The same holds for `declare` (see [Component state](COMPONENT-STATE.md)), which makes one such call of its own.
 
-`set` compares this pass's declaration only against the last one, so it is the right tool for a property only the composition writes. See [Component state](COMPONENT-STATE.md) for a property the widget itself can also change.
+`set` compares this recomposition's declaration only against the last one, so it is the right tool for a property only the composition writes. When a modifier or style writes the same property, the latest write stands ([Order and merge](MODIFIERS.md#order-and-merge)). See [Component state](COMPONENT-STATE.md) for a property the widget itself can also change.
 
 ### `update(value) { ... }` - for what the constructor already applied
 
@@ -337,7 +337,7 @@ private fun SwingModifier.declaredDividerSize(dividerSize: Int?): SwingModifier 
 
 <!--- CLEAR -->
 
-The element reads the property as the declaration arrives and writes it back when it leaves, so withdrawing the declaration hands the widget back what its look and feel gave it. Declare the handle as a top-level `val`, as above, rather than inline at a call site. `ComponentPropertyDescriptor` and `property`'s own documentation say why, and what to pass for a property the component offers no way to give back.
+Withdrawing the last declaration of the property hands the widget back the value its look and feel gave it. The descriptor's `restores` says what a withdrawal writes: the default `RestorePolicy.EverythingWritten` writes the original back, and `RestorePolicy.None` leaves the component as it is, for a property it offers no way to give back. A setter that changes other properties names them: `alsoOverwrites` for properties whose later declaration wins, and `resets` for properties the setter puts back to a default, which are rewritten right after the setter's write whichever side of it they are declared on. Declare the handle as a top-level `val`, as above, rather than inline at a call site. The `ComponentPropertyDescriptor` documentation says why.
 
 ### `init { ... }` - one-time setup after creation
 

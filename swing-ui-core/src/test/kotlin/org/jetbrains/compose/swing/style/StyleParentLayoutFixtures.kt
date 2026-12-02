@@ -31,7 +31,7 @@ internal data class Inset(
 
     override val inheritable: Boolean get() = true
 
-    override fun create(): InsetNode = InsetNode(amount)
+    override fun create(): InsetNode = InsetNode(amount, key)
 
     override fun update(node: InsetNode) {
         node.amount = amount
@@ -39,8 +39,10 @@ internal data class Inset(
     }
 }
 
+/** A node keyed as the element that created it, so a style's declarations replace one another as its elements do. */
 internal class InsetNode(
     var amount: Int,
+    override val key: Any = InsetNode::class.java,
 ) : ParentLayoutNode() {
     override val parentProtocol: ParentProtocol<*> get() = InsetProtocol
 
@@ -62,13 +64,13 @@ internal class DeclaredLayoutLabel(
     text: String = "",
 ) : JLabel(text),
     DeclaredNodesListener {
-    var declared: List<SwingModifier.Node> = emptyList()
+    var declared: List<ParentLayoutNode> = emptyList()
         private set
 
     override fun onDeclaredNodesChanged(
         componentNode: SwingComponentNode<*>,
         nodes: List<SwingModifier.Node>,
     ) {
-        declared = nodes
+        declared = nodes.filterIsInstance<ParentLayoutNode>()
     }
 }

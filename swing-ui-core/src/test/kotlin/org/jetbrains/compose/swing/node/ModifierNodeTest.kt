@@ -359,17 +359,25 @@ class ModifierNodeTest {
 
     @Test
     fun everyNodeOfAChainIsAttachedWhileAnyOfItsNodesAttachesOrDetaches() = runComposeSwingTest {
-        val chain = mutableListOf<ChainNode>()
+        val nodes = mutableListOf<ChainNode>()
         val sightings = mutableListOf<String>()
         var generation by mutableIntStateOf(0)
+        var installed by mutableStateOf(true)
+        var shown by mutableStateOf(true)
         setContent {
-            Panel(
-                modifier =
-                    SwingModifier.key(generation) then
-                        ChainElement("first", chain, sightings) then
-                        ChainElement("second", chain, sightings) then
-                        ChainElement("third", chain, sightings, additive = true),
-            ) {}
+            if (shown) {
+                Panel(
+                    modifier =
+                        if (installed) {
+                            SwingModifier.key(generation) then
+                                LifecycleElement("first", nodes, sightings) then
+                                LifecycleElement("second", nodes, sightings) then
+                                LifecycleElement("third", nodes, sightings)
+                        } else {
+                            SwingModifier
+                        },
+                ) {}
+            }
         }
         assertEquals(
             listOf("onAttach first: 3 of 3", "onAttach second: 3 of 3", "onAttach third: 3 of 3"),
@@ -383,9 +391,9 @@ class ModifierNodeTest {
 
         assertEquals(
             listOf(
+                "onDetach third: 3 of 3",
                 "onDetach second: 3 of 3",
                 "onDetach first: 3 of 3",
-                "onDetach third: 3 of 3",
                 "onAttach first: 3 of 3",
                 "onAttach second: 3 of 3",
                 "onAttach third: 3 of 3",
@@ -393,11 +401,27 @@ class ModifierNodeTest {
             sightings,
             "a key change must run every onDetach before any node detaches, then attach the new chain whole",
         )
+
+        val detachedInReverse =
+            listOf("onDetach third: 3 of 3", "onDetach second: 3 of 3", "onDetach first: 3 of 3")
+        sightings.clear()
+        installed = false
+        awaitIdle()
+
+        assertEquals(detachedInReverse, sightings, "dropping the modifier detaches its nodes in reverse")
+
+        installed = true
+        awaitIdle()
+        sightings.clear()
+        shown = false
+        awaitIdle()
+
+        assertEquals(detachedInReverse, sightings, "leaving the composition detaches the nodes in reverse")
     }
 
     @Test
-    fun nodesEnteringAStandingChainAreEachMarkedAndRunOnTheirOwn() = runComposeSwingTest {
-        val chain = mutableListOf<ChainNode>()
+    fun nodesEnteringAnAttachedModifierAreMarkedBeforeCallbacks() = runComposeSwingTest {
+        val nodes = mutableListOf<ChainNode>()
         val sightings = mutableListOf<String>()
         var grown by mutableStateOf(false)
         setContent {
@@ -405,8 +429,8 @@ class ModifierNodeTest {
                 modifier =
                     if (grown) {
                         SwingModifier then
-                            ChainElement("first", chain, sightings) then
-                            ChainElement("second", chain, sightings)
+                            LifecycleElement("first", nodes, sightings) then
+                            LifecycleElement("second", nodes, sightings)
                     } else {
                         SwingModifier
                     },
@@ -417,9 +441,9 @@ class ModifierNodeTest {
         awaitIdle()
 
         assertEquals(
-            listOf("onAttach first: 1 of 1", "onAttach second: 2 of 2"),
+            listOf("onAttach first: 2 of 2", "onAttach second: 2 of 2"),
             sightings,
-            "a node entering a standing chain must run onAttach before the next one is created and marked",
+            "both nodes are marked attached before the first callback",
         )
     }
 
@@ -791,18 +815,16 @@ internal suspend fun ComposeSwingTest.isCollected(reference: WeakReference<*>): 
 }
 
 /** A chain member recording, as it attaches and detaches, how many nodes of its own chain are attached. */
-private class ChainElement(
+private class LifecycleElement(
     private val label: String,
     private val chain: MutableList<ChainNode>,
     private val sightings: MutableList<String>,
-    override val additive: Boolean = false,
 ) : SwingModifier.NodeElement<Component, ChainNode>() {
     override val declaredValues: Map<String, Any?> get() =
         mapOf(
             "label" to label,
             "chain" to chain,
             "sightings" to sightings,
-            "additive" to additive,
         )
 
     override val targetType: Class<Component> get() = Component::class.java
@@ -817,7 +839,7 @@ private class ChainElement(
 
     override fun update(node: ChainNode) = Unit
 
-    override fun equals(other: Any?): Boolean = other is ChainElement && other.label == label
+    override fun equals(other: Any?): Boolean = other is LifecycleElement && other.label == label
 
     override fun hashCode(): Int = label.hashCode()
 }

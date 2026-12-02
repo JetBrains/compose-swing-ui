@@ -2,11 +2,13 @@
 package org.jetbrains.compose.swing.modifier.listener
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
@@ -317,6 +319,55 @@ class CallbackRegistrationTest {
                 assertNotEquals(case.first, case.second, case.name)
             }
         }
+    }
+
+    private class IdentityReadingPayload(
+        private val handler: () -> Unit,
+        private val onIdentityRead: () -> Unit,
+    ) {
+        val callback: () -> Unit
+            get() {
+                onIdentityRead()
+                return handler
+            }
+
+        fun dispatch() = handler()
+    }
+
+    @Test
+    fun replacingALiveCallbackDoesNotReadCallbackIdentityDuringApply() = runComposeSwingTest {
+        val calls = mutableListOf<Int>()
+        val identityReads = mutableListOf<Int>()
+        val registration =
+            CallbackRegistration.byCallbackIdentity(
+                { callback: DeclaredCallback<IdentityReadingPayload> ->
+                    PropertyChangeListener { callback.report { payload -> payload.dispatch() } }
+                },
+                enabledRegistration,
+                IdentityReadingPayload::callback,
+            )
+        var revision by mutableIntStateOf(0)
+        setContent {
+            val current = revision
+            val payload = IdentityReadingPayload({ calls += current }) { identityReads += current }
+            SwingNode(
+                factory = { JButton() },
+                modifier = SwingModifier.listener(JButton::class, payload, registration),
+                update = { set(current) { applying -> identityReads.removeAll { it <= applying } } },
+            )
+        }
+        val button = onNodeOfType<JButton>().fetch<JButton>()
+        val installed = button.getPropertyChangeListeners("enabled").single()
+        button.isEnabled = false
+        assertEquals(listOf(0), calls)
+
+        revision++
+        awaitIdle()
+
+        assertEquals(emptyList(), identityReads, "applying the replacement reads no callback identity")
+        assertSame(installed, button.getPropertyChangeListeners("enabled").single())
+        button.isEnabled = true
+        assertEquals(listOf(0, 1), calls)
     }
 
     @Test

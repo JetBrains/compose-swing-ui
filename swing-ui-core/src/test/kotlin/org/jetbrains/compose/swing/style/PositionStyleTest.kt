@@ -32,7 +32,7 @@ import kotlin.test.Test
  */
 class PositionStyleTest {
     @TestFactory
-    fun settersWriteRewriteAndRestore(): List<DynamicTest> = setterCaseTests(
+    fun settersWriteUpdateAndRestore(): List<DynamicTest> = setterCaseTests(
         listOf(
             layoutCase("bounds", Rectangle(1, 2, 3, 4), Rectangle(5, 6, 7, 8), { it.bounds }) {
                 bounds(it.x, it.y, it.width, it.height)
@@ -110,8 +110,7 @@ class PositionStyleTest {
         whole = false
         awaitIdle()
 
-        // Restoring a location puts both axes back, y included, so the modifier declaring that axis
-        // alone writes it again on the same pass.
+        // The y axis keeps its own declaration, so it wins the slot once the whole location withdraws.
         child.assertProperty(Point(0, 50), "the declared y stands after the location is dropped") { location }
     }
 
@@ -134,8 +133,7 @@ class PositionStyleTest {
         val child = onNodeOfType<JLabel>()
         child.assertProperty(10, "the declared x is what the child carries") { x }
 
-        // The bounds arrive ahead of the x declaration and write the axis it declares, so the later
-        // declaration is written again over them.
+        // The bounds arrive ahead of the x declaration, so the later x declaration still wins its axis.
         whole = true
         awaitIdle()
 
@@ -160,13 +158,13 @@ class PositionStyleTest {
         val child = onNodeOfType<JLabel>()
         child.assertProperty(10, "the declared x is what the child carries") { x }
 
-        // Nothing joins or leaves the modifier: the bounds simply declare a new value, which writes the
-        // x axis on its way past.
+        // Nothing joins or leaves the modifier: the bounds declare a new value, and the later x
+        // declaration still wins its axis.
         top = 60
         awaitIdle()
 
         child.assertProperty(60, "the redeclared bounds reach the axis they own") { y }
-        child.assertProperty(10, "the declared x stands after the bounds are written again") { x }
+        child.assertProperty(10, "the declared x stands over the new bounds") { x }
     }
 
     @Test
@@ -192,6 +190,7 @@ class PositionStyleTest {
         awaitIdle()
 
         child.assertProperty(10, "the declared x stands after the bounds are dropped") { x }
+        child.assertProperty(0, "the dropped bounds restore the original y") { y }
     }
 
     @Test

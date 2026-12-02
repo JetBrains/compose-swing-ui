@@ -29,13 +29,11 @@ import kotlin.math.abs
  */
 public fun SwingModifier.blur(radius: Int): SwingModifier = decoration(BlurElement(radius))
 
-/** The additive element behind [SwingModifier.blur]. */
+/** The element behind [SwingModifier.blur]. */
 private data class BlurElement(
     private val radius: Int,
 ) : SwingModifier.NodeElement<Component, BlurNode>() {
     override val name: String get() = "blur"
-
-    override val additive: Boolean get() = true
 
     override val targetType: Class<Component> get() = Component::class.java
 

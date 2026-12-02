@@ -24,8 +24,6 @@ internal data class BoxAlignElement(
 ) : ParentDataModifier {
     override val parentProtocol: ParentProtocol<*> get() = BoxParentDataProtocol
 
-    override val key: Any get() = BoxAlignElement::class
-
     override val name: String get() = "align"
 
     override val declaredValues: Map<String, Any?> get() = mapOf("alignment" to alignment)
@@ -36,8 +34,6 @@ internal data class BoxAlignElement(
 
 internal data object BoxMatchParentSizeElement : ParentDataModifier {
     override val parentProtocol: ParentProtocol<*> get() = BoxParentDataProtocol
-
-    override val key: Any get() = BoxMatchParentSizeElement::class
 
     override val name: String get() = "matchParentSize"
 

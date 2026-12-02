@@ -6,10 +6,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.assertDeclaredChainCarriedOnce
 import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.components.modifier.accessibility.labelFor
+import org.jetbrains.compose.swing.components.modifier.accessibility.labelTarget
+import org.jetbrains.compose.swing.components.modifier.accessibility.rememberLabelTarget
 import org.jetbrains.compose.swing.menuItemTexts
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.node.SwingNode
+import org.jetbrains.compose.swing.test.interaction.assertIsOfType
 import org.jetbrains.compose.swing.test.interaction.performContextClick
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import java.awt.Component
@@ -19,6 +23,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 
 /**
  * What one anchor may carry, and what moving it to another component does to the one it leaves.
@@ -51,6 +56,27 @@ class PopupAnchorTest {
             }
             awaitIdle()
         }
+    }
+
+    @Test
+    fun aPopupAnchorAndALabelTargetCanBindTheSameComponent() = runComposeSwingTest {
+        var opened: JPopupMenu? = null
+        setContent {
+            val anchor = rememberPopupAnchor()
+            val target = rememberLabelTarget()
+            Label("caption", modifier = SwingModifier.testTag(FIRST).labelFor(target))
+            Label("target", modifier = SwingModifier.testTag(SECOND).labelTarget(target).popupAnchor(anchor))
+            ContextMenu(anchor, display = { popup, _, _, _ -> opened = popup }) {
+                MenuItem("Cut", onClick = { })
+            }
+        }
+
+        val caption = onNodeWithTag(FIRST).assertIsOfType<JLabel>()
+        val target = onNodeWithTag(SECOND).assertIsOfType<JLabel>()
+        assertSame(target.fetch(), caption.fetch().labelFor)
+
+        target.performContextClick()
+        assertEquals(listOf("Cut"), checkNotNull(opened).menuItemTexts())
     }
 
     @Test

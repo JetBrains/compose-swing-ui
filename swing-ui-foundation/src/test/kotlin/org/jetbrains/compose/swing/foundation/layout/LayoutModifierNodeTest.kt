@@ -121,9 +121,9 @@ class LayoutModifierNodeTest {
                 }
             }
             assertEquals(
-                listOf("onAttach first: 3 of 3", "onAttach second: 3 of 3", "onAttach component: 3 of 3"),
+                listOf("onAttach first: 3 of 3", "onAttach component: 3 of 3", "onAttach second: 3 of 3"),
                 sightings,
-                "every node of the chain must be attached before the first onAttach runs",
+                "every node is attached while callbacks run in declaration order",
             )
             sightings.clear()
 
@@ -131,9 +131,9 @@ class LayoutModifierNodeTest {
             awaitIdle()
 
             assertEquals(
-                listOf("onDetach component: 3 of 3", "onDetach first: 3 of 3", "onDetach second: 3 of 3"),
+                listOf("onDetach second: 3 of 3", "onDetach component: 3 of 3", "onDetach first: 3 of 3"),
                 sightings,
-                "a released chain must run every onDetach before any node detaches",
+                "reverse callbacks finish before any node detaches",
             )
         }
 

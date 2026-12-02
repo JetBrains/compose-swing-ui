@@ -79,7 +79,6 @@ internal class HighlightsElement(
     override val declaredValues: Map<String, Any?> get() = mapOf("ranges" to ranges, "painter" to painter)
     override val targetType: Class<JTextComponent> get() = JTextComponent::class.java
 
-    /** A removal takes away the marks this declaration made, leaving every other mark painting. */
     override val restores: RestorePolicy get() = RestorePolicy.None
 
     override fun equals(other: Any?): Boolean =

@@ -173,17 +173,12 @@ class ChainCounts {
     /** How many times the component under test was executed. */
     val passes: AtomicInteger = AtomicInteger()
 
-    /** How many times the diff asked the probe element for its key. */
-    val keyReads: AtomicInteger = AtomicInteger()
-
     /** How many times the probe element was written onto its node. */
     val updates: AtomicInteger = AtomicInteger()
 }
 
 /**
- * A property element that writes the target's tooltip and reports what the diff asks of it: its
- * [key], which only the partition of a modifier chain being diffed asks for, and its `update`, called
- * whenever the slot takes it as new data.
+ * Counts updates while writing the target's tooltip.
  *
  * Two elements built from one [counts] declare the same thing and are equal, so the element never
  * defeats the skip it measures.
@@ -194,12 +189,6 @@ class ChainProbeElement(
     override val targetType: Class<JComponent> get() = JComponent::class.java
 
     override val name: String get() = "toolTipText"
-
-    override val key: Any
-        get() {
-            counts.keyReads.incrementAndGet()
-            return javaClass
-        }
 
     override fun create(): Node = Node()
 

@@ -36,6 +36,7 @@ import javax.swing.JPanel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -320,35 +321,78 @@ class StyleParentLayoutTest {
     }
 
     @Test
-    fun reorderedLayoutNodesReachComponent() = runComposeSwingTest {
-        var reversed by mutableStateOf(false)
+    fun reorderedLayoutNodesReachComponentAndAFollowingNodeSurvivesEarlierRemoval() = runComposeSwingTest {
+        val layout = InsetLayout()
+        var phase by mutableStateOf(0)
         val first = stylePropertyOf<Int> { Inset(it, "first") }
         val second = stylePropertyOf<Int> { Inset(it, "second") }
         setContent {
-            SwingNode(factory = { JPanel(InsetLayout()) }) {
+            SwingNode(factory = { JPanel(layout) }) {
                 SwingNode(
                     factory = { DeclaredLayoutLabel() },
                     modifier =
                         SwingModifier.styleable(PlainProbe) {
-                            if (reversed) {
-                                second.provide(2)
-                                first.provide(1)
-                            } else {
-                                first.provide(1)
-                                second.provide(2)
-                            }
+                            if (phase == 1) second.provide(2)
+                            first.provide(1)
+                            if (phase == 0) second.provide(2)
                         },
                 )
             }
         }
-        val label = onNodeOfType<DeclaredLayoutLabel>().fetch()
-        val original = label.declared.toList()
-        assertEquals(listOf(1, 2), original.map { (it as InsetNode).amount })
+        val label = onNodeOfType<DeclaredLayoutLabel>()
+        label.assertProperty(listOf(1, 2)) { declared.map { (it as InsetNode).amount } }
+        label.assertProperty(listOf(1, 2)) { layout.elementsOf(this).filterIsInstance<InsetNode>().map { it.amount } }
+        val beforeSwap = label.fetch().declared
 
-        reversed = true
+        phase = 1
         awaitIdle()
 
-        assertEquals(original.reversed(), label.declared)
+        label.assertProperty(listOf(2, 1)) { declared.map { (it as InsetNode).amount } }
+        label.assertProperty(listOf(2, 1)) { layout.elementsOf(this).filterIsInstance<InsetNode>().map { it.amount } }
+        val swapped = label.fetch().declared
+        assertSame(beforeSwap.last(), swapped.first())
+        val survivor = swapped.last()
+        assertNotSame(beforeSwap.first(), survivor)
+
+        phase = 2
+        awaitIdle()
+
+        label.assertProperty(listOf(1)) { declared.map { (it as InsetNode).amount } }
+        label.assertProperty(listOf(1)) { layout.elementsOf(this).filterIsInstance<InsetNode>().map { it.amount } }
+        assertSame(survivor, label.fetch().declared.single())
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun styledLayoutChildrenVisitAttachedPeersAndDetachInReverse(keepStyle: Boolean) = runComposeSwingTest {
+        var present by mutableStateOf(true)
+        val events = mutableListOf<String>()
+        val record: (String) -> Unit = { events += it }
+        val first = stylePropertyOf<Int> { LayoutCallbackElement(it, record) }
+        val second = stylePropertyOf<Int> { LayoutCallbackElement(it, record) }
+        setContent {
+            SwingNode(factory = { JPanel(InsetLayout()) }) {
+                val modifier =
+                    if (present || keepStyle) {
+                        SwingModifier.styleable(PlainProbe) {
+                            if (!keepStyle || present) {
+                                first.provide(1)
+                                second.provide(2)
+                            }
+                        }
+                    } else {
+                        SwingModifier
+                    }
+                SwingNode(factory = { JLabel() }, modifier = modifier)
+            }
+        }
+        present = false
+        awaitIdle()
+
+        assertEquals(
+            listOf("attach 1 [1, 2]", "attach 2 [1, 2]", "detach 2 [1, 2]", "detach 1 [1, 2]"),
+            events,
+        )
     }
 
     /** Cleanup follows retained records when the first update failed after attachment. */
@@ -646,5 +690,41 @@ private class FirstUpdateFailingLayout(
         override fun onDetach() {
             events += "detach"
         }
+    }
+}
+
+private data class LayoutCallbackElement(
+    override val key: Int,
+    private val record: (String) -> Unit,
+) : ParentLayoutNodeElement<LayoutCallbackNode>() {
+    override val name: String get() = "layoutCallback"
+
+    override val parentProtocol: ParentProtocol<*> get() = InsetProtocol
+
+    override val inheritable: Boolean get() = true
+
+    override fun create(): LayoutCallbackNode = LayoutCallbackNode(key, record)
+
+    override fun update(node: LayoutCallbackNode) = Unit
+}
+
+private class LayoutCallbackNode(
+    private val id: Int,
+    private val record: (String) -> Unit,
+) : ParentLayoutNode() {
+    override val parentProtocol: ParentProtocol<*> get() = InsetProtocol
+
+    override val inheritable: Boolean get() = true
+
+    override fun onAttach() = recordPeers("attach")
+
+    override fun onDetach() = recordPeers("detach")
+
+    private fun recordPeers(callback: String) {
+        val peers =
+            buildList {
+                visitDeclaredNodes { if (it is LayoutCallbackNode) add(it.id) }
+            }
+        record("$callback $id $peers")
     }
 }

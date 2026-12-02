@@ -2,20 +2,26 @@
 package org.jetbrains.compose.swing.modifier
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import org.jetbrains.compose.swing.assertDeclaredChainCarriedOnce
 import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.modifier.layout.RawParentProtocol
+import org.jetbrains.compose.swing.components.layout.TabbedPane
 import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
-import org.jetbrains.compose.swing.modifier.layout.slot
+import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.style.background
 import org.jetbrains.compose.swing.style.foreground
 import org.jetbrains.compose.swing.style.opaque
+import org.jetbrains.compose.swing.style.styleable
+import org.jetbrains.compose.swing.test.interaction.assertIsOfType
 import org.jetbrains.compose.swing.test.interaction.assertProperty
+import org.jetbrains.compose.swing.test.interaction.onChild
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
+import java.awt.BorderLayout
 import java.awt.Color
 import javax.swing.JLabel
+import javax.swing.JPanel
+import javax.swing.JTabbedPane
 import kotlin.test.Test
 
 internal class ComponentStyleSettersTest {
@@ -39,6 +45,25 @@ internal class ComponentStyleSettersTest {
     }
 
     @Test
+    fun aDroppedOpaqueStyleRestoresAPlainPanelWithoutThrowing() = runComposeSwingTest {
+        var styled by mutableStateOf(true)
+        setContent {
+            SwingNode(
+                factory = { JPanel().apply { isOpaque = true } },
+                modifier = SwingModifier.styleable { if (styled) opaque(false) },
+            )
+        }
+        onRoot().onChild().assertIsOfType<JPanel>().assertProperty(false, "the style's flag is written") { isOpaque }
+
+        styled = false
+        awaitIdle()
+        onRoot()
+            .onChild()
+            .assertIsOfType<JPanel>()
+            .assertProperty(true, "dropping the style restores the original flag") { isOpaque }
+    }
+
+    @Test
     fun repeatedStyleSettingStillLastWins() = runComposeSwingTest {
         setContent {
             Label(
@@ -54,10 +79,24 @@ internal class ComponentStyleSettersTest {
     }
 
     @Test
-    fun everyLayoutBuilderAppendsToTheChainWithoutRepeatingIt() {
-        assertDeclaredChainCarriedOnce { layoutConstraint("region") }
-        assertDeclaredChainCarriedOnce {
-            slot(RawParentProtocol, "region", { _, _, _ -> {} })
+    fun aLayoutConstraintBuilderPlacesTheChildThroughItsParent() = runComposeSwingTest {
+        setContent {
+            SwingNode(factory = { JPanel(BorderLayout()) }) {
+                Label("south", SwingModifier.layoutConstraint(BorderLayout.SOUTH))
+            }
         }
+
+        onNodeOfType<JLabel>().assertLayoutConstraint(BorderLayout.SOUTH)
+    }
+
+    @Test
+    fun aSlotBuilderInstallsTheChildIntoItsRegion() = runComposeSwingTest {
+        setContent {
+            TabbedPane(selectedIndex = 0, onSelectedIndexChange = {}) {
+                Label("body", SwingModifier.tab("General"))
+            }
+        }
+
+        onNodeOfType<JTabbedPane>().assertProperty("General") { getTitleAt(0) }
     }
 }

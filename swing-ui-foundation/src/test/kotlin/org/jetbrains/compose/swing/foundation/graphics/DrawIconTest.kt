@@ -233,8 +233,6 @@ private class IconDraw(
 ) : SwingModifier.NodeElement<JComponent, IconDrawNode>() {
     override val targetType: Class<JComponent> get() = JComponent::class.java
 
-    override val additive: Boolean get() = true
-
     override fun create(): IconDrawNode = IconDrawNode(drawing)
 
     override fun update(node: IconDrawNode) {

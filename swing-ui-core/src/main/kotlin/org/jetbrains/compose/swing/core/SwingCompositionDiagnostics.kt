@@ -2,6 +2,7 @@
 package org.jetbrains.compose.swing.core
 
 import org.jetbrains.compose.swing.annotations.InternalSwingUiApi
+import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.ModifierInfo
 import java.awt.Component
 import kotlin.coroutines.CoroutineContext
@@ -46,6 +47,16 @@ public interface SwingCompositionDiagnostics : CoroutineContext.Element {
     )
 
     /**
+     * Invokes [write] exactly once before returning. [descriptor] names the property the slot writes.
+     * Read [info] before invoking [write]. Its identity is shared by the installed declaration's writes and releases.
+     */
+    public fun <V> declaringProperty(
+        info: ModifierInfo,
+        descriptor: ComponentPropertyDescriptor<*, V>,
+        write: () -> Unit,
+    ): Unit = declaring(info, write)
+
+    /**
      * Reads [info], then invokes [restore] exactly once before returning, putting the component back where the
      * departing declaration found it.
      *
@@ -58,6 +69,33 @@ public interface SwingCompositionDiagnostics : CoroutineContext.Element {
         info: ModifierInfo,
         restore: () -> Unit,
     )
+
+    /**
+     * Runs [restore] when [descriptor] loses its final contribution. [original] is the value the slot
+     * captured. [read] reads the component's current value through the descriptor.
+     *
+     * [info] is the identity supplied for writes of the declaration whose departure triggered the restore.
+     * Read its properties before invoking [restore].
+     */
+    public fun <V> restoringProperty(
+        info: ModifierInfo,
+        descriptor: ComponentPropertyDescriptor<*, V>,
+        original: V,
+        read: () -> V,
+        restore: () -> Unit,
+    ): Unit = restoring(info, restore)
+
+    /**
+     * Reports that [descriptor], whose policy is `None`, lost its final contribution. Nothing is written.
+     * [info] is the identity supplied for writes of the declaration whose departure triggered the release.
+     */
+    public fun <V> releasingProperty(
+        info: ModifierInfo,
+        descriptor: ComponentPropertyDescriptor<*, V>,
+    ) {}
+
+    /** Reports the end of a modifier update, after restoration and any declared-nodes notification. */
+    public fun afterModifierUpdate(component: Component) {}
 
     /**
      * Announces [root], whose composition is initialized but has not composed its content yet.

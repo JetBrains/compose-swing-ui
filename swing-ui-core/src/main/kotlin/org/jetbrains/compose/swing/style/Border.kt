@@ -4,16 +4,12 @@
 
 package org.jetbrains.compose.swing.style
 
-import org.jetbrains.compose.swing.modifier.PropertyCaptures
-import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.node.runReportingUncaught
+import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import java.awt.Color
 import java.awt.Insets
-import java.beans.PropertyChangeEvent
 import javax.swing.BorderFactory
 import javax.swing.JComponent
 import javax.swing.border.Border
-import javax.swing.plaf.UIResource
 
 /**
  * Sets the component's border.
@@ -22,7 +18,7 @@ import javax.swing.plaf.UIResource
  * Keep the border instance stable by creating it outside the style: borders compare by identity, so one
  * built inside the style is a new border on every run.
  * The last border declaration wins across [border], [lineBorder] and [emptyBorder].
- * The style reapplies the border when the UI delegate changes or Swing installs or removes a look-and-feel border.
+ * A subsequent write by Swing or an update block can replace the border.
  * A style that stops setting a border restores the component's previous border.
  *
  * A standard component other than a panel or label may draw over or ignore this border.
@@ -82,11 +78,17 @@ public fun SwingComponentStyleScope.emptyBorder(
 public fun SwingComponentStyleScope.emptyBorder(insets: Insets): Unit =
     emptyBorder(insets.top, insets.left, insets.bottom, insets.right)
 
-internal val BorderProperty = stylePropertyOf { spec: BorderSpec -> BorderElement(spec) }
+internal val BorderDescriptor =
+    ComponentPropertyDescriptor<JComponent, BorderSpec>(
+        name = "border",
+        read = { BorderSpec.Instance(it.border) },
+        write = { component, spec -> component.border = spec.resolve() },
+    )
+
+internal val BorderProperty = stylePropertyOf(BorderDescriptor)
 
 /**
- * What a declaration sets the border to be. Equal declarations are reapplied when another write replaces
- * the declared border.
+ * What a declaration sets the border to be.
  */
 internal sealed interface BorderSpec {
     fun resolve(): Border?
@@ -119,69 +121,5 @@ internal sealed interface BorderSpec {
         val right: Int,
     ) : BorderSpec {
         override fun resolve(): Border = BorderFactory.createEmptyBorder(top, left, bottom, right)
-    }
-}
-
-/**
- * Backs every border declaration with one slot: each builder produces this same element, so they share the slot
- * `border` describes.
- *
- * Two elements declaring the same [BorderSpec] are equal, so a declaration rebuilt from unchanged values is the
- * same declaration and the slot is left as it stands.
- */
-internal data class BorderElement(
-    private val spec: BorderSpec,
-) : SwingModifier.NodeElement<JComponent, BorderElement.Node>() {
-    override val name: String get() = "border"
-
-    override val declaredValues: Map<String, Any?> get() = mapOf("border" to spec)
-    override val targetType: Class<JComponent> get() = JComponent::class.java
-    override val rewriteOn: List<String> get() = listOf("border", "UI")
-
-    override fun create(): Node = Node()
-
-    override fun update(node: Node) {
-        node.apply(spec)
-    }
-
-    class Node : SwingModifier.ComponentNode<JComponent>() {
-        private var captured: PropertyCaptures.Capture<*, *>? = null
-        private var border: Border? = null
-
-        // The spec of the border this node wrote, or null while the component holds the original.
-        private var applied: BorderSpec? = null
-
-        override fun onAttach() {
-            captured =
-                checkNotNull(checkNotNull(holder) { "holder is set before onAttach" }.modifierState) {
-                    "modifierState is present while attached"
-                }.captures().capture(
-                    "border",
-                    component,
-                    { it.border },
-                    { component, value -> component.border = value },
-                )
-        }
-
-        override fun shouldRewrite(event: PropertyChangeEvent): Boolean =
-            event.propertyName == "UI" ||
-                event.newValue is UIResource ||
-                (event.newValue == null && event.oldValue is UIResource)
-
-        /** Writes [spec] unless the component still carries the border built from an equal spec. */
-        fun apply(spec: BorderSpec) {
-            val held = applied
-            if (held == spec && component.border === border) return
-            border = spec.resolve()
-            applied = spec
-            runReportingUncaught { component.border = border }
-        }
-
-        override fun onDetach() {
-            applied = null
-            captured?.release()
-            captured = null
-            border = null
-        }
     }
 }

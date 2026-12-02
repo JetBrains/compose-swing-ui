@@ -128,7 +128,7 @@ public fun <T : Component, E : EventObject, L : EventListener> SwingModifier.lis
 ): SwingModifier = this then ScopedListenerElement(targetType.java, registration, onEvent)
 
 /**
- * The additive [SwingModifier.NodeElement] backing the scoped overload of `listener`.
+ * The [SwingModifier.NodeElement] backing the scoped overload of `listener`.
  *
  * Like the live callback element it registers one listener object, identified by [targetType] and
  * [registration], and carries the handler that listener reads. [equals] compares the handler by identity
@@ -140,8 +140,6 @@ private class ScopedListenerElement<T : Component, E : EventObject, L : EventLis
     val registration: CallbackRegistration<T, (E) -> Unit, L>,
     val onEvent: T.(E) -> Unit,
 ) : SwingModifier.NodeElement<T, ScopedListenerNode<T, E, L>>() {
-    override val additive: Boolean get() = true
-
     override val name: String get() = registration.name
 
     override val declaredValues: Map<String, Any?> get() = mapOf("callback" to onEvent)
@@ -192,7 +190,7 @@ private class ScopedListenerNode<T : Component, E : EventObject, L : EventListen
 }
 
 /**
- * The additive [SwingModifier.NodeElement] backing the instance overload of `listener` and every
+ * The [SwingModifier.NodeElement] backing the instance overload of `listener` and every
  * typed/model builder. It carries that overload's by-identity add/remove contract into its
  * [InstanceListenerNode].
  *
@@ -206,8 +204,6 @@ private class InstanceListenerElement<T : Component, L : EventListener>(
     val instance: L,
     val registration: ListenerRegistration<T, L>,
 ) : SwingModifier.NodeElement<T, InstanceListenerNode<T, L>>() {
-    override val additive: Boolean get() = true
-
     override val name: String get() = registration.name
 
     override val declaredValues: Map<String, Any?> get() = mapOf("listener" to instance)
@@ -259,7 +255,7 @@ private class InstanceListenerNode<T : Component, L : EventListener> : SwingModi
 }
 
 /**
- * The additive [SwingModifier.NodeElement] backing the callback overload of `listener`.
+ * The [SwingModifier.NodeElement] backing the callback overload of `listener`.
  *
  * What the element *registers* is one listener object, identified by [targetType] and the
  * [registration] it sits on; what it *carries* is the callback that listener reads when it fires. Those
@@ -282,8 +278,6 @@ private class LiveCallbackListenerElement<T : Component, C : Any, L : EventListe
     val declared: C,
     val registration: CallbackRegistration<T, C, L>,
 ) : SwingModifier.NodeElement<T, LiveCallbackListenerNode<T, C, L>>() {
-    override val additive: Boolean get() = true
-
     override val name: String get() = registration.name
 
     override val declaredValues: Map<String, Any?> get() = mapOf("callback" to declared)

@@ -121,15 +121,13 @@ public class BorderStroke(
     override fun toString(): String = "BorderStroke(width=$width, brush=$brush)"
 }
 
-/** The additive element behind [SwingModifier.border]. */
+/** The element behind [SwingModifier.border]. */
 private data class BorderElement(
     private val width: Int,
     private val brush: Brush,
     private val shape: Shape,
 ) : SwingModifier.NodeElement<Component, BorderNode>() {
     override val name: String get() = "border"
-
-    override val additive: Boolean get() = true
 
     override val targetType: Class<Component> get() = Component::class.java
 

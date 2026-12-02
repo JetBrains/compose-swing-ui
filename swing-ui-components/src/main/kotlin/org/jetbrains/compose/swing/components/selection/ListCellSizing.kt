@@ -10,17 +10,18 @@ import javax.swing.JList
  * Folds the sizing of a list's cells into the chain: [prototype] is an item measured once to size every
  * cell, and [width] and [height] state a size outright, `-1` stating none.
  *
- * A list measures its prototype again through every renderer it is given, which overwrites a stated size,
- * so the declared sizing is written again on each `cellRenderer` change, wherever the renderer is declared.
- * Removing the element puts the list back on the sizing it had before one was declared - captured as the
- * element attaches, written back as it detaches - so a released or parked list measures its rows the way a
- * list that was never given a prototype does.
+ * A list measures its prototype again through every renderer it is given, which overwrites a stated size;
+ * the renderer property names the sizing as overwritten by its setter, so a renderer that changes after this
+ * declaration is followed by a new write of the sizing, and a stated size stands. Removing the element
+ * puts the list back on the sizing it had before one was declared - captured as the element attaches,
+ * written back as it detaches - so a released or parked list measures its rows the way a list that was
+ * never given a prototype does.
  */
 internal fun SwingModifier.listCellSizing(
     prototype: Any?,
     width: Int,
     height: Int,
-): SwingModifier = property(CellSizingProperty, CellSizing(prototype, width, height), rewriteOn = "cellRenderer")
+): SwingModifier = property(CellSizingProperty, CellSizing(prototype, width, height))
 
 /**
  * The three declarations that together decide how large a list's cells are. They travel as one value
@@ -31,13 +32,13 @@ internal fun SwingModifier.listCellSizing(
  * dimension no declaration states is left at whatever the prototype measured, and the list is the only
  * thing that knows what that came out as.
  */
-private data class CellSizing(
+internal data class CellSizing(
     val prototype: Any?,
     val width: Int,
     val height: Int,
 )
 
-private val CellSizingProperty =
+internal val CellSizingProperty =
     ComponentPropertyDescriptor<JList<Any?>, CellSizing>(
         name = "listCellSizing",
         read = { it.readCellSizing() },

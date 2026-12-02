@@ -739,7 +739,7 @@ fun SyncStatus(message: String, modifier: SwingModifier = SwingModifier) {
 
 ### ModifierNodeInspectableProperties
 
-A concrete `SwingModifier.InspectableElement` carrying non-callback constructor values must describe itself. By default the inspector shows only the class name, hiding the values the caller supplied. Override `declaredValues` with the values a reader can use to diagnose the component. Override `name` if the class name is unclear. Either override satisfies the rule, including an inherited override. See [Reading the chain a component carries](INSPECTING-COMPOSITIONS.md#reading-the-chain-a-component-carries).
+A concrete `SwingModifier.InspectableElement` carrying non-callback constructor values must describe itself. By default the inspector shows only the class name, hiding the values the caller supplied. Override `declaredValues` with the values a reader can use to diagnose the component. Override `name` if the class name is unclear. Either override satisfies the rule, including an inherited override. See [Reading the modifier a component carries](INSPECTING-COMPOSITIONS.md#reading-the-modifier-a-component-carries).
 
 <table>
 <tbody>

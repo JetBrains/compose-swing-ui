@@ -5,7 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import org.jetbrains.compose.swing.KeyReadingElement
 import org.jetbrains.compose.swing.assertPixelColor
 import org.jetbrains.compose.swing.foundation.layout.Box
 import org.jetbrains.compose.swing.foundation.layout.Row
@@ -21,7 +20,6 @@ import java.awt.Color
 import java.awt.Dimension
 import java.awt.Insets
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -69,21 +67,18 @@ class DecorationModifierRecompositionTest {
     fun aBackgroundRecomposedWithANewBrushPaintsItWithoutDiffingTheModifier() =
         runComposeSwingTest {
             var color by mutableStateOf(Color.RED)
-            val keyed = KeyReadingElement()
             setContent {
                 Box {
                     DecoratedBox(
                         modifier =
                             SwingModifier
                                 .testTag("decorated-panel")
-                                .then(keyed)
                                 .background(Brush.of(color)),
                         style = { preferredSize(Dimension(64, 64)) },
                     )
                 }
             }
             onNodeWithTag("decorated-panel").captureToImage()
-            val keyReads = keyed.keyReads
 
             color = Color.BLUE
             awaitIdle()
@@ -91,21 +86,18 @@ class DecorationModifierRecompositionTest {
             onNodeWithTag(
                 "decorated-panel",
             ).captureToImage().assertPixelColor(Color.BLUE, 32, 32, "The new brush paints.")
-            assertEquals(keyReads, keyed.keyReads, "A new brush is written in place, leaving the modifier undiffed.")
         }
 
     @Test
     fun aShadowRecomposedWithANewRadiusReservesItsOutsetsWithoutDiffingTheModifier() =
         runComposeSwingTest {
             var radius by mutableIntStateOf(2)
-            val keyed = KeyReadingElement()
             setContent {
                 Box {
                     DecoratedBox(
                         modifier =
                             SwingModifier
                                 .testTag("decorated-panel")
-                                .then(keyed)
                                 .shadow(radius, Color.RED)
                                 .background(Brush.of(Color.BLUE)),
                         style = { preferredSize(Dimension(64, 64)) },
@@ -113,7 +105,6 @@ class DecorationModifierRecompositionTest {
                 }
             }
             onNodeWithTag("decorated-panel").captureToImage()
-            val keyReads = keyed.keyReads
 
             radius = 6
             awaitIdle()
@@ -123,7 +114,6 @@ class DecorationModifierRecompositionTest {
                 Insets(reach, reach, reach, reach),
                 "The decoration takes the new radius's outsets.",
             ) { assertIs<Decoratable>(this).decoration.paintOutsets() }
-            assertEquals(keyReads, keyed.keyReads, "A new radius is written in place, leaving the modifier undiffed.")
         }
 
     @Test

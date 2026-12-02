@@ -48,7 +48,7 @@ import javax.swing.ButtonGroup
  * @see javax.swing.ButtonGroup.add
  */
 public fun SwingModifier.buttonGroup(group: ButtonGroup): SwingModifier =
-    binding(AbstractButton::class.java, "buttonGroup", group, ::join, ButtonGroup::remove)
+    binding("buttonGroup", group, ::join, ButtonGroup::remove)
 
 /**
  * Enrolls [button] in [group] holding the selection it was declared with. `ButtonGroup.add` clears a

@@ -228,8 +228,6 @@ private class ChangingOutsetsElement : SwingModifier.NodeElement<JComponent, Cha
 
     override val targetType: Class<JComponent> get() = JComponent::class.java
 
-    override val additive: Boolean get() = true
-
     override val name: String get() = "changingOutsets"
 
     override fun create(): ChangingOutsetsNode = node
@@ -269,8 +267,6 @@ private class RemovingOutsetsElement : SwingModifier.NodeElement<Card, RemovingO
     val node = RemovingOutsetsNode()
 
     override val targetType: Class<Card> get() = Card::class.java
-
-    override val additive: Boolean get() = true
 
     override val name: String get() = "removingOutsets"
 

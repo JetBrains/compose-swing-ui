@@ -43,7 +43,7 @@ private val TABLE_SELECTION =
     )
 
 /**
- * The additive [SwingModifier.NodeElement] backing [userSelectionListener].
+ * The [SwingModifier.NodeElement] backing [userSelectionListener].
  *
  * Both halves are compared by identity, so this is not a data class: the node forwards to [target]
  * itself, and a caller's listener may carry an `equals` of its own - a function reference does - under
@@ -62,7 +62,6 @@ private class UserSelectionListenerElement(
     override fun hashCode(): Int = 31 * System.identityHashCode(mirror) + System.identityHashCode(target)
 
     override val targetType: Class<JTable> get() = JTable::class.java
-    override val additive: Boolean get() = true
 
     override fun create(): Node = Node(mirror)
 

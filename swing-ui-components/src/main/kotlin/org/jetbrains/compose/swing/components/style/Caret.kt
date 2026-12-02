@@ -6,9 +6,15 @@ package org.jetbrains.compose.swing.components.style
 
 import org.jetbrains.compose.swing.annotations.CaretUpdatePolicy
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
+import org.jetbrains.compose.swing.modifier.ComponentPropertyScope
+import org.jetbrains.compose.swing.modifier.PropertyModifierNode
 import org.jetbrains.compose.swing.modifier.RestorePolicy
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.invalidateProperties
+import org.jetbrains.compose.swing.node.runReportingUncaught
 import org.jetbrains.compose.swing.style.stylePropertyOf
+import java.beans.PropertyChangeListener
+import java.lang.ref.WeakReference
 import javax.swing.text.Caret
 import javax.swing.text.DefaultCaret
 import javax.swing.text.JTextComponent
@@ -18,7 +24,8 @@ import javax.swing.text.JTextComponent
  * A style that stops setting it restores the component's previous caret.
  *
  * Keep one caret instance across recompositions with `remember` or an `object`.
- * Installing a caret resets its position to offset 0 and clears the selection.
+ * Installing a new caret resets its position to offset 0 and clears the selection.
+ * Reinstalling a caret preserves the component's position and selection.
  * Use [caretBlinkRate] to enable blinking, since a look and feel gives its blink rate only to the caret
  * it creates itself.
  * The caret stays installed when the look and feel changes, because a look and feel replaces only a caret it created.
@@ -37,9 +44,11 @@ public fun TextStyleScope.caret(caret: Caret): Unit = CaretProperty.provide(care
  * Sets the delay in milliseconds between showing and hiding the component's caret.
  * `0` disables blinking.
  *
- * The rate applies to replacement carets too.
+ * Declare the rate after [caret] to apply it to a caret installed by the style.
+ * A later direct caret replacement keeps the rate of the arriving caret.
  * A style that stops setting it restores the original rate on the current caret.
  * A replaced caret keeps the rate it was given.
+ * A look and feel change reapplies the rate to the caret it installs.
  *
  * @param rate the delay in milliseconds between blinks, or `0` for a caret that does not blink.
  * @see javax.swing.text.Caret.setBlinkRate
@@ -56,9 +65,8 @@ public fun TextStyleScope.caretBlinkRate(rate: Int): Unit = CaretBlinkRateProper
  * [DefaultCaret.UPDATE_WHEN_ON_EDT] is the default.
  * It updates the caret's position only for edits on the event dispatch thread.
  *
- * Requires a [DefaultCaret], including any replacement caret.
- * Installing a caret of another type fails.
- * The policy applies to replacement carets and is restored as described in [caretBlinkRate].
+ * Applying the policy requires a [DefaultCaret].
+ * Declaration order and restoration follow the same rules as [caretBlinkRate].
  *
  * @param policy the update constant written to the caret the component carries.
  * @see javax.swing.text.DefaultCaret.setUpdatePolicy
@@ -83,7 +91,7 @@ private val CaretBlinkRateDescriptor =
 private val CaretUpdatePolicyDescriptor =
     ComponentPropertyDescriptor<JTextComponent, Int?>(
         "caretUpdatePolicy",
-        read = { it.caret?.asDefaultCaret()?.updatePolicy },
+        read = { (it.caret as? DefaultCaret)?.updatePolicy },
         write = { component, value -> if (value != null) component.caret?.writeUpdatePolicy(value) },
     )
 
@@ -91,7 +99,8 @@ private val CaretDescriptor =
     ComponentPropertyDescriptor<JTextComponent, Caret?>(
         "caret",
         read = { it.caret },
-        write = { component, value -> if (component.caret !== value) component.replaceCaretKeepingSelection(value) },
+        write = { component, value -> component.installCaret(value) },
+        resets = listOf(CaretBlinkRateDescriptor, CaretUpdatePolicyDescriptor),
     )
 
 // Zeroed first: a caret given a rate before it has an editable component stashes it, and a later nonzero write
@@ -131,35 +140,53 @@ internal open class CaretPropertyElement(
     override val name: String,
     private val value: Int,
     private val overwritten: ComponentPropertyDescriptor<JTextComponent, Int?>,
-    private val write: (Caret, Int) -> Unit,
 ) : SwingModifier.NodeElement<JTextComponent, CaretPropertyElement.Node>() {
     override val targetType: Class<JTextComponent> get() = JTextComponent::class.java
 
-    override val key: Any get() = write
-
     override val declaredValues: Map<String, Any?> get() = mapOf(name to value)
 
-    /** A caret the style let go of keeps what it was given, so this element answers for no caret of its own. */
     override val restores: RestorePolicy get() = RestorePolicy.None
 
-    override val overwrites: List<ComponentPropertyDescriptor<JTextComponent, *>> get() = listOf(overwritten)
+    override fun create(): Node = Node(this)
 
-    override val rewriteOn: List<String> get() = listOf("caret", "UI")
-
-    override fun create(): Node = Node(write)
-
-    override fun update(node: Node) = node.apply(value)
+    override fun update(node: Node) {
+        node.element = this
+    }
 
     override fun equals(other: Any?): Boolean =
-        other is CaretPropertyElement && write === other.write && value == other.value
+        javaClass == other?.javaClass && value == (other as CaretPropertyElement).value
 
-    override fun hashCode(): Int = 31 * System.identityHashCode(write) + value
+    override fun hashCode(): Int = 31 * javaClass.hashCode() + value
 
     class Node(
-        private val write: (Caret, Int) -> Unit,
-    ) : SwingModifier.ComponentNode<JTextComponent>() {
-        fun apply(value: Int) {
-            component.caret?.let { write(it, value) }
+        var element: CaretPropertyElement,
+    ) : SwingModifier.ComponentNode<JTextComponent>(),
+        PropertyModifierNode {
+        // A look and feel that replaces the caret gives the new one its own rate and policy after the replacement,
+        // so the replacement counts as a caret write, which rewrites the rate and policy the caret's setter facts name.
+        private var lookAndFeelChanged = false
+        private val uiChanged =
+            PropertyChangeListener {
+                lookAndFeelChanged = true
+                invalidateProperties()
+            }
+
+        override fun onAttach() {
+            component.addPropertyChangeListener("UI", uiChanged)
+        }
+
+        override fun onDetach() {
+            component.removePropertyChangeListener("UI", uiChanged)
+        }
+
+        override fun ComponentPropertyScope.applyProperties() {
+            set(element.overwritten, element.value)
+            if (lookAndFeelChanged) {
+                lookAndFeelChanged = false
+                set(CaretDescriptor, component.caret)
+                // The caret slot only carries the replacement; the next update releases it with the caret in place.
+                invalidateProperties()
+            }
         }
     }
 }
@@ -171,9 +198,6 @@ internal class CaretBlinkRateElement(
         name = "caretBlinkRate",
         value = rate,
         overwritten = CaretBlinkRateDescriptor,
-        // Every declaration of one value passes the same lambda instance: equality and the key compare it
-        // by identity.
-        write = Caret::writeBlinkRate,
     )
 
 /** The element that sets the caret's update policy to [policy]. */
@@ -183,9 +207,6 @@ internal class CaretUpdatePolicyElement(
         name = "caretUpdatePolicy",
         value = policy,
         overwritten = CaretUpdatePolicyDescriptor,
-        // Every declaration of one value passes the same lambda instance: equality and the key compare it
-        // by identity.
-        write = Caret::writeUpdatePolicy,
     )
 
 /**
@@ -204,51 +225,59 @@ internal class CaretElement(
     override val declaredValues: Map<String, Any?> get() = mapOf("caret" to caret)
     override val targetType: Class<JTextComponent> get() = JTextComponent::class.java
 
-    /** Installing a caret resets its position and selection, which a removal carries across, not back. */
     override val restores: RestorePolicy get() = RestorePolicy.DeclaredPropertyOnly
 
-    override val overwrites: List<ComponentPropertyDescriptor<JTextComponent, *>> get() = listOf(CaretDescriptor)
-
-    override fun create(): Node = Node()
+    override fun create(): Node = Node(this)
 
     override fun update(node: Node) {
-        node.apply(caret)
+        node.element = this
     }
 
     override fun equals(other: Any?): Boolean = other is CaretElement && caret === other.caret
 
     override fun hashCode(): Int = System.identityHashCode(caret)
 
-    class Node : SwingModifier.ComponentNode<JTextComponent>() {
-        private var installed: Caret? = null
-
-        fun apply(caret: Caret) {
-            // Installing a caret resets offset and selection, so skip the write when it is already installed.
-            if (component.caret === caret) return
-            // A listener on the component that throws from the install is reported; the install stands.
-            if (caret === installed) {
-                component.replaceCaretKeepingSelection(caret) { report { component.caret = it } }
-            } else {
-                report { component.caret = caret }
-            }
-            installed = caret
+    class Node(
+        var element: CaretElement,
+    ) : SwingModifier.ComponentNode<JTextComponent>(),
+        PropertyModifierNode {
+        override fun ComponentPropertyScope.applyProperties() {
+            set(CaretDescriptor, element.caret)
         }
     }
 }
 
-/**
- * Installs [caret] at the position and selection the caret it replaces holds. Installing a caret puts it at
- * offset 0 and drops the selection, but both belong to the text, not to the caret object.
- */
-private inline fun JTextComponent.replaceCaretKeepingSelection(
-    caret: Caret?,
-    install: (Caret?) -> Unit = { this.caret = it },
-) {
-    val dot = this.caret?.dot ?: 0
-    val mark = this.caret?.mark ?: dot
-    install(caret)
-    caret?.let {
-        it.dot = mark
-        if (dot != mark) it.moveDot(dot)
+private class CaretHistory {
+    val previous = mutableListOf<WeakReference<Caret>>()
+}
+
+private fun JTextComponent.installCaret(next: Caret?) {
+    val current = caret
+    if (current === next) return
+
+    val historyKey = CaretHistory::class.java
+    val history =
+        historyKey.cast(getClientProperty(historyKey))
+            ?: CaretHistory().also { putClientProperty(historyKey, it) }
+    val previous = history.previous
+    previous.removeAll { it.get() == null }
+    if (current != null && previous.none { it.get() === current }) {
+        previous += WeakReference(current)
     }
+
+    if (next != null && previous.any { it.get() === next }) {
+        replaceCaretKeepingSelection(next)
+    } else {
+        // A listener on the component that throws from the install is reported; the install stands.
+        runReportingUncaught { caret = next }
+    }
+}
+
+/** Preserves the component's selection when a caret returns to it. */
+private fun JTextComponent.replaceCaretKeepingSelection(next: Caret) {
+    val dot = caret?.dot ?: 0
+    val mark = caret?.mark ?: dot
+    runReportingUncaught { caret = next }
+    next.dot = mark
+    if (dot != mark) next.moveDot(dot)
 }

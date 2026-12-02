@@ -97,7 +97,7 @@ class DetachedLayoutNodeDeclarationTest {
         val standing = child.declaration.parentLayoutElements.first()
         held.clear()
 
-        child.applyModifierDiff(SwingModifier then WatchedLayoutNodeElement("c", watch))
+        child.applyModifierDiff(SwingModifier then WatchedLayoutNodeElement("c", watch, key = "a"))
 
         assertEquals(listOf(listOf(true)), held, "the parent holds the standing node alone as it is written")
         assertEquals(listOf(standing), layout.declarations.last().elements)
@@ -105,24 +105,21 @@ class DetachedLayoutNodeDeclarationTest {
     }
 
     @Test
-    fun theParentHoldsNoDetachedLayoutNodeAsAnotherNodeLeaves() {
+    fun bothDepartingLayoutNodesRemainAttachedThroughTheirDetachCallbacks() {
         val owner = TestCompositionOwner()
         val layout = RecordingMeasurementLayout()
         val child = attachedChild(owner, JButton("child"), layout)
-        val held = mutableListOf<List<Boolean>>()
-        val watch = { held += layout.attachedNodesLastDeclared() }
+        val held = mutableListOf<Pair<String, List<Boolean>>>()
         child.applyModifierDiff(
-            SwingModifier then WatchedLayoutNodeElement("a", watch) then WatchedLayoutNodeElement("b", watch),
+            SwingModifier then
+                WatchedLayoutNodeElement("a", { held += "a" to layout.attachedNodesLastDeclared() }) then
+                WatchedLayoutNodeElement("b", { held += "b" to layout.attachedNodesLastDeclared() }),
         )
         held.clear()
 
         child.applyModifierDiff(SwingModifier)
 
-        assertEquals(
-            listOf(listOf(true, true), listOf(true)),
-            held,
-            "the node declared last detaches first, and the parent holds the other alone as that one detaches",
-        )
+        assertEquals(listOf("b" to listOf(true, true), "a" to listOf(true, true)), held)
         assertEquals(emptyList(), layout.declarations.last().elements)
         owner.dispose()
     }
@@ -142,7 +139,7 @@ class DetachedLayoutNodeDeclarationTest {
 
         child.applyModifierDiff(
             SwingModifier then RecordingLayoutNodeElement("first", mutableListOf()) then
-                WatchedLayoutNodeElement("c", watch),
+                WatchedLayoutNodeElement("c", watch, key = "a"),
         )
 
         assertEquals(listOf(listOf(true)), held, "the parent holds no detached node as the node after it is written")
@@ -275,7 +272,7 @@ class DetachedLayoutNodeDeclarationTest {
                 ReusableContentHost(active) {
                     SwingNode(
                         factory = { NodeListeningLabel() },
-                        modifier = SwingModifier then RecordingLayoutNodeElement("a", mutableListOf()),
+                        modifier = SwingModifier then WatchedLayoutNodeElement("a", watch = {}),
                         onRelease = { released = true },
                     )
                 }
@@ -351,13 +348,12 @@ private fun RecordingMeasurementLayout.attachedNodesLastDeclared(): List<Boolean
 private class WatchedLayoutNodeElement(
     private val value: String,
     private val watch: () -> Unit,
+    /** Keyed by value unless given another key, so two declared together hold two slots. */
+    override val key: String = value,
 ) : ParentLayoutNodeElement<WatchedLayoutNode>() {
     override val declaredValues: Map<String, Any?> get() = mapOf("value" to value)
 
     override val parentProtocol: ParentProtocol<*> get() = TestMeasurementParentProtocol
-
-    /** Keyed by value, so two declared together hold two slots. */
-    override val key: Any get() = value
 
     override fun create(): WatchedLayoutNode = WatchedLayoutNode(watch)
 

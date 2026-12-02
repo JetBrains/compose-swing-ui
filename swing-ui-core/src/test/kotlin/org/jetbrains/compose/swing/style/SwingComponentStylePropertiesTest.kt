@@ -6,10 +6,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.components.layout.Panel
+import org.jetbrains.compose.swing.components.layout.PanelLayout
+import org.jetbrains.compose.swing.components.layout.PanelScope
+import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.accessibility.AccessibleDescriptionDescriptor
+import org.jetbrains.compose.swing.modifier.accessibility.AccessibleNameDescriptor
+import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.test.SwingMatcher
 import org.jetbrains.compose.swing.test.interaction.assertProperty
+import org.jetbrains.compose.swing.test.interaction.onParent
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.api.DynamicTest
@@ -17,11 +25,13 @@ import org.junit.jupiter.api.TestFactory
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import java.awt.Color
+import java.awt.Component
 import java.awt.Cursor
 import java.awt.Font
 import java.awt.Insets
 import java.awt.event.MouseEvent
 import javax.swing.BorderFactory
+import javax.swing.BoxLayout
 import javax.swing.JLabel
 import javax.swing.border.Border
 import javax.swing.border.LineBorder
@@ -59,6 +69,55 @@ class SwingComponentStylePropertiesTest {
         onNodeOfType<JLabel>().assertProperty(case.own) { case.read(this) }
     }
 
+    @ParameterizedTest
+    @EnumSource(AccessiblePropertyCase::class)
+    fun styleAndModifierShareTheAccessiblePropertySlot(case: AccessiblePropertyCase) = runComposeSwingTest {
+        var styled by mutableStateOf("styled first")
+        var withModifier by mutableStateOf(true)
+        setContent {
+            SwingNode(
+                factory = { JLabel("label text") },
+                modifier =
+                    SwingModifier
+                        .styleable(TestNodeKind) { case.setText(this, styled) }
+                        .then(
+                            if (withModifier) {
+                                SwingModifier.property(case.descriptor, "from the modifier")
+                            } else {
+                                SwingModifier
+                            },
+                        ),
+            )
+        }
+        onNodeOfType<JLabel>().assertProperty("from the modifier") { case.read(this) }
+
+        styled = "styled second"
+        awaitIdle()
+        onNodeOfType<JLabel>().assertProperty("from the modifier") { case.read(this) }
+
+        withModifier = false
+        awaitIdle()
+        onNodeOfType<JLabel>().assertProperty("styled second") { case.read(this) }
+    }
+
+    @ParameterizedTest
+    @EnumSource(AlignmentAxisCase::class)
+    fun droppingAlignmentHandsBackTheLayoutDerivedValue(case: AlignmentAxisCase) = runComposeSwingTest {
+        var declared by mutableStateOf(true)
+        setContent {
+            Panel(case.layout, style = { if (declared) case.applyAlignment(this, 0.5f) }) {
+                Label("child", style = { case.applyAlignment(this, 1.0f) })
+            }
+        }
+        val panel = onNodeWithText("child").onParent()
+        panel.assertProperty(0.5f) { case.read(this) }
+
+        declared = false
+        awaitIdle()
+        // The layout derives this axis from the child's alignment, as a panel without the style does.
+        panel.assertProperty(1.0f) { case.read(this) }
+    }
+
     @Test
     fun matchersFindAccessibleProperties() = runComposeSwingTest {
         setContent {
@@ -79,21 +138,37 @@ class SwingComponentStylePropertiesTest {
     enum class AccessiblePropertyCase(
         val declared: String,
         val own: String,
-        val set: SwingComponentStyleScope.() -> Unit,
+        val descriptor: ComponentPropertyDescriptor<Component, String?>,
+        val setText: SwingComponentStyleScope.(String) -> Unit,
         val read: (JLabel) -> String?,
     ) {
         Name(
             "Named by the declaration",
             "carried by the widget",
-            { accessibleName("Named by the declaration") },
+            AccessibleNameDescriptor,
+            { accessibleName(it) },
             { it.accessibleContext.accessibleName },
         ),
         Description(
             "Described by the declaration",
             "described by the widget",
-            { accessibleDescription("Described by the declaration") },
+            AccessibleDescriptionDescriptor,
+            { accessibleDescription(it) },
             { it.accessibleContext.accessibleDescription },
         ),
+        ;
+
+        val set: SwingComponentStyleScope.() -> Unit = { setText(declared) }
+    }
+
+    /** An alignment axis and the Box layout that derives it from the children. */
+    enum class AlignmentAxisCase(
+        val layout: PanelLayout<PanelScope>,
+        val applyAlignment: SwingComponentStyleScope.(Float) -> Unit,
+        val read: (Component) -> Float,
+    ) {
+        X(PanelLayout.Box(), { alignmentX(it) }, { it.alignmentX }),
+        Y(PanelLayout.Box(axis = BoxLayout.X_AXIS), { alignmentY(it) }, { it.alignmentY }),
     }
 
     private companion object {

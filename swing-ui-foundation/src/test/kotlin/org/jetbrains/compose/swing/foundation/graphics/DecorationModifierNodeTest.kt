@@ -544,19 +544,6 @@ class DecorationModifierNodeTest {
         }
 
     @Test
-    fun aStepCreatedByAPropertyElementIsRefused() =
-        runComposeSwingTest {
-            val failure =
-                assertFailsWith<IllegalStateException> {
-                    setContent {
-                        SwingNode(factory = { DecoratedPanel() }, modifier = SwingModifier.then(KeyedStep()))
-                    }
-                }
-
-            assertTrue(failure.message.orEmpty().contains("additive element"), "${failure.message}")
-        }
-
-    @Test
     fun aStepNamingAWiderTargetIsRefusedOnANonDecoratableComponent() =
         runComposeSwingTest {
             val failure =
@@ -667,8 +654,6 @@ private class CountingStep(
 ) : SwingModifier.NodeElement<Component, CountingStepNode>() {
     override val declaredValues: Map<String, Any?> get() = mapOf("counter" to counter, "value" to value)
 
-    override val additive: Boolean get() = true
-
     override val targetType: Class<Component> get() = Component::class.java
 
     override fun create(): CountingStepNode =
@@ -709,8 +694,6 @@ private class CountingStepNode(
 private class DecoratableReadingStep : SwingModifier.NodeElement<Component, DecoratableReadingNode>() {
     val created = ArrayList<DecoratableReadingNode>()
 
-    override val additive: Boolean get() = true
-
     override val targetType: Class<Component> get() = Component::class.java
 
     override fun create(): DecoratableReadingNode = DecoratableReadingNode().also { created += it }
@@ -743,8 +726,6 @@ private class Step(
 
     val created = ArrayList<StepNode>()
 
-    override val additive: Boolean get() = true
-
     override val targetType: Class<Component> get() = Component::class.java
 
     override fun create(): StepNode = StepNode().also { created += it }
@@ -758,26 +739,11 @@ private class Step(
     override fun hashCode(): Int = System.identityHashCode(this)
 }
 
-/** Declares a [StepNode] as a property rather than an additive element. */
-private class KeyedStep : SwingModifier.NodeElement<Component, StepNode>() {
-    override val targetType: Class<Component> get() = Component::class.java
-
-    override fun create(): StepNode = StepNode()
-
-    override fun update(node: StepNode) = Unit
-
-    override fun equals(other: Any?): Boolean = other is KeyedStep
-
-    override fun hashCode(): Int = 0
-}
-
 /** Declares a [StepNode] with [outset] of paint outsets, which the hand-over after the pass gathers. */
 private class ReportingStep(
     private val outset: Int,
 ) : SwingModifier.NodeElement<Component, StepNode>() {
     override val declaredValues: Map<String, Any?> get() = mapOf("outset" to outset)
-
-    override val additive: Boolean get() = true
 
     override val targetType: Class<Component> get() = Component::class.java
 
@@ -835,8 +801,6 @@ private class FailingToUpdate(
 ) : SwingModifier.NodeElement<Component, PlainNode>() {
     override val declaredValues: Map<String, Any?> get() = mapOf("failing" to failing)
 
-    override val additive: Boolean get() = true
-
     override val targetType: Class<Component> get() = Component::class.java
 
     override fun create(): PlainNode = PlainNode()
@@ -852,8 +816,6 @@ private class FailingToUpdate(
 
 /** Declares a node whose `onAttach` throws, ending the pass that attaches it. */
 private class FailingToAttach : SwingModifier.NodeElement<Component, PlainNode>() {
-    override val additive: Boolean get() = true
-
     override val targetType: Class<Component> get() = Component::class.java
 
     override fun create(): PlainNode =
@@ -875,8 +837,6 @@ private open class PlainNode : SwingModifier.ComponentNode<Component>()
 
 /** Declares a [ComponentReadingNode]. */
 private class ComponentReadingStep : SwingModifier.NodeElement<Component, ComponentReadingNode>() {
-    override val additive: Boolean get() = true
-
     override val targetType: Class<Component> get() = Component::class.java
 
     override fun create(): ComponentReadingNode = ComponentReadingNode()

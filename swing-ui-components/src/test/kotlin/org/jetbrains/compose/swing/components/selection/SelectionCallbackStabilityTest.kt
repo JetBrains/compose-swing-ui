@@ -75,6 +75,9 @@ class SelectionCallbackStabilityTest {
         }
 
         val list = onNodeOfType<JList<*>>().fetch<JList<*>>()
+        // Swing registers its accessible context on the selection model the first time the context is read,
+        // so the baseline includes it.
+        list.accessibleContext
         val registered = list.registeredSelectionListeners()
         assertTrue(registered.isNotEmpty(), "the list registers a selection listener")
 

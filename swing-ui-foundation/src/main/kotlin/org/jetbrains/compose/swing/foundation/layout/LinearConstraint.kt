@@ -132,8 +132,6 @@ internal data class WeightElement(
 ) : ParentDataModifier {
     override val parentProtocol: ParentProtocol<*> get() = LinearParentDataProtocol
 
-    override val key: Any get() = WeightElement::class
-
     override val name: String get() = "weight"
 
     override val declaredValues: Map<String, Any?> get() = mapOf("weight" to placement)
@@ -147,8 +145,6 @@ internal data class AlignElement(
     val alignment: CrossAxisAlignment,
 ) : ParentDataModifier {
     override val parentProtocol: ParentProtocol<*> get() = LinearParentDataProtocol
-
-    override val key: Any get() = AlignElement::class
 
     override val name: String get() = "align"
 

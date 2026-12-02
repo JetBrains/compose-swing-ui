@@ -127,11 +127,7 @@ private val MinimumSizeProperty = stylePropertyOf(ComponentProperties.minimumSiz
 
 private val MaximumSizeProperty = stylePropertyOf(ComponentProperties.maximumSize)
 
-private val SizeProperty =
-    stylePropertyOf(
-        ComponentProperties.size,
-        alsoOverwrites = listOf(ComponentProperties.width, ComponentProperties.height),
-    )
+private val SizeProperty = stylePropertyOf(ComponentProperties.size)
 
 private val WidthProperty = stylePropertyOf(ComponentProperties.width)
 

@@ -12,10 +12,14 @@ import java.awt.Font
 import java.awt.LayoutManager2
 import java.awt.Point
 import java.awt.Rectangle
+import javax.swing.AbstractButton
 import javax.swing.JComponent
+import javax.swing.JMenuItem
+import javax.swing.JToolBar
 
 /**
- * Descriptors for plain Swing bean properties; removing the last declaration restores the original value.
+ * Descriptors for plain Swing bean properties. Removing the last declaration restores the value read
+ * before the first write, unless the descriptor's restore policy leaves the component as it stands.
  */
 @InternalSwingUiApi
 public object ComponentProperties {
@@ -102,7 +106,7 @@ public object ComponentProperties {
             name = "componentOrientation",
             read = { it.componentOrientation },
             // Honest Swing semantics: set on this component only; do not recurse to children.
-            // Setting the property only invalidates. Orientation flips leading and trailing layout positions,
+            // Setting the property only invalidates. Orientation flips leading and end layout positions,
             // which needs a relayout, and moves what the component paints leading-aligned inside bounds that
             // stay the same, which needs a repaint.
             write = { component, value ->
@@ -142,6 +146,22 @@ public object ComponentProperties {
             write = { component, value: @Nls String? -> component.toolTipText = value },
         )
 
+    /**
+     * The opaque flag. A button whose flag matches its content fill has no original of its own: removal
+     * makes the flag follow the fill again, whatever the look and feel's default is.
+     */
+    public val opaque: ComponentPropertyDescriptor<JComponent, Boolean?> =
+        ComponentPropertyDescriptor(
+            name = "opaque",
+            targetType = JComponent::class.java,
+            read = { if (it.followsContentFill()) null else it.isOpaque },
+            write = { component, value ->
+                val opaque = value ?: (component as? AbstractButton)?.isContentAreaFilled
+                if (opaque != null) component.isOpaque = opaque
+            },
+            readBack = { component, original -> if (original == null) null else component.isOpaque },
+        )
+
     /** Preferred size; removal restores the original explicit size or layout-driven sizing. */
     public val preferredSize: ComponentPropertyDescriptor<Component, Dimension?> =
         ComponentPropertyDescriptor(
@@ -175,7 +195,29 @@ public object ComponentProperties {
             },
         )
 
-    /** Horizontal position; removal restores the original x coordinate. */
+    /**
+     * Tool bar separator size. Withdrawing the declaration puts back the size the separator held before it, which
+     * is the size its look and feel gave it. A null size is never written: where the separator held none, it keeps
+     * the declared size.
+     */
+    public val separatorSize: ComponentPropertyDescriptor<JToolBar.Separator, Dimension?> =
+        ComponentPropertyDescriptor(
+            name = "separatorSize",
+            targetType = JToolBar.Separator::class.java,
+            read = { it.separatorSize },
+            write = { separator, value ->
+                if (value != null) {
+                    separator.separatorSize = value
+                    separator.revalidate()
+                }
+            },
+            readBack = { separator, original -> if (original == null) null else separator.separatorSize },
+        )
+
+    /**
+     * Horizontal position; removal restores the original x coordinate. Every coarser write that covers the axis -
+     * a whole location, a whole geometry - names this property.
+     */
     public val x: ComponentPropertyDescriptor<Component, Int> =
         ComponentPropertyDescriptor(
             name = "x",
@@ -183,7 +225,7 @@ public object ComponentProperties {
             write = { component, value -> component.setLocation(value, component.y) },
         )
 
-    /** Vertical position; removal restores the original y coordinate. */
+    /** Vertical position, the counterpart of [x]; removal restores the original y coordinate. */
     public val y: ComponentPropertyDescriptor<Component, Int> =
         ComponentPropertyDescriptor(
             name = "y",
@@ -191,7 +233,10 @@ public object ComponentProperties {
             write = { component, value -> component.setLocation(component.x, value) },
         )
 
-    /** Width; removal restores the original width. */
+    /**
+     * Width; removal restores the original width. Every coarser write that covers the axis - a whole size, a whole
+     * geometry - names this property.
+     */
     public val width: ComponentPropertyDescriptor<Component, Int> =
         ComponentPropertyDescriptor(
             name = "width",
@@ -199,7 +244,7 @@ public object ComponentProperties {
             write = { component, value -> component.setSize(value, component.height) },
         )
 
-    /** Height; removal restores the original height. */
+    /** Height, the counterpart of [width]; removal restores the original height. */
     public val height: ComponentPropertyDescriptor<Component, Int> =
         ComponentPropertyDescriptor(
             name = "height",
@@ -213,6 +258,7 @@ public object ComponentProperties {
             name = "size",
             read = { it.size },
             write = { component, value -> component.size = value },
+            alsoOverwrites = listOf(width, height),
         )
 
     /** Position; removal restores the original location. */
@@ -221,6 +267,7 @@ public object ComponentProperties {
             name = "location",
             read = { it.location },
             write = { component, value -> component.location = value },
+            alsoOverwrites = listOf(x, y),
         )
 
     /** Position and size; removal restores the original bounds. */
@@ -229,6 +276,7 @@ public object ComponentProperties {
             name = "bounds",
             read = { it.bounds },
             write = { component, value -> component.bounds = value },
+            alsoOverwrites = listOf(x, y, width, height, size, location),
         )
 
     /** The horizontal alignment the layout manager derives, or centered when it derives none. */
@@ -239,3 +287,6 @@ public object ComponentProperties {
     private val JComponent.layoutAlignmentY: Float
         get() = (layout as? LayoutManager2)?.getLayoutAlignmentY(this) ?: Component.CENTER_ALIGNMENT
 }
+
+private fun JComponent.followsContentFill(): Boolean =
+    this is AbstractButton && this !is JMenuItem && isOpaque == isContentAreaFilled

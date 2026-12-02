@@ -385,22 +385,6 @@ class DrawModifierNodeLifecycleTest {
                 }
             }
         }
-
-    @Test
-    fun aDrawNodeOnAKeyedElementIsRefused() =
-        runComposeSwingTest {
-            assertFailsWith<IllegalStateException> {
-                setContent {
-                    SwingNode(
-                        factory = { DecoratedPanel() },
-                        modifier =
-                            SwingModifier
-                                .then(DrawFill(additive = false) { Color.RED })
-                                .styleable {},
-                    )
-                }
-            }
-        }
 }
 
 /**
@@ -408,7 +392,6 @@ class DrawModifierNodeLifecycleTest {
  * can attach again.
  */
 private class DrawFill(
-    override val additive: Boolean = true,
     private val reused: DrawFillNode? = null,
     private val drawing: ContentDrawScope.(DrawFillNode) -> Unit = {
         drawRect(it.color())
@@ -416,7 +399,7 @@ private class DrawFill(
     },
     private val color: () -> Color,
 ) : SwingModifier.NodeElement<JComponent, DrawFillNode>() {
-    override val declaredValues: Map<String, Any?> get() = mapOf("additive" to additive, "reused" to reused)
+    override val declaredValues: Map<String, Any?> get() = mapOf("reused" to reused)
 
     val created = ArrayList<DrawFillNode>()
 

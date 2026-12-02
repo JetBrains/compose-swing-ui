@@ -5,7 +5,6 @@ import org.jetbrains.compose.swing.foundation.layout.fitted
 import org.jetbrains.compose.swing.foundation.layout.writeFitted
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.requestAfterValidation
-import org.jetbrains.compose.swing.util.fastAny
 import org.jetbrains.compose.swing.util.fastForEach
 import java.awt.Component
 import java.awt.Graphics2D
@@ -16,9 +15,7 @@ import java.awt.Rectangle
  * it wraps every step declared after it and the component's own painting, and is wrapped by every step
  * declared before it.
  *
- * The element creating it must be [additive][SwingModifier.NodeElement.additive], since that is what gives the
- * node its position among the other steps; a node whose element is not additive is refused as it attaches. A
- * child declares that element through [decoration].
+ * A child declares its element through [decoration].
  *
  * The library gathers [outsets] and [isOpaque] after each modifier pass that attaches, detaches, moves or writes a
  * step, so an element's `update` needs no call for them. Decoration nodes automatically invalidate their component's
@@ -36,17 +33,12 @@ public abstract class DecorationModifierNode<T : Component> :
     public override val shouldAutoInvalidate: Boolean get() = true
 
     /**
-     * Refuses an element that is not additive. An element naming [Decoratable] as its target type is refused
+     * Refuses a component that is not a [Decoratable]. An element naming [Decoratable] as its target type is refused
      * before this node is created; otherwise this node is refused if the component is not a [Decoratable].
      *
-     * @throws IllegalStateException if the element creating this node is not
-     *   [additive][SwingModifier.NodeElement.additive], or the component does not paint through a decoration.
+     * @throws IllegalStateException if the component does not paint through a decoration.
      */
     final override fun onAttach() {
-        check(declaredNodes().fastAny { it === this }) {
-            "A decoration step takes its place among the others from its element, so ${javaClass.name} must be " +
-                "created by an additive element"
-        }
         checkNotNull(component as? Decoratable) {
             "A decoration step requires a ${Decoratable::class.java.name} target, but the component is a " +
                 "${component.javaClass.name}"

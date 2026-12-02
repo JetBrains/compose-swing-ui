@@ -261,8 +261,6 @@ private data class AlignmentGuidesElement(
 ) : SwingModifier.NodeElement<Container, AlignmentGuidesNode>() {
     override val targetType: Class<Container> get() = Container::class.java
 
-    override val additive: Boolean get() = true
-
     override val name: String get() = "alignmentGuides"
 
     override fun create(): AlignmentGuidesNode = AlignmentGuidesNode(this)

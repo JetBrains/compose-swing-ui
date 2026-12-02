@@ -185,8 +185,6 @@ class PartialRepaintReachTest {
     }
 
     private class UnmovingStep : SwingModifier.NodeElement<Component, UnmovingNode>() {
-        override val additive: Boolean get() = true
-
         override val targetType: Class<Component> get() = Component::class.java
 
         override fun create(): UnmovingNode = UnmovingNode()

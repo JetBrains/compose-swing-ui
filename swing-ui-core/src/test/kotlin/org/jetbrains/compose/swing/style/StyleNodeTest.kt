@@ -2,7 +2,6 @@
 package org.jetbrains.compose.swing.style
 
 import androidx.compose.runtime.RememberObserver
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -20,7 +19,7 @@ import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.layout.parentProtocolOf
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
-import org.jetbrains.compose.swing.modifier.applyDeclaredModifier
+import org.jetbrains.compose.swing.modifier.applyModifierDiff
 import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.modifier.resetModifierState
 import org.jetbrains.compose.swing.node.CreatedNodeHolder
@@ -131,7 +130,7 @@ internal class StyleNodeTest {
         child.parent = parent
         parent.children += child
         try {
-            child.applyDeclaredModifier(
+            child.applyModifierDiff(
                 SwingModifier.styleable(NestedProbe) {
                     resolutions += Unit
                 },
@@ -140,7 +139,7 @@ internal class StyleNodeTest {
             val childTip = child.component.toolTipText
             val failure =
                 assertFailsWith<RuntimeException> {
-                    parent.applyDeclaredModifier(
+                    parent.applyModifierDiff(
                         SwingModifier.styleable {
                             background(Color.RED)
                             provideNestedStyle(Probes) { LabelToolTip.provide("rejected") }
@@ -226,6 +225,9 @@ internal class StyleNodeTest {
             .assertProperty("style C") { first }
             .assertProperty("A only") { second }
             .assertProperty("C only") { third }
+            .assertProperty(listOf("first=style C"), "one winning write replaces the intermediate ones") {
+                writes.filter { it.startsWith("first=") }
+            }
 
         includeLast = false
         awaitIdle()
@@ -243,6 +245,44 @@ internal class StyleNodeTest {
         onNodeOfType<StyleProbe>()
             .assertProperty(PROBE_OWN_VALUE) { first }
             .assertProperty(PROBE_OWN_VALUE) { second }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun styleChangesPreserveEqualNodesThatWriteNoProperties(readInStyle: Boolean) = runComposeSwingTest {
+        var value by mutableStateOf("initial")
+        var showLastStyle by mutableStateOf(true)
+        setContent {
+            val shown = if (readInStyle) null else value
+            val modifier =
+                SwingModifier
+                    .then(ObserveUpdate("before"))
+                    .styleable(PlainProbe) { ProbeFirst.provide(shown ?: value) }
+                    .then(ObserveUpdate("after"))
+            SwingNode(
+                factory = { StyleProbe() },
+                modifier =
+                    if (showLastStyle) {
+                        modifier.styleable(
+                            PlainProbe,
+                        ) { ProbeSecond.provide("last") }
+                    } else {
+                        modifier
+                    },
+            )
+        }
+        val probe = onNodeOfType<StyleProbe>()
+        probe.assertProperty(listOf("update before", "update after")) { writes.filter { it.startsWith("update ") } }
+
+        value = "changed"
+        awaitIdle()
+        probe.assertProperty("changed") { first }
+        probe.assertProperty(listOf("update before", "update after")) { writes.filter { it.startsWith("update ") } }
+
+        showLastStyle = false
+        awaitIdle()
+        probe.assertProperty(PROBE_OWN_VALUE) { second }
+        probe.assertProperty(listOf("update before", "update after")) { writes.filter { it.startsWith("update ") } }
     }
 
     @ParameterizedTest(name = "{0}")
@@ -487,27 +527,6 @@ internal class StyleNodeTest {
         )
     }
 
-    @ParameterizedTest
-    @MethodSource("replayedStyles")
-    fun aReplayWritesOnlyLaterEntriesThatHoldWhatTheElementHolds(
-        declare: (SwingModifier) -> SwingModifier,
-        background: Color,
-        foreground: Color,
-        laterStyleStands: Boolean,
-    ) = runComposeSwingTest {
-        setContent { Label("x", modifier = declare(SwingModifier.then(BackgroundWriter()))) }
-        val label = onNodeOfType<JLabel>().fetch()
-        awaitIdle()
-        if (laterStyleStands) assertEquals(Color.BLUE, label.background, "the later style stands")
-        label.background = Color.GREEN
-        label.foreground = Color.GREEN
-
-        label.putClientProperty("shared", "changed")
-
-        assertEquals(background, label.background)
-        assertEquals(foreground, label.foreground)
-    }
-
     companion object {
         @JvmStatic
         fun combinedStyles(): List<CombinedStyleCase> = listOf(
@@ -518,46 +537,7 @@ internal class StyleNodeTest {
         )
 
         @JvmStatic
-        fun replayedStyles(): List<Arguments> {
-            fun row(
-                name: String,
-                background: Color,
-                foreground: Color,
-                laterStyleStands: Boolean = false,
-                declare: (SwingModifier) -> SwingModifier,
-            ) = Arguments.of(Named.of(name, declare), background, foreground, laterStyleStands)
-            return listOf(
-                row("laterStyleHoldsElementProperty", Color.BLUE, Color.GREEN, laterStyleStands = true) {
-                    it.styleable(TestLabelKind) { background(Color.BLUE) }
-                },
-                row("laterStyleHoldsOtherProperty", Color.RED, Color.GREEN) {
-                    it.styleable(TestLabelKind) { foreground(Color.BLUE) }
-                },
-                row("overlappingStyleWithCustomElement", Color.BLUE, Color.GREEN) {
-                    it.styleable(TestLabelKind) {
-                        background(Color.BLUE)
-                        ForegroundProperty.provide(Color.RED)
-                    }
-                },
-                row("unrelatedCustomElementHoldsLaterDeclaration", Color.BLUE, Color.GREEN) {
-                    it
-                        .styleable(TestLabelKind) {
-                            background(Color.BLUE)
-                            ForegroundProperty.provide(Color.RED)
-                        }.then(ForegroundWriter())
-                },
-                row("styleReadsLocal", Color.BLUE, Color.GREEN) {
-                    it.styleable(TestLabelKind) {
-                        background(if (LocalShade.currentValue) Color.BLUE else Color.BLACK)
-                        ForegroundProperty.provide(Color.RED)
-                    }
-                },
-            )
-        }
-
-        @JvmStatic
         fun rejectedElements(): List<Arguments> = listOf(
-            Arguments.of(Named.of("additive element", AdditiveElement)),
             Arguments.of(Named.of("component and parent layout element", DualRoleElement)),
         )
     }
@@ -567,20 +547,6 @@ internal class StyleNodeTest {
 
     @TestFactory
     fun styleableCounts() = StyleableFixture.countTests()
-}
-
-private object AdditiveElement : SwingModifier.NodeElement<Component, SwingModifier.ComponentNode<Component>>() {
-    override val targetType: Class<Component> get() = Component::class.java
-
-    override val additive: Boolean get() = true
-
-    override fun create(): SwingModifier.ComponentNode<Component> = object : SwingModifier.ComponentNode<Component>() {}
-
-    override fun update(node: SwingModifier.ComponentNode<Component>) = Unit
-
-    override fun equals(other: Any?): Boolean = other === this
-
-    override fun hashCode(): Int = 1
 }
 
 private object DualRoleElement :
@@ -605,96 +571,16 @@ private object DualRoleElement :
     override fun hashCode(): Int = 1
 }
 
-private val LocalShade = compositionLocalOf { true }
+private data class ObserveUpdate(
+    private val label: String,
+) : SwingModifier.NodeElement<StyleProbe, SwingModifier.ComponentNode<StyleProbe>>() {
+    override val declaredValues: Map<String, String> get() = mapOf("label" to label)
 
-private val ForegroundProperty = stylePropertyOf<Color> { ForegroundElement(it) }
+    override val targetType: Class<StyleProbe> get() = StyleProbe::class.java
 
-private class ForegroundWriter : SwingModifier.NodeElement<JLabel, ForegroundWriter.Node>() {
-    override val targetType: Class<JLabel> get() = JLabel::class.java
+    override fun create(): SwingModifier.ComponentNode<StyleProbe> = SwingModifier.ComponentNode()
 
-    override val heldProperties: Set<String> get() = setOf("foreground")
-
-    override fun create(): Node = Node()
-
-    override fun update(node: Node) {
-        node.component.foreground = Color.RED
-    }
-
-    override fun equals(other: Any?): Boolean = other is ForegroundWriter
-
-    override fun hashCode(): Int = ForegroundWriter::class.hashCode()
-
-    class Node : SwingModifier.ComponentNode<JLabel>() {
-        private var original: Color? = null
-
-        override fun onAttach() {
-            original = component.foreground
-        }
-
-        override fun onDetach() {
-            component.foreground = original
-        }
-    }
-}
-
-private class ForegroundElement(
-    private val color: Color,
-) : SwingModifier.NodeElement<JLabel, ForegroundElement.Node>() {
-    override val declaredValues: Map<String, Any?> get() = mapOf("color" to color)
-
-    override val targetType: Class<JLabel> get() = JLabel::class.java
-
-    override val heldProperties: Set<String> get() = setOf("foreground")
-
-    override fun create(): Node = Node()
-
-    override fun update(node: Node) {
-        node.component.foreground = color
-    }
-
-    override fun equals(other: Any?): Boolean = other is ForegroundElement && other.color == color
-
-    override fun hashCode(): Int = color.hashCode()
-
-    class Node : SwingModifier.ComponentNode<JLabel>() {
-        private var original: Color? = null
-
-        override fun onAttach() {
-            original = component.foreground
-        }
-
-        override fun onDetach() {
-            component.foreground = original
-        }
-    }
-}
-
-private class BackgroundWriter : SwingModifier.NodeElement<JLabel, BackgroundWriter.Node>() {
-    override val targetType: Class<JLabel> get() = JLabel::class.java
-
-    override val rewriteOn: List<String> get() = listOf("shared")
-
-    override val heldProperties: Set<String> get() = setOf("background")
-
-    override fun create(): Node = Node()
-
-    override fun update(node: Node) {
-        node.component.background = Color.RED
-    }
-
-    override fun equals(other: Any?): Boolean = other is BackgroundWriter
-
-    override fun hashCode(): Int = BackgroundWriter::class.hashCode()
-
-    class Node : SwingModifier.ComponentNode<JLabel>() {
-        private var original: Color? = null
-
-        override fun onAttach() {
-            original = component.background
-        }
-
-        override fun onDetach() {
-            component.background = original
-        }
+    override fun update(node: SwingModifier.ComponentNode<StyleProbe>) {
+        node.component.writes += "update $label"
     }
 }

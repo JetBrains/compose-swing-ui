@@ -25,13 +25,13 @@ A component that supports styles takes a `style: SwingStyle<S> = SwingStyle` par
 
 To style a composable that does not take a `style` parameter, put `SwingModifier.styleable { ... }` in its modifier. The block offers every `Component` and `JComponent` property plus `provideNestedStyle`. To keep a style in a variable, type it `SwingStyle<ContainerStyleScope>`. For an AWT component outside the `JComponent` hierarchy, use the overload that takes a `SwingStyleKind`.
 
-Multiple `styleable` declarations are allowed in a modifier and apply in modifier order. Each declaration applies its kind's default, then its own style. A later declaration wins when it sets the same property; removing it reveals the earlier declaration's value. Removing the final declaration restores the value held before styling. Ordinary modifier elements between style declarations keep their place between them.
+Multiple `styleable` declarations are allowed in a modifier and apply in modifier order. Each declaration applies its kind's default, then its own style. A later declaration wins when it sets the same property; removing it reveals the earlier declaration's value. Removing the final declaration gives each property what its descriptor says a property gets back (see [Restore](#restore)). Ordinary modifier elements between style declarations keep their place between them.
 
 A component's `style` parameter is applied after its modifier declarations. Each declaration provides its nested styles and locals to descendants, not to sibling declarations on the same component. Providers declared at the same component are applied in declaration order; later providers win for overlapping nested properties and locals. A parent-layout declaration from a style follows the component's modifier parent-layout declarations; other keyed modifier elements keep their declared order.
 
 A style runs when the component is applied, on the event dispatch thread, and never in composition. It sets properties and reads state. It does not call composables or start work, and it must not throw: an exception there stops the composition (see [Failure](MODIFIERS.md#failure)).
 
-A property the style sets is written onto the component. A property the style stops setting gets back the value the component held before the style wrote it.
+A property the style sets is written onto the component. A property the style stops setting gets back what its descriptor says; by default, the value the component held before the style wrote it.
 
 ## Style or modifier
 
@@ -42,7 +42,7 @@ A property of the component goes in the style: a color, a font, a text, an icon,
 - decoration and drawing;
 - `key`, `testTag`, `clientProperty` and `name`, which are metadata about the component.
 
-Each property has one public writer. Where a style and a modifier write the same property, the `style` parameter writes after the modifier, so its value is the one in effect; a `styleable` in the modifier writes at its position. A modifier that mixes both is split: the properties go to `style`, and the listeners stay in `modifier`.
+Where a style and a modifier set the same property, the last declaration wins. The `style` parameter is declared after the modifier, and a `styleable` in the modifier is declared at its position. A modifier that mixes both is split: the properties go to `style`, and the listeners stay in `modifier`. `SwingModifier.property(descriptor, value)` sets a property of a descriptor in a modifier, for a property that has no style setter; it takes part in the same order.
 
 Some names exist in both and mean different things:
 
@@ -53,7 +53,7 @@ Some names exist in both and mean different things:
 
 A `SwingStyleProperty<V>` is a property a style can set. Build one once, as a top-level `val`, and write a setter as an extension on the scope that accepts it. A property applied to a component its descriptor does not serve is refused with an error when the style is applied.
 
-`stylePropertyOf(descriptor)` takes the `ComponentPropertyDescriptor` that `SwingModifier.property` takes, and the same options: `restores`, `rewriteOn` and `alsoOverwrites` mean here what they mean there. A style property and a `property` declaration with the same descriptor name share what the component held before either wrote it.
+`stylePropertyOf(descriptor)` takes the `ComponentPropertyDescriptor` that `SwingModifier.property` takes and sets the same property. The descriptor states what the property gives back when nothing sets it and which other properties its setter changes; see [A property the look and feel decides](CUSTOM-COMPONENTS.md#a-property-the-look-and-feel-decides).
 
 ```kotlin
 class RatingComponent : JComponent() {
@@ -86,7 +86,7 @@ Keep the property private and expose only the setter, because `provide` can be c
 
 An element names one component type, which is enough whenever the components that share a property also share a class that declares it. Some properties are not like that: `iconTextGap` is declared separately by `JLabel` and by `AbstractButton`, and the class between them declares neither accessor.
 
-Build the descriptor with one `accessor` per component type. A value read through one accessor is restored through that same accessor. The descriptor refuses a component no accessor serves, with a message that names the types it serves.
+Build the descriptor with one `accessor` per component type. The descriptor refuses a component no accessor serves, with a message that names the types it serves. A value read through one accessor is written back through that same accessor.
 
 Then declare the setter once on the scope of each component that accepts the property, all over the one `SwingStyleProperty`. This is a union setter. A style of a component outside the union does not compile:
 
@@ -161,30 +161,33 @@ A local a component sets applies to that component, and it also reaches the styl
 
 ### A property written by an element
 
-A property that is more than a read and a write - a border, a caret, a listener-backed value - is written by a `NodeElement`. `stylePropertyOf { value -> element }` takes a function that builds the element for a value. The element decides the property's key, equality, target type and restore, as it does in a modifier. An element-backed property takes no restore options, because the element's `restores` policy says them.
+A property that is more than a read and a write, such as a border, a caret or a listener-backed value, is written by a `NodeElement`. `stylePropertyOf { value -> element }` takes a function that builds the element for a value. The element decides the property's key, equality and target type, as it does in a modifier. An element that only sets one descriptor needs no node: use `stylePropertyOf(descriptor)`.
 
 Write a `NodeElement` and `ComponentNode` pair when you need a wider target type, several components written from one element, or a registration that is not a property:
 
 - `NodeElement<T : Component, N : ComponentNode<T>>` is the immutable description: the value to write and the component type it targets. Each element states its own `equals` and `hashCode` over what it declares; see [Equality and skipping](MODIFIERS.md#equality-and-skipping).
-- `ComponentNode<T : Component>` holds the per-component state, such as the captured original value. It exposes the already-typed `component`.
+- `ComponentNode<T : Component>` holds the per-component state. It exposes the already-typed `component`.
 
 An element must be a `NodeElement` or a parent declaration, and not both; an element of your own that is neither is refused when it is applied.
 
 `targetType` is the `Class` of the element's `T`: the most general component type the property needs, such as `Component::class.java` for any AWT component, `JComponent::class.java` for an accessible name or a border, or a widget class for a widget-only property. The node's `component` is then typed `T`, and a component that is not a `T` is rejected when the element is applied.
 
+A node changes a shared component property only by contributing it. Implement `PropertyModifierNode` on the node and call `set(descriptor, value)` in `applyProperties()`. The contribution takes its place in declaration order with every modifier and style that sets the same descriptor. [Node capabilities](MODIFIERS.md#node-capabilities) says what `set` and `get` do. Once the last contribution to a descriptor leaves, [Restore](#restore) applies, so the node captures and restores nothing. A write the node makes that a caller's listener may throw from goes through `ComponentNode`'s protected `report`, which hands the throw to the uncaught-exception handler instead of ending the modifier update.
+
 What each callback of the pair is for (see [Node lifecycle](MODIFIERS.md#node-lifecycle) for when each runs):
 
 - `NodeElement.create()` builds the node;
-- `ComponentNode.onAttach()` - **capture the component's existing value here** so it can be restored;
-- `NodeElement.update(node)` - **write the new value here**. A composition local read here runs it again (see [Node capabilities](MODIFIERS.md#node-capabilities));
+- `ComponentNode.onAttach()` - **register here** what the node adds to the component;
+- `NodeElement.update(node)` - **store the new value here**. A composition local read here runs it again (see [Node capabilities](MODIFIERS.md#node-capabilities));
 - `ComponentNode.onReset()` - **drop state tied to the old content here**;
-- `ComponentNode.onDetach()` - **restore the captured original here**: every property your write changed, not only the one the element is named for - a whole geometry covers each axis it spans - and list them all in `NodeElement.heldProperties`. Where you cannot restore them all, declare `NodeElement.restores`; see `RestorePolicy` for each option.
+- `ComponentNode.onDetach()` - **remove here** what `onAttach` registered.
 
-Two declarations let core do the capture, the restore and the ordering for a write that lands on something no property declaration names. `NodeElement.overwrites` lists `ComponentPropertyDescriptor`s: core captures each before `onAttach` and puts each back after `onDetach`, sharing the original by descriptor name with every other declaration of that name. `NodeElement.rewriteOn` lists bean properties whose change means something other than the element overwrote what it declared, such as a look and feel installing a caret of its own: while the node is attached, a change of any of them runs `update` again and then writes again the later declarations that hold a property the element holds (`heldProperties`) or overwrites, or one that a declaration so written holds, so they keep their precedence. A later declaration holding none of those is not written, so a value changed from outside stays; a style writes again only its own entries that qualify. An element that declares `rewriteOn` is ordered with the others that do, so an earlier declaration does not answer a change that a later declaration's write announced; its `update` and `onDetach` are part of that order, and the node, which is kept, tells a first `update` from a replay by its own state. Both lists are read once, when the node attaches. Override `ComponentNode.shouldRewrite(event)` to replay only for the changes of those properties that warrant it; it defaults to accepting every one, and it inspects the event without changing the component. A write to a component that a caller's listener may throw from goes through the node's protected `report`, which hands the throw to the uncaught-exception handler instead of ending the pass.
-
-The element below targets `JComponent`, so the node reads its already-typed `component` without casting:
+The element below targets `JComponent` and contributes an accessible name:
 
 <!--- INCLUDE .*styles-03.*
+import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
+import org.jetbrains.compose.swing.modifier.ComponentPropertyScope
+import org.jetbrains.compose.swing.modifier.PropertyModifierNode
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.stylePropertyOf
@@ -192,15 +195,20 @@ import javax.swing.JComponent
 -->
 
 ```kotlin
-private class AccessibleNameNode : SwingModifier.ComponentNode<JComponent>() {
-    private var original: String? = null
+private val AccessibleNameDescriptor =
+    ComponentPropertyDescriptor<JComponent, String?>(
+        name = "accessibleName",
+        read = { it.accessibleContext.accessibleName },
+        write = { component, value -> component.accessibleContext.accessibleName = value },
+    )
 
-    override fun onAttach() {
-        original = component.accessibleContext.accessibleName
-    }
+private class AccessibleNameNode :
+    SwingModifier.ComponentNode<JComponent>(),
+    PropertyModifierNode {
+    var text: String? = null
 
-    override fun onDetach() {
-        component.accessibleContext.accessibleName = original
+    override fun ComponentPropertyScope.applyProperties() {
+        set(AccessibleNameDescriptor, text)
     }
 }
 
@@ -209,14 +217,12 @@ private data class AccessibleNameElement(
 ) : SwingModifier.NodeElement<JComponent, AccessibleNameNode>() {
     override val name: String get() = "accessibleName"
 
-    override val declaredValues: Map<String, Any?> get() = mapOf("text" to text)
-
     override val targetType: Class<JComponent> get() = JComponent::class.java
 
     override fun create(): AccessibleNameNode = AccessibleNameNode()
 
     override fun update(node: AccessibleNameNode) {
-        node.component.accessibleContext.accessibleName = text
+        node.text = text
     }
 }
 
@@ -227,7 +233,7 @@ fun ComponentStyleScope.accessibleName(text: String?): Unit = AccessibleNameProp
 
 <!--- KNIT example-styles-03.kt -->
 
-`name` and `declaredValues` are shown in error messages and in inspection tools (see [Reading the chain a component carries](INSPECTING-COMPOSITIONS.md#reading-the-chain-a-component-carries)). By default `name` is the class name and `declaredValues` is empty; override both when the element carries a value worth showing. `key`, not `name`, decides which slot an element takes. Leave a callback out of `declaredValues` unless showing it says something - a lambda renders as its class.
+`name` is shown in error messages and in inspection tools (see [Reading the modifier a component carries](INSPECTING-COMPOSITIONS.md#reading-the-modifier-a-component-carries)). By default it is the class name. `declaredValues` is shown the same way; override it with the values worth showing, and leave a callback out unless showing it says something, because a lambda renders as its class.
 
 ## Components that take a style
 
@@ -529,11 +535,13 @@ A style kind can apply a key declared for its own scope or for any scope it exte
 
 ## Resolution order and precedence
 
-The last write of a property wins. Values are declared in this order:
+The last declaration of a property wins, whether it comes from a style, from `SwingModifier.property` or from an element's `PropertyModifierNode`. A modifier's declarations come in modifier order, and the `style` parameter comes after them. Style values are declared in this order:
 
 1. the component's default style, in the order it is written. Where the default style applies a key, the styles ancestors provided for that key apply at that point, farthest provider first;
 2. the style the caller passes;
 3. each style local that an ancestor set, that the component has, and that the component's own style did not set: the value of the nearest ancestor that set it. A value of `null` is not applied.
+
+Within one style, the values set through a descriptor are written before the elements of element-backed `stylePropertyOf` properties, each group in the order the style declares it.
 
 The component's own style therefore always wins over inheritance. A property the caller's style stops setting, while an ancestor still publishes it, takes the inherited value, not its original one.
 
@@ -551,11 +559,11 @@ A style runs again, and only then, when:
 - the component, or a component above it, moves under another parent, or a style is added above it;
 - a static composition local where the component was declared changes its value, or a local starts or stops being provided there. A modifier that reads composition locals follows the same rule: see [Node capabilities](MODIFIERS.md#node-capabilities).
 
-A recomposition that declares an equal style does not run it, and neither does a frame. Two styles are equal when the same `kind` and the same state instance come with an equal `style`. A style that is not equal runs again. A property whose value did not change can still be written again, so that the declaration order keeps holding; a setter must accept being called again with the value it already wrote. To keep a style equal across recompositions, keep it in a top-level `val` or `remember` it. Read snapshot state inside the style to update it without recomposition or a new style instance. The `Player` example instead takes a plain Boolean input: changing it recomposes the caller and runs the style again, even when the style instance is unchanged and does not read `isPlaying`.
+A recomposition that declares an equal style does not run it, and neither does a frame. Two styles are equal when the same `kind` and the same state instance come with an equal `style`. A style that is not equal runs again. An unchanged property can still be written when an earlier setter changes it: with `width(w)` followed by `size(d)`, a change to `width` is followed by the same `size(d)` write, so the later declaration still wins. Setters must accept a repeated value. To keep a style equal across recompositions, keep it in a top-level `val` or `remember` it. Read snapshot state inside the style to update it without recomposition or a new style instance. The `Player` example instead takes a plain Boolean input: changing it recomposes the caller and runs the style again, even when the style instance is unchanged and does not read `isPlaying`.
 
 ## Restore
 
-The first time a style sets a property, the component's value for it is captured. A property that leaves the style is set back to that captured value, and so is every property of the style when the component is released, reused or deactivated. The captured value is the one the component showed before the style wrote it.
+A property that no style, modifier or element sets any more gets back what its descriptor says: by default the value the component showed before the first of them set it, or nothing, leaving the component as it is. This also holds for every property of the style when the component is released, reused or deactivated. A property another declaration still sets takes that declaration's value instead.
 
 <!--- INCLUDE .*styles-07.*
 import androidx.compose.runtime.Composable
@@ -577,7 +585,7 @@ fun CompactRating() {
 
 While `compact` is `true` the rating shows one star. When it turns `false`, `stars` is no longer set, and the component gets back the value it held before the style wrote it. Nothing recomposed to do this: the style read `compact`, so the change ran it.
 
-The restore options of the property govern it, as they do for `property` in a modifier: `restores` names the value the property held when the style found it, and `rewriteOn` and `alsoOverwrites` cover a look and feel that derives other properties from the write. A property that a modifier and a style both write gets its original back once neither writes it. Where both rewrite on one property, the style writes last, so its value is the one in effect.
+What a property gives back is a fact of its descriptor, the same for every style, modifier and element that sets it; see [A property the look and feel decides](CUSTOM-COMPONENTS.md#a-property-the-look-and-feel-decides). For a value set directly on the component, see [Order and merge](MODIFIERS.md#order-and-merge).
 
 ## Properties that do not cascade
 

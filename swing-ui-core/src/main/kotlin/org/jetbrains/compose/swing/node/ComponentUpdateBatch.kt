@@ -2,8 +2,6 @@
 package org.jetbrains.compose.swing.node
 
 import org.jetbrains.compose.swing.core.beginSection
-import org.jetbrains.compose.swing.modifier.ModifierPartition
-import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.SwingModifierState
 import org.jetbrains.compose.swing.util.fastForEach
 import java.awt.Container
@@ -63,20 +61,8 @@ internal class ComponentUpdateBatch {
      */
     internal val changedGroups = ChangedGroups()
 
-    /**
-     * The modifier state whose chain a modifier pass is diffing against [diffingDeclaration], `null` while no pass
-     * runs. A pass restores the values it found when it ends, whichever way it ends.
-     */
+    /** The modifier state being updated, or null outside a modifier update. */
     var diffingState: SwingModifierState? = null
-
-    /**
-     * The [ModifierPartition.positional] the pass diffing [diffingState] is applying, from the point the standing
-     * records are matched to it until the [order][org.jetbrains.compose.swing.modifier.NodeRecords.DeclarationOrder]
-     * commits them. Meanwhile each family of [SwingModifierState.records] holds the records this declares in
-     * its order, followed by any it does not declare until they leave, and the two families are not interleaved
-     * as this declares them.
-     */
-    var diffingDeclaration: List<SwingModifier.Element>? = null
 
     /**
      * Opens the section, first discarding what an earlier batch left behind. Called from the applier's

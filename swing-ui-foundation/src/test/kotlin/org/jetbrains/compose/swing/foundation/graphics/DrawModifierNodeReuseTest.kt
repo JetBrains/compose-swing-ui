@@ -86,8 +86,6 @@ private class MovedDraw(
 ) : SwingModifier.NodeElement<JComponent, MovedDrawNode>() {
     override val declaredValues: Map<String, Any?> get() = mapOf("reused" to reused)
 
-    override val additive: Boolean get() = true
-
     override val targetType: Class<JComponent> get() = JComponent::class.java
 
     override fun create(): MovedDrawNode = reused ?: MovedDrawNode()

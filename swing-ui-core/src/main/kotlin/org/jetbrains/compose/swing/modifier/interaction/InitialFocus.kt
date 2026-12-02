@@ -27,7 +27,6 @@ public fun SwingModifier.initialFocus(): SwingModifier = this then InitialFocusE
 private object InitialFocusElement : SwingModifier.NodeElement<Component, InitialFocusElement.Node>() {
     override val name: String get() = "initialFocus"
     override val targetType: Class<Component> get() = Component::class.java
-    override val additive: Boolean get() = true
 
     override fun create(): Node = Node()
 

@@ -317,7 +317,6 @@ class KeyTest {
 
         override val name: String get() = "caret"
 
-        /** A caret is where the component's own is handed over; where it stood is the caret's, not the slot's. */
         override val restores: RestorePolicy get() = RestorePolicy.None
 
         override fun create(): Node = Node(caret)

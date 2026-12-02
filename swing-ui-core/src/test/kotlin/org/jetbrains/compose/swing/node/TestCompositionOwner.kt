@@ -14,8 +14,9 @@ import kotlin.coroutines.CoroutineContext
  */
 internal class TestCompositionOwner internal constructor(
     coordinator: AfterValidationCoordinator,
+    override val diagnostics: SwingCompositionDiagnostics? = null,
 ) : SwingCompositionOwner {
-    constructor() : this(sharedAfterValidationCoordinator)
+    constructor(diagnostics: SwingCompositionDiagnostics? = null) : this(sharedAfterValidationCoordinator, diagnostics)
 
     override val snapshotObserver: OwnerSnapshotObserver =
         OwnerSnapshotObserver { onChanged -> deliverSnapshotChanges(onChanged) }
@@ -49,8 +50,6 @@ internal class TestCompositionOwner internal constructor(
     override fun settleNow(): Unit = Unit
 
     override val updateBatch: ComponentUpdateBatch = ComponentUpdateBatch()
-
-    override val diagnostics: SwingCompositionDiagnostics? = null
 
     /**
      * A job of its own, so a node's `coroutineScope` cancels independently of this owner's lifetime.

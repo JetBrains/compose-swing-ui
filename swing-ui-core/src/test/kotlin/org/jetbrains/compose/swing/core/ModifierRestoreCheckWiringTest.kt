@@ -29,22 +29,22 @@ class ModifierRestoreCheckWiringTest {
     @Test
     fun aRestoreLeftUndoneInTheTestsOwnCompositionIsReported() = runComposeSwingTest {
         var declared by mutableStateOf(true)
-        setContent { NamedLabel(declared) }
+        setContent { UnrestoredLabel(declared) }
 
         declared = false
-        assertReportsTheUnrestoredName { awaitIdle() }
+        assertReportsTheUnrestoredInsets { awaitIdle() }
     }
 
     @Test
     fun aRestoreLeftUndoneInACellRenderersCompositionIsReported() = runComposeSwingTest {
         var declared by mutableStateOf(true)
         setContent {
-            ListBox(items = listOf("row")) { item -> NamedLabel(declared, item) }
+            ListBox(items = listOf("row")) { item -> UnrestoredLabel(declared, item) }
         }
         awaitIdle()
 
         declared = false
-        assertReportsTheUnrestoredName { awaitIdle() }
+        assertReportsTheUnrestoredInsets { awaitIdle() }
     }
 
     @Test
@@ -52,12 +52,12 @@ class ModifierRestoreCheckWiringTest {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
         var declared by mutableStateOf(true)
         setContent {
-            Window(onCloseRequest = {}, visible = false) { NamedLabel(declared) }
+            Window(onCloseRequest = {}, visible = false) { UnrestoredLabel(declared) }
         }
         awaitIdle()
 
         declared = false
-        assertReportsTheUnrestoredName { awaitIdle() }
+        assertReportsTheUnrestoredInsets { awaitIdle() }
     }
 
     @Test
@@ -100,11 +100,11 @@ class CellValueFailure(
     message: String,
 ) : RuntimeException(message)
 
-/** A label carrying [UnrestoredName] while [declared], and nothing once it is not. */
+/** A label carrying [UnrestoredInsets] while [declared], and nothing once it is not. */
 @Composable
-private fun NamedLabel(
+private fun UnrestoredLabel(
     declared: Boolean,
     text: String = "target",
 ) {
-    Label(text, modifier = if (declared) SwingModifier then UnrestoredName() else SwingModifier)
+    Label(text, modifier = if (declared) SwingModifier then UnrestoredInsets() else SwingModifier)
 }

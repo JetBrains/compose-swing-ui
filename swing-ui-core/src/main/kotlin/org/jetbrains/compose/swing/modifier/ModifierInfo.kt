@@ -8,10 +8,10 @@ import java.awt.Component
  * Identifies one installed modifier or style property declaration.
  *
  * Compare instances by reference: the same instance identifies the declaration from its first write to its
- * restore.
+ * restore. Retain the instance for identity tracking until restoration.
  *
  * Read the properties on the event dispatch thread, inside the callback that supplied this instance and before
- * invoking its action. Retain the instance for identity tracking until restoration.
+ * invoking its action. The same instance is kept for the declaration's lifetime, through its restore.
  */
 @InternalSwingUiApi
 public interface ModifierInfo {
@@ -19,5 +19,5 @@ public interface ModifierInfo {
     public val component: Component
 
     /** The element currently assigned to this declaration. */
-    public val modifier: SwingModifier.NodeElement<*, *>
+    public val modifier: SwingModifier.Element
 }

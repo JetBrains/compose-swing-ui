@@ -612,8 +612,7 @@ private inline fun TreeNode(
 
 /**
  * Folds in the tree's structure, and the settling of its declarations, as one element behind the listeners
- * the modifier declares before it. The element is additive, since a modifier diffs its keyed elements
- * before its additive ones: only an additive element is applied after the listeners it follows in the modifier.
+ * the modifier declares before it.
  *
  * [content] is what the structure is keyed on: where it differs from the one the tree holds, [install] gives
  * the tree the new structure and applies the declarations with it. [due] stands for the selection
@@ -634,19 +633,14 @@ private class TreeContentElement(
 ) : SwingModifier.NodeElement<JTree, TreeContentNode>() {
     override val targetType: Class<JTree> get() = JTree::class.java
 
-    override val additive: Boolean get() = true
-
     /** [due] is a token standing for a change, not something a reader declared, so it is left out. */
     override val declaredValues: Map<String, Any?> get() = mapOf("content" to content)
 
-    /** The model and the selection the tree stands on are content the next declaration replaces. */
     override val restores: RestorePolicy get() = RestorePolicy.None
 
     override fun create(): TreeContentNode = TreeContentNode()
 
     override fun update(node: TreeContentNode) {
-        // An additive element is refreshed on every diff of its modifier, so a pass with nothing to do here
-        // builds nothing.
         val structureChanged = node.installed != content
         if (!structureChanged && due == null) return
         val declarations = declarations()

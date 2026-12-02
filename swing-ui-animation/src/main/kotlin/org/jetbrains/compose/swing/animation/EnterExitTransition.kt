@@ -1310,8 +1310,6 @@ internal class VeilModifierElement(
 ) : SwingModifier.NodeElement<JComponent, VeilModifierNode>() {
     override val targetType: Class<JComponent> get() = JComponent::class.java
 
-    override val additive: Boolean get() = true
-
     override val name: String get() = "veil"
 
     override fun create(): VeilModifierNode = VeilModifierNode(block, contentBox)

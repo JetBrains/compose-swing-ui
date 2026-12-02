@@ -214,11 +214,27 @@ class OnSizeChangedSwingTest {
         }
 
     @Test
+    fun aThrowingInitialSizeCallbackFailsTheModifierApplication() =
+        runComposeSwingTest {
+            val failure =
+                assertFailsWith<IllegalStateException> {
+                    setContent {
+                        SwingNode(
+                            factory = { InitialZeroExtentPanel() },
+                            modifier = SwingModifier.onSizeChanged { error("initial size callback failed") },
+                        )
+                    }
+                }
+            assertEquals("initial size callback failed", failure.message)
+        }
+
+    @Test
     fun throwingCallbacksAreReportedAndNeitherKeepsTheOtherFromReporting() =
         runComposeSwingTest {
             val sizes = mutableListOf<Dimension>()
             val placements = mutableListOf<Rectangle>()
             var extent by mutableStateOf(10)
+            var throws = false
             setContent {
                 // Resized in place: a move would give the report after the throwing one a second event to
                 // catch up on.
@@ -230,10 +246,10 @@ class OnSizeChangedSwingTest {
                                 .layer(JLayeredPane.DEFAULT_LAYER)
                                 .onSizeChanged {
                                     sizes += it
-                                    error("sized")
+                                    if (throws) error("sized")
                                 }.onPlaced {
                                     placements += it
-                                    error("placed")
+                                    if (throws) error("placed")
                                 },
                         style = {
                             location(0, 0)
@@ -243,13 +259,20 @@ class OnSizeChangedSwingTest {
                 }
             }
             awaitIdle()
+            sizes.clear()
+            placements.clear()
+            throws = true
             extent = 20
             val atResize = assertFailsWith<IllegalStateException> { awaitIdle() }
             val reported = listOf(atResize) + atResize.suppressed
 
-            assertEquals(sizes.size + placements.size, reported.size, "each throw is reported and none escapes")
-            assertEquals(Dimension(20, 20), sizes.last(), "onSizeChanged reports after onPlaced threw")
-            assertEquals(Dimension(20, 20), placements.last().size, "onPlaced reports after onSizeChanged threw")
+            assertEquals(listOf("placed", "sized"), reported.map { it.message }.sortedBy { it })
+            assertEquals(listOf(Dimension(20, 20)), sizes, "onSizeChanged reports even if onPlaced throws")
+            assertEquals(
+                listOf(Dimension(20, 20)),
+                placements.map { it.size },
+                "onPlaced reports even if onSizeChanged throws",
+            )
         }
 
     @TestFactory

@@ -59,14 +59,20 @@ class MenuNodeTest {
                     modifier = SwingModifier.styleable { background(color) },
                     update = { set(Unit) { background = Color.RED } },
                 )
+                MenuNode(
+                    factory = { JMenuItem("Save") },
+                    modifier = SwingModifier.styleable { background(Color.BLUE) },
+                )
             }
 
         val item = popup.getComponent(0) as JMenuItem
+        val other = popup.getComponent(1) as JMenuItem
         assertEquals(Color.BLUE, item.background, "the chain overrides what the update block wrote")
 
         color = Color.GREEN
         awaitIdle()
         assertEquals(Color.GREEN, item.background, "a changed chain reaches the widget")
+        assertEquals(Color.BLUE, other.background, "a sibling whose modifier did not change stays blue")
     }
 
     @Test

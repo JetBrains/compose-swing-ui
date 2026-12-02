@@ -28,6 +28,7 @@ import org.jetbrains.compose.swing.core.RootForTest
 import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
 import org.jetbrains.compose.swing.core.SwingUiSettings
 import org.jetbrains.compose.swing.core.setLifecycleOwner
+import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.ModifierInfo
 import org.jetbrains.compose.swing.setContent
 import org.jetbrains.compose.swing.test.interaction.MouseState
@@ -543,10 +544,37 @@ internal class ComposeSwingTestImpl(
                 write: () -> Unit,
             ) = checks.foldRight(write) { check, inner -> { check.declaring(info, inner) } }()
 
+            override fun <V> declaringProperty(
+                info: ModifierInfo,
+                descriptor: ComponentPropertyDescriptor<*, V>,
+                write: () -> Unit,
+            ) = checks.foldRight(write) { check, inner -> { check.declaringProperty(info, descriptor, inner) } }()
+
             override fun restoring(
                 info: ModifierInfo,
                 restore: () -> Unit,
             ) = checks.foldRight(restore) { check, inner -> { check.restoring(info, inner) } }()
+
+            override fun <V> restoringProperty(
+                info: ModifierInfo,
+                descriptor: ComponentPropertyDescriptor<*, V>,
+                original: V,
+                read: () -> V,
+                restore: () -> Unit,
+            ) = checks.foldRight(restore) { check, inner ->
+                { check.restoringProperty(info, descriptor, original, read, inner) }
+            }()
+
+            override fun <V> releasingProperty(
+                info: ModifierInfo,
+                descriptor: ComponentPropertyDescriptor<*, V>,
+            ) {
+                checks.forEach { it.releasingProperty(info, descriptor) }
+            }
+
+            override fun afterModifierUpdate(component: Component) {
+                checks.forEach { it.afterModifierUpdate(component) }
+            }
 
             override fun onRootForTestCreated(root: RootForTest) = rootRegistry.onRootForTestCreated(root)
 

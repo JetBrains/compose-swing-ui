@@ -109,11 +109,13 @@ Listeners are exposed through the modifier system, where the form a caller decla
 
 ## Styling and configuration with modifiers
 
-`SwingModifier` is the Compose-shaped way to configure a component: layout hints, decoration, keyboard and interaction wiring, data transfer, and listeners are expressed as modifier elements declared on a component. The properties of the component itself, such as its colors, font and sizes, are set by its [style](#styles) instead. How a component's own elements combine with the caller's, and how a modifier is matched across passes, is described in [Order and merge](MODIFIERS.md#order-and-merge).
+`SwingModifier` is the Compose-shaped way to configure a component: layout hints, decoration, keyboard and interaction wiring, data transfer, and listeners are expressed as modifier elements declared on a component. The properties of the component itself, such as its colors, font and sizes, are set by its [style](#styles) instead. See how [modifier declarations combine](MODIFIERS.md#order-and-merge) and which [nodes keep their state on recomposition](MODIFIERS.md#updating-on-recomposition).
 
 Closed sets of Swing integer (and a few string) constants - scrollbar policies, orientations, selection modes, and the like - are exposed as typed constant sets. A parameter that takes one of these accepts exactly the values the wrapped Swing API expects, so an unintended value is flagged in the IDE while the value passed at runtime is the plain Swing constant.
 
 Where an element takes over behavior a widget already has, it takes over only what it declares. Data transfer is the clearest case: a component's export and its import are separate. Declaring `draggable` or `clipboard` decides what the component exports; declaring `dropTarget` or `clipboard` decides what it imports, and every drop and paste that reaches it. Whichever direction is left undeclared is left to the component, so a widget that ships an import of its own - a text component's paste - still performs it beside a declared export, and the actions a source offers stay the ones it offers on its own beside a declared import. Removing the last such element restores the component's own behavior.
+
+A component property that has a `ComponentPropertyDescriptor`, such as `background` or `toolTipText`, is set with `SwingModifier.property(descriptor, value)` or by a custom modifier node; see [Order and merge](MODIFIERS.md#order-and-merge) and [Node capabilities](MODIFIERS.md#node-capabilities). What a property gives back when nothing sets it is in [Restore](STYLES.md#restore).
 
 ---
 
@@ -125,7 +127,7 @@ A `SwingStyle` sets the properties of one component. A component takes it as its
 
 A style runs outside composition, on the event dispatch thread, when the component attaches, when its style, kind or state input changes, or when snapshot state it reads changes. Recomposition with an equal style declaration and an unchanged state input does not run it again, and neither does a frame. A change to a plain Boolean input runs the style again even if the style does not read that input.
 
-The last write of a property wins. Descriptor-backed properties are written before custom elements, with declaration order within each group. When a style stops setting a property, its restore policy determines the restored value; by default, this is the component's value before styling.
+When several declarations set one property, the last one in declaration order wins; see [Restore](STYLES.md#restore) for what a property gets back when none is left.
 
 ### Descendants and updates
 
@@ -151,14 +153,15 @@ For one property, from lowest to highest:
 
 ```text
 component factory / look and feel
-< SwingNode or MenuNode update
 < nested styles for AllComponents, farthest provider first
 < nested styles for the component's kind key, farthest provider first
 < the rest of the kind's default style
 < the caller's style
 ```
 
-A style local fills only a property that none of these set. Where a modifier element and a style write one widget property, the style's value wins. A nested style takes precedence over inheritance, so a `foreground` provided for `AllComponents` by a far ancestor beats a nearer container's local `foreground`.
+For an `update` block and a style that write one property, see [Order and merge](MODIFIERS.md#order-and-merge).
+
+A style local fills only a property that none of these set. Where a modifier element and a style write one widget property, the one declared last wins. A nested style takes precedence over inheritance, so a `foreground` provided for `AllComponents` by a far ancestor beats a nearer container's local `foreground`.
 
 Kind keys are opt-in. `enabled`, `cursor`, `background` and `opaque` have no default that cascades to every descendant: a disabled section is `provideNestedStyle(AllComponents) { enabled(false) }`, and a card surface names the kinds it colors, so a button keeps its look and feel's face. A change that a nested block reads recomposes nothing; it resolves again only the components that ran the block.
 

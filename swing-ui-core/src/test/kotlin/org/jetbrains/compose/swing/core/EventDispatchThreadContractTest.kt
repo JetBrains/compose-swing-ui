@@ -348,7 +348,6 @@ class EventDispatchThreadContractTest {
         private val onCreate: (ObservingProbeNode) -> Unit,
     ) : SwingModifier.NodeElement<JPanel, ObservingProbeNode>() {
         override val targetType: Class<JPanel> get() = JPanel::class.java
-        override val additive: Boolean get() = true
 
         override fun create(): ObservingProbeNode = ObservingProbeNode().also(onCreate)
 

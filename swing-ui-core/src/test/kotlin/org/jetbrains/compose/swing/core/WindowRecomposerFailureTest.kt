@@ -212,8 +212,6 @@ class WindowRecomposerFailureTest {
         SwingModifier.NodeElement<JComponent, SwingModifier.ComponentNode<JComponent>>() {
         override val targetType: Class<JComponent> get() = JComponent::class.java
 
-        override val additive: Boolean get() = true
-
         override fun create(): SwingModifier.ComponentNode<JComponent> = SwingModifier.ComponentNode()
 
         override fun update(node: SwingModifier.ComponentNode<JComponent>) = Unit
@@ -227,8 +225,6 @@ class WindowRecomposerFailureTest {
     private class TextFieldOnlyElement :
         SwingModifier.NodeElement<JTextField, SwingModifier.ComponentNode<JTextField>>() {
         override val targetType: Class<JTextField> get() = JTextField::class.java
-
-        override val additive: Boolean get() = true
 
         override fun create(): SwingModifier.ComponentNode<JTextField> = SwingModifier.ComponentNode()
 

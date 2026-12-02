@@ -570,8 +570,6 @@ private class BoxReading {
 
     val element: SwingModifier.NodeElement<Container, ReadingNode> =
         object : SwingModifier.NodeElement<Container, ReadingNode>() {
-            override val additive: Boolean get() = true
-
             override val targetType: Class<Container> get() = Container::class.java
 
             override fun create(): ReadingNode = ReadingNode(this@BoxReading)

@@ -10,17 +10,30 @@ import java.awt.Component
  * value drives the component at a time; [onDetach] releases whatever is still bound.
  */
 internal class BindingNode<C : Component, B : Any>(
-    private val attach: (value: B, component: C) -> Unit,
-    private val detach: (value: B, component: C) -> Unit,
+    private var attach: (value: B, component: C) -> Unit,
+    private var detach: (value: B, component: C) -> Unit,
 ) : SwingModifier.ComponentNode<C>() {
-    /** The bound value; assign from the owning element's `update` with its latest value. */
-    var value: B? = null
+    /** The bound value; [bind] assigns it with the owning element's latest value. */
+    private var value: B? = null
         set(next) {
             if (next === field) return
             field?.let { detach(it, component) }
             field = next
             next?.let { attach(it, component) }
         }
+
+    fun bind(
+        value: B,
+        attach: (value: B, component: C) -> Unit,
+        detach: (value: B, component: C) -> Unit,
+    ) {
+        if (this.attach !== attach || this.detach !== detach) {
+            this.value = null
+            this.attach = attach
+            this.detach = detach
+        }
+        this.value = value
+    }
 
     override fun onDetach() {
         value = null
@@ -35,40 +48,36 @@ internal class BindingNode<C : Component, B : Any>(
  * *same* value and callbacks - identity, matching what [BindingNode] rebinds on: an equal-looking
  * replacement is still a different value to give the component over to.
  */
-internal class BindingElement<C : Component, B : Any>(
-    override val targetType: Class<C>,
+internal abstract class BindingElement<C : Component, B : Any>(
     override val name: String,
     private val value: B,
     private val attach: (value: B, component: C) -> Unit,
     private val detach: (value: B, component: C) -> Unit,
 ) : SwingModifier.NodeElement<C, BindingNode<C, B>>() {
-    override val key: Any get() = attach.javaClass
-
     /** A component holds one value of a binding; a second, different one in the same chain is refused. */
     override val allowsRedeclaration: Boolean get() = false
 
     override val declaredValues: Map<String, Any?> get() = mapOf(name to value)
 
-    /** A binding hands the component over to a value; what it leaves behind is what drove it last. */
     override val restores: RestorePolicy get() = RestorePolicy.None
 
     override fun create(): BindingNode<C, B> = BindingNode(attach, detach)
 
     override fun update(node: BindingNode<C, B>) {
-        node.value = value
+        node.bind(value, attach, detach)
     }
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is BindingElement<*, *>) return false
-        if (targetType != other.targetType) return false
+        if (javaClass !== other.javaClass) return false
         if (value !== other.value) return false
         if (attach !== other.attach) return false
         return detach === other.detach
     }
 
     override fun hashCode(): Int {
-        var result = targetType.hashCode()
+        var result = javaClass.hashCode()
         result = 31 * result + System.identityHashCode(value)
         result = 31 * result + System.identityHashCode(attach)
         result = 31 * result + System.identityHashCode(detach)
@@ -87,23 +96,24 @@ internal class BindingElement<C : Component, B : Any>(
  * component the node is attached to, so a value that has since been bound to another component is
  * left driving that one. A `null` [value] declares no binding at all.
  *
- * One binding builder must declare exactly one [attach] callback (call this exactly once per builder):
- * that callback's class is the binding's last-wins slot, so every application of one builder shares a
- * slot while distinct builders stay independent. Within one modifier chain or one style block, a second,
- * different declaration of the same binding throws [IllegalStateException]; across chains and style
- * blocks, the later declaration still wins.
+ * Call [binding] once per builder so each binding kind has its own element class. Within one modifier
+ * or style block, a second, different declaration of the same kind fails.
  *
- * [target] is the component type the binding requires; [attach] and [detach] receive it already typed,
- * and a component that is not a [target] is rejected at apply with a clear error.
+ * The target type [C] is checked before either callback runs.
  *
  * Publish the component through `binding` when a caller must reach it - the holder is a handle the
  * caller owns and drives. When the only reader is the component's own composable, have the node act
  * on the component itself instead of publishing it.
  */
-internal fun <C : Component, B : Any> SwingModifier.binding(
-    target: Class<C>,
+internal inline fun <reified C : Component, B : Any> SwingModifier.binding(
     name: String,
     value: B?,
-    attach: (value: B, component: C) -> Unit,
-    detach: (value: B, component: C) -> Unit,
-): SwingModifier = if (value == null) this else this then BindingElement(target, name, value, attach, detach)
+    noinline attach: (value: B, component: C) -> Unit,
+    noinline detach: (value: B, component: C) -> Unit,
+): SwingModifier {
+    if (value == null) return this
+    return this then
+        object : BindingElement<C, B>(name, value, attach, detach) {
+            override val targetType: Class<C> get() = C::class.java
+        }
+}

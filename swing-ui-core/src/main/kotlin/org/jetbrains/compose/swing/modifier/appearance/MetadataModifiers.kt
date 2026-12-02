@@ -5,10 +5,13 @@ package org.jetbrains.compose.swing.modifier.appearance
 
 import org.jetbrains.compose.swing.annotations.InternalSwingUiApi
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
-import org.jetbrains.compose.swing.modifier.PropertyNode
+import org.jetbrains.compose.swing.modifier.DescriptorOptions
+import org.jetbrains.compose.swing.modifier.PropertyElement
+import org.jetbrains.compose.swing.modifier.PropertySlotKey
 import org.jetbrains.compose.swing.modifier.RestorePolicy
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.property
+import org.jetbrains.compose.swing.modifier.samePropertyValue
 import org.jetbrains.compose.swing.util.Key
 import org.jetbrains.compose.swing.util.get
 import org.jetbrains.compose.swing.util.set
@@ -66,10 +69,8 @@ private val TestTagProperty =
  * entry, and removing the declaration puts back the value the component carried before. Requires a
  * `JComponent` target.
  *
- * A look and feel may derive other properties from this entry; removing the declaration restores the
- * entry, not what was derived from it. A declaration of the same key and value as the pass before is
- * reused rather than written again, since writing the value already standing announces nothing for a
- * look and feel to answer. To have a derivation run again, use
+ * A look and feel may derive other properties from this entry. Removing the declaration restores the
+ * entry. An unchanged declaration leaves the entry as it stands. To run a derivation again, use
  * [org.jetbrains.compose.swing.modifier.key].
  *
  * @param key the property key, matched by equality.
@@ -81,54 +82,71 @@ private val TestTagProperty =
 public fun SwingModifier.clientProperty(
     key: Any,
     value: Any?,
-): SwingModifier =
-    this then
-        ClientPropertyElement(key, value)
+): SwingModifier = this then ClientPropertyElement(key, value)
 
 /**
- * A client-property entry. The slot and the original value both use a client-property key,
- * so a bean property and a client property with the same name can coexist.
+ * A client-property declaration, which holds only its key and value: the descriptor is built when a node first
+ * contributes and passed on to the node's later declarations, so an update allocates no more than the element.
  */
 private class ClientPropertyElement(
     private val propertyKey: Any,
-    private val declared: Any?,
-) : SwingModifier.NodeElement<JComponent, PropertyNode<JComponent, Any?>>() {
-    override val targetType: Class<JComponent> get() = JComponent::class.java
+    value: Any?,
+) : PropertyElement<Any?>(value, null) {
+    private var built: ComponentPropertyDescriptor<JComponent, Any?>? = null
+    private var slot: PropertySlotKey? = null
+
+    override val descriptor: ComponentPropertyDescriptor<JComponent, Any?>
+        get() = built ?: clientPropertyDescriptor(propertyKey).also { built = it }
+
+    override val slotKey: PropertySlotKey get() = slot ?: PropertySlotKey.Client(propertyKey).also { slot = it }
 
     override val name: String get() = "clientProperty"
 
-    override val key: Any = ClientPropertyKey(propertyKey)
-
     override val restores: RestorePolicy get() = RestorePolicy.DeclaredPropertyOnly
 
-    /** The key names the entry written, so it stands beside the value written under it. */
-    override val declaredValues: Map<String, Any?> get() = mapOf("key" to propertyKey, name to declared)
+    override val declaredValues: Map<String, Any?> get() = mapOf("key" to propertyKey, name to value)
 
-    override fun create(): PropertyNode<JComponent, Any?> =
-        PropertyNode(
-            key,
-            read = { it.getClientProperty(propertyKey) },
-            write = { component, value -> component.putClientProperty(propertyKey, value) },
-        )
+    override fun handlesComponent(componentClass: Class<*>): Boolean =
+        JComponent::class.java.isAssignableFrom(componentClass)
 
-    override fun update(node: PropertyNode<JComponent, Any?>) {
-        node.apply(declared)
+    override fun update(node: Node) {
+        val previous = node.element as? ClientPropertyElement
+        if (previous?.propertyKey == propertyKey) {
+            built = previous.built
+            slot = previous.slot
+        }
+        super.update(node)
     }
 
-    /** Two declarations of one key and one value are equal, so a modifier re-declaring the entry is reused. */
     override fun equals(other: Any?): Boolean =
-        other is ClientPropertyElement && propertyKey == other.propertyKey && declared == other.declared
+        if (other is ClientPropertyElement) {
+            propertyKey == other.propertyKey && samePropertyValue(value, other.value)
+        } else {
+            super.equals(other)
+        }
 
-    override fun hashCode(): Int = 31 * propertyKey.hashCode() + (declared?.hashCode() ?: 0)
+    override fun hashCode(): Int = 31 * propertyKey.hashCode() + value.hashCode()
 }
 
 /**
- * Keeps a client property and a bean property with the same name in separate modifier slots and original-value
- * captures. Swing reads and writes the entry under the caller's key.
+ * The property of the client-property entry [key] names. A client-property slot is the key itself, so
+ * declarations of one key share one slot whichever descriptor built them.
  */
-private data class ClientPropertyKey(
-    val key: Any,
-)
+private fun clientPropertyDescriptor(key: Any): ComponentPropertyDescriptor<JComponent, Any?> =
+    ComponentPropertyDescriptor(
+        name = "clientProperty",
+        targetType = JComponent::class.java,
+        read = { component -> component.getClientProperty(key) },
+        write = { component, value -> component.putClientProperty(key, value) },
+        slotKey = PropertySlotKey.Client(key),
+        options = ClientPropertyOptions,
+    )
+
+private val ClientPropertyOptions =
+    DescriptorOptions<JComponent, Any?>(
+        JComponent::class.java::isAssignableFrom,
+        restores = RestorePolicy.DeclaredPropertyOnly,
+    )
 
 private val NameProperty =
     ComponentPropertyDescriptor<Component, String?>(

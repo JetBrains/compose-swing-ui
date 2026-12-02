@@ -51,6 +51,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 private const val PANEL_TAG = "panel"
 
@@ -97,27 +98,21 @@ class AppearanceMetadataModifierTest {
     }
 
     @Test
-    fun aBorderRestoreFailureDuringMoveStillAppliesTheDeclarationInTheDestination() = runComposeSwingTest {
+    fun aBorderRestoreFailureDuringMoveInterruptsTheAttachmentAndNothingIsRolledBack() = runComposeSwingTest {
         val original = BorderFactory.createLineBorder(Color.BLUE, 7)
         val declaredBorder = BorderFactory.createEmptyBorder(1, 2, 3, 4)
         val failure = IllegalStateException("border restore listener failed")
-        var declared by mutableStateOf(true)
         val nested =
             composeInNestedComposition {
                 SwingNode(
                     factory = { JPanel().apply { border = original } },
                     modifier =
                         SwingModifier.testTag(PANEL_TAG) then
-                            (
-                                if (declared) {
-                                    SwingModifier.styleable(TestNodeKind) { border(declaredBorder) }
-                                } else {
-                                    SwingModifier
-                                }
-                            ),
+                            SwingModifier.styleable(TestNodeKind) { border(declaredBorder) },
                 )
             }
         val panel = onNodeWithTag(PANEL_TAG).fetch<JPanel>()
+        assertSame(declaredBorder, panel.border, "the border is installed before the move")
         var throwOnRestore = true
         panel.addPropertyChangeListener(
             "border",
@@ -132,12 +127,11 @@ class AppearanceMetadataModifierTest {
         nested.moveContentOut()
         val reported = assertFailsWith<IllegalStateException> { awaitIdle() }
 
-        assertSame(failure, reported, "the restoration failure is reported unchanged")
-        assertSame(declaredBorder, panel.border, "the moved declaration must still be applied in its new composition")
-
-        declared = false
-        awaitIdle()
-        assertSame(original, panel.border, "removing the declaration restores the border the component had")
+        // Recorded rule (parked-nodes-and-the-applier-index-space.md, "Rejected alternatives", line 231): the throw
+        // interrupts the attachment and nothing is rolled back, so the deferred index-space check reports the child
+        // still awaiting attachment.
+        assertTrue("still awaiting attachment" in reported.message.orEmpty(), reported.message)
+        assertSame(original, panel.border, "the border setter restores the original before notifying the listener")
         nested.dispose()
     }
 
@@ -193,6 +187,31 @@ class AppearanceMetadataModifierTest {
     }
 
     @Test
+    fun anEqualClientPropertyRedeclaredAcrossRecompositionsIsNotWrittenAgain() = runComposeSwingTest {
+        var version by mutableStateOf(0)
+        setContent {
+            Label("X", modifier = SwingModifier.clientProperty("counted", EqualValue("same")).name("version-$version"))
+        }
+        val label = onNodeOfType<JLabel>().fetch<JLabel>()
+        val first = label.getClientProperty("counted")
+        var changes = 0
+        label.addPropertyChangeListener("counted") { changes++ }
+
+        repeat(3) {
+            version++
+            awaitIdle()
+        }
+
+        assertEquals("version-3", label.name, "the recompositions should have reached the component")
+        assertSame(first, label.getClientProperty("counted"), "an equal re-declaration should not be written again")
+        assertEquals(0, changes, "an equal re-declaration should announce nothing")
+        val declared = SwingModifier.clientProperty("counted", EqualValue("same"))
+        val redeclared = SwingModifier.clientProperty("counted", EqualValue("same"))
+        assertEquals(declared, redeclared, "an equal re-declaration should be an equal modifier")
+        assertEquals(declared.hashCode(), redeclared.hashCode(), "equal modifiers should hash alike")
+    }
+
+    @Test
     fun borderTakesADeclaredBorderThatComparesEqualToTheOneInPlace() = runComposeSwingTest {
         var declared by mutableStateOf(ValueBorder(2), referentialEqualityPolicy())
         setContent { Label("label", style = { border(declared) }) }
@@ -209,7 +228,7 @@ class AppearanceMetadataModifierTest {
     }
 
     @Test
-    fun borderSurvivesANewDelegateInstallingAnEqualBorder() = runComposeSwingTest {
+    fun aNewDelegateInstallingAnEqualBorderStandsAsTheLatestWrite() = runComposeSwingTest {
         val declared = ValueBorder(2)
         val replacement = declared.copy()
         setContent {
@@ -229,7 +248,8 @@ class AppearanceMetadataModifierTest {
             },
         )
 
-        assertSame(declared, label.border, "the UI change should reapply the declared border instance")
+        // The delegate's write is the latest and nothing rewrites it: the slot already holds the declared border.
+        assertSame(replacement, label.border, "a delegate's explicit border write should stand")
     }
 
     @Test
@@ -479,6 +499,59 @@ class AppearanceMetadataModifierTest {
     }
 
     @Test
+    fun changingAClientPropertyKeyRestoresThePreviousEntry() = runComposeSwingTest {
+        var key by mutableStateOf<String?>("alpha")
+        setContent {
+            SwingNode(
+                factory = {
+                    JLabel("body").apply {
+                        putClientProperty("alpha", "original alpha")
+                        putClientProperty("beta", "original beta")
+                    }
+                },
+                modifier = key?.let { SwingModifier.clientProperty(it, "declared") } ?: SwingModifier,
+            )
+        }
+        val label = onNodeOfType<JLabel>()
+        label.assertProperty("declared") { getClientProperty("alpha") }
+        label.assertProperty("original beta") { getClientProperty("beta") }
+
+        key = "beta"
+        awaitIdle()
+        label.assertProperty("original alpha") { getClientProperty("alpha") }
+        label.assertProperty("declared") { getClientProperty("beta") }
+
+        key = null
+        awaitIdle()
+        label.assertProperty("original alpha") { getClientProperty("alpha") }
+        label.assertProperty("original beta") { getClientProperty("beta") }
+    }
+
+    @Test
+    fun twoDeclarationsOfOneClientPropertyKeyShareOneSlotAndRestoreTheOriginal() = runComposeSwingTest {
+        var declared by mutableStateOf(true)
+        setContent {
+            SwingNode(
+                factory = { JLabel("body").apply { putClientProperty("shared", "original") } },
+                modifier =
+                    if (declared) {
+                        SwingModifier.clientProperty("shared", "first").clientProperty("shared", "last")
+                    } else {
+                        SwingModifier
+                    },
+            )
+        }
+        val label = onNodeOfType<JLabel>()
+        label.assertProperty("last", "the later declaration should win the shared slot") { getClientProperty("shared") }
+
+        declared = false
+        awaitIdle()
+        label.assertProperty("original", "the entry the component carried should return once both leave") {
+            getClientProperty("shared")
+        }
+    }
+
+    @Test
     fun distinctClientPropertiesAreIndependentSlots() = runComposeSwingTest {
         setContent {
             Label("X", modifier = SwingModifier.clientProperty("k1", "v1").clientProperty("k2", "v2"))
@@ -602,3 +675,7 @@ class AppearanceMetadataModifierTest {
 private data class ValueBorder(
     val width: Int,
 ) : Border by EmptyBorder(width, width, width, width)
+
+private data class EqualValue(
+    val id: String,
+)

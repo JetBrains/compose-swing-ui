@@ -7,7 +7,6 @@ import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.layout.parentProtocolOf
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.modifier.applyDeclaredModifier
 import org.jetbrains.compose.swing.modifier.applyModifierDiff
 import org.jetbrains.compose.swing.modifier.visitDeclaredNodes
 import java.awt.Container
@@ -16,7 +15,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -25,14 +23,17 @@ import kotlin.test.assertTrue
  */
 class LayoutNodeApplicationFailureTest {
     @Test
-    fun aReplacementLayoutNodeThatFailsToCreateLeavesItsSlotHoldingTheAttachedNode() {
+    fun failingToCreateAReplacementDetachesTheOldSuffix() {
         val owner = TestCompositionOwner()
         val child = attachedChild(owner, JButton("child"))
-        val chain = mutableListOf<SwingModifier.Node>()
+        val originalNodes = mutableListOf<SwingModifier.Node>()
         val sightings = mutableListOf<String>()
         val events = mutableListOf<String>()
         child.declare(
-            listOf(ChainLayoutNodeElement("a", chain, sightings), ChainLayoutNodeElement("b", chain, sightings)),
+            listOf(
+                ChainLayoutNodeElement("a", originalNodes, sightings),
+                ChainLayoutNodeElement("b", originalNodes, sightings),
+            ),
         )
         sightings.clear()
 
@@ -40,21 +41,15 @@ class LayoutNodeApplicationFailureTest {
             child.declare(listOf(RecordingLayoutNodeElement("x", events), FailingLayoutNodeElement))
         }
 
-        assertEquals(listOf("onDetach a: 2 of 2"), sightings, "only the slot that was replaced detaches its node")
-        assertEquals(listOf("create(x)", "onAttach", "update(x)"), events)
-        val (replacement, kept) = child.layoutNodes()
-        assertTrue(replacement is RecordingLayoutNode && replacement.isAttached)
-        assertSame(chain[1], kept, "the slot whose replacement failed keeps its node")
-        assertTrue(kept.isAttached)
-        sightings.clear()
-        events.clear()
+        assertEquals(listOf("onDetach b: 2 of 2", "onDetach a: 2 of 2"), sightings)
+        assertEquals(listOf("create(x)"), events)
+        assertEquals(emptyList(), child.layoutNodes())
+        assertTrue(originalNodes.all { !it.isAttached })
 
         child.onRelease()
 
-        assertEquals(listOf("onDetach b: 1 of 2"), sightings)
-        assertEquals(listOf("onDetach"), events)
-        assertFalse(replacement.isAttached)
-        assertFalse(kept.isAttached)
+        assertEquals(listOf("onDetach b: 2 of 2", "onDetach a: 2 of 2"), sightings)
+        assertEquals(listOf("create(x)"), events)
         owner.dispose()
     }
 
@@ -73,7 +68,7 @@ class LayoutNodeApplicationFailureTest {
 
         child.declare(declared)
 
-        assertEquals(listOf("update(a)", "create(retried)", "onAttach", "update(retried)"), events)
+        assertEquals(listOf("create(retried)", "update(a)", "onAttach", "update(retried)"), events)
         val nodes = child.layoutNodes()
         assertEquals(2, nodes.size)
         assertEquals(nodes, child.declaration.parentLayoutElements, "the declaration names the node its retry created")
@@ -94,7 +89,7 @@ class LayoutNodeApplicationFailureTest {
 
         child.declare(standing)
 
-        assertEquals(listOf("update(a)", "update(b)"), events, "every slot takes its declaration back")
+        assertEquals(listOf("create(a)", "create(b)", "onAttach", "update(a)", "onAttach", "update(b)"), events)
         owner.dispose()
     }
 
@@ -109,7 +104,8 @@ class LayoutNodeApplicationFailureTest {
         assertFailsWith<IllegalStateException> { child.declare(listOf(FailingLayoutNodeElement)) }
 
         assertFalse(second.isAttached, "the slot past the declaration detaches before the failure")
-        assertEquals(listOf(first), child.declaration.parentLayoutElements, "the parent reads the node standing")
+        assertFalse(first.isAttached)
+        assertEquals(emptyList(), child.declaration.parentLayoutElements)
         owner.dispose()
     }
 
@@ -207,7 +203,7 @@ class LayoutNodeApplicationFailureTest {
         assertFailsWith<IllegalStateException> {
             child.declare(listOf(FailingUpdateLayoutNodeElement(events)))
         }
-        assertEquals(listOf("create(failing)", "onAttach", "onDetach"), events, "the replaced node detaches")
+        assertEquals(listOf("onDetach", "create(failing)", "onAttach"), events)
         assertFalse(replaced.isAttached)
         val replacement = child.layoutNodes().single()
         events.clear()
@@ -282,15 +278,15 @@ class LayoutNodeApplicationFailureTest {
         val owner = TestCompositionOwner()
         val child = attachedChild(owner, JButton("child"))
         val events = mutableListOf<String>()
-        val standing = SwingModifier.then(ValueLayoutNodeElement("a", events))
-        child.applyDeclaredModifier(standing)
+        val kept = SwingModifier.then(ValueLayoutNodeElement("a", events))
+        child.applyModifierDiff(kept)
         assertFailsWith<IllegalStateException> {
-            child.applyDeclaredModifier(SwingModifier.then(ValueLayoutNodeElement("failing", events)))
+            child.applyModifierDiff(SwingModifier.then(ValueLayoutNodeElement("failing", events)))
         }
         val nodes = child.layoutNodes()
         events.clear()
 
-        child.applyDeclaredModifier(standing)
+        child.applyModifierDiff(kept)
 
         assertEquals(
             listOf("update(a)"),
@@ -310,11 +306,11 @@ class LayoutNodeApplicationFailureTest {
     fun aLayoutNodeUpdatedByAnElementDeclaringAnotherInheritableIsRefused() {
         val owner = TestCompositionOwner()
         val child = attachedChild(owner, JButton("child"))
-        child.applyDeclaredModifier(SwingModifier.then(InheritableByInstanceElement(inheritable = false)))
+        child.applyModifierDiff(SwingModifier.then(InheritableByInstanceElement(inheritable = false)))
         val node = child.layoutNodes().single()
 
         assertFailsWith<IllegalStateException> {
-            child.applyDeclaredModifier(SwingModifier.then(InheritableByInstanceElement(inheritable = true)))
+            child.applyModifierDiff(SwingModifier.then(InheritableByInstanceElement(inheritable = true)))
         }
 
         assertEquals(listOf(node), child.layoutNodes())
@@ -326,11 +322,11 @@ class LayoutNodeApplicationFailureTest {
     fun anInheritableLayoutNodeUpdatedByAnAdditiveElementIsRefused() {
         val owner = TestCompositionOwner()
         val child = attachedChild(owner, JButton("child"))
-        child.applyDeclaredModifier(SwingModifier.then(AdditiveByInstanceElement(additive = false)))
+        child.applyModifierDiff(SwingModifier.then(AdditiveByInstanceElement(additive = false)))
         val node = child.layoutNodes().single()
 
         assertFailsWith<IllegalArgumentException> {
-            child.applyDeclaredModifier(SwingModifier.then(AdditiveByInstanceElement(additive = true)))
+            child.applyModifierDiff(SwingModifier.then(AdditiveByInstanceElement(additive = true)))
         }
 
         assertEquals(listOf(node), child.layoutNodes())

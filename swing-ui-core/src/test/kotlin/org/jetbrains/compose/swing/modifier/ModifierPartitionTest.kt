@@ -168,8 +168,6 @@ private data class AdditiveComponentElement(
 ) : SwingModifier.NodeElement<Component, SwingModifier.ComponentNode<Component>>() {
     override val targetType: Class<Component> get() = Component::class.java
 
-    override val additive: Boolean get() = true
-
     override fun create(): SwingModifier.ComponentNode<Component> = SwingModifier.ComponentNode()
 
     override fun update(node: SwingModifier.ComponentNode<Component>): Unit = Unit

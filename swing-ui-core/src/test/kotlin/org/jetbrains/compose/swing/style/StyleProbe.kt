@@ -6,7 +6,10 @@ import org.jetbrains.compose.swing.layout.MeasurementLayoutManager
 import org.jetbrains.compose.swing.layout.ParentLayoutNode
 import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
+import org.jetbrains.compose.swing.modifier.ComponentPropertyScope
+import org.jetbrains.compose.swing.modifier.PropertyModifierNode
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.ObserverModifierNode
 import org.jetbrains.compose.swing.node.SwingNode
@@ -79,14 +82,7 @@ internal val LabelTextDescriptor =
 
 internal val LabelText = stylePropertyOf(LabelTextDescriptor)
 
-internal val LabelToolTip =
-    stylePropertyOf(
-        ComponentPropertyDescriptor<JLabel, String?>(
-            "toolTipText",
-            { it.toolTipText },
-            { label, value -> label.toolTipText = value },
-        ),
-    )
+internal val LabelToolTip = stylePropertyOf(ComponentProperties.toolTipText)
 
 internal val Probes = NestedStyleKey<ProbeScope>("Probes")
 
@@ -220,7 +216,7 @@ internal class LifecycleElement(
     override fun update(node: Node) {
         events += "update $value"
         updateFailure?.let { throw it }
-        node.component.toolTipText = value
+        node.value = value
     }
 
     override fun equals(other: Any?): Boolean =
@@ -231,18 +227,21 @@ internal class LifecycleElement(
     class Node(
         private val events: MutableList<String>,
         private val detachFailure: Throwable?,
-    ) : SwingModifier.ComponentNode<JComponent>() {
-        private var captured: String? = null
+    ) : SwingModifier.ComponentNode<JComponent>(),
+        PropertyModifierNode {
+        var value: String? = null
 
         override fun onAttach() {
             events += "attach"
-            captured = component.toolTipText
         }
 
         override fun onDetach() {
             events += "detach"
-            component.toolTipText = captured
             detachFailure?.let { throw it }
+        }
+
+        override fun ComponentPropertyScope.applyProperties() {
+            set(ComponentProperties.toolTipText, value)
         }
     }
 }

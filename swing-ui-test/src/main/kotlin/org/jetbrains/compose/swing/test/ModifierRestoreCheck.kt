@@ -2,9 +2,11 @@
 package org.jetbrains.compose.swing.test
 
 import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
+import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.ModifierInfo
 import org.jetbrains.compose.swing.modifier.RestorePolicy
-import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.SwingModifier.InspectableElement
+import org.jetbrains.compose.swing.modifier.SwingModifier.NodeElement
 import java.awt.Component
 import java.util.IdentityHashMap
 
@@ -15,49 +17,163 @@ import java.util.IdentityHashMap
  * What a write lands on is learned by reading the component around it, never by naming properties: a
  * write reaches more than the property its declaration names - a coarse geometry covers each axis, a look
  * and feel answering a setter re-derives a font - and a check naming what it expects would be blind to
- * exactly the property a new builder forgets to name. Only the properties a declaration names for
- * itself - its [SwingModifier.NodeElement.heldProperties] - are taken on its word. The properties read
+ * exactly the property a new builder forgets to name. Only the property a slot names for
+ * itself - its descriptor's name - is taken on its word, and compared through the descriptor. The properties read
  * are the ones [comparedPropertiesOf] names.
  *
- * [report] is handed one failure per departing declaration, naming every property that declaration left where
- * the modifier did not find it.
+ * Each departing declaration, slot or node, is held to what its [NodeElement.restores] undertakes.
+ * [RestorePolicy.EverythingWritten] holds it to every compared property its writes changed, and
+ * [RestorePolicy.DeclaredPropertyOnly] only to the one property it declares. [RestorePolicy.None] is owed nothing
+ * on the way out: a slot's release drops its record without a comparison. What such a declaration wrote is recorded
+ * like any other write, so a property it goes on writing is not owed by a declaration leaving beside it.
  *
- * Each declaration is held to what its element's [SwingModifier.NodeElement.restores] undertakes.
- * [RestorePolicy.None] is owed nothing of its own on the way out, and
- * [RestorePolicy.DeclaredPropertyOnly] only the one property the element declares. What such an element
- * writes is recorded like any other write, so a property it goes on declaring is not owed by a declaration
- * leaving beside it.
+ * [report] is handed one failure per departing declaration, naming every property that declaration left where
+ * the modifier did not find it. A departure is compared when its modifier update completes, after the component
+ * has been handed its remaining declared nodes, so a component may finish a restore in that notification.
  *
  * Only the insets can move with no modifier writing them and still be owed by no declaration: a component's
- * paint outsets derive them. They are read again right before each write or restore on the component,
- * and insets found away from where the last of them left them are owed by no departing declaration until
- * their record is dropped. The cost is that a missed restore of the insets then goes unreported.
+ * paint outsets derive them. They are read again right before each write or restore on the component and again
+ * when the modifier update settles, and insets found away from where the last of them left them are owed by no
+ * departing declaration until their record is dropped. The cost is that a missed restore of the insets then goes
+ * unreported.
  */
 internal class ModifierRestoreCheck(
     private val report: (Throwable) -> Unit,
 ) : SwingCompositionDiagnostics {
     private val watched = IdentityHashMap<Component, WatchedComponent>()
 
+    /** Counts the writes seen, so a slot restore can tell that a later write landed while it ran. */
+    private var writes = 0
+
     override fun declaring(
         info: ModifierInfo,
         write: () -> Unit,
     ) {
+        writes++
         val component = info.component
         watched
             .getOrPut(component) { WatchedComponent(component, report) }
-            .wrote(info, info.modifier, write)
+            .wrote(info, emptySet(), write)
+    }
+
+    override fun <V> declaringProperty(
+        info: ModifierInfo,
+        descriptor: ComponentPropertyDescriptor<*, V>,
+        write: () -> Unit,
+    ) {
+        writes++
+        val component = info.component
+        watched
+            .getOrPut(component) { WatchedComponent(component, report) }
+            .wrote(descriptor, setOf(descriptor.name), write)
     }
 
     override fun restoring(
         info: ModifierInfo,
         restore: () -> Unit,
     ) {
+        writes++
         val component = info.component
         val watch = watched[component] ?: return restore()
-        watch.left(info, restore)?.let(report)
+        watch.left(info, info.modifier.displayName(), restore, info.modifier.restorePolicy())
+    }
+
+    override fun <V> restoringProperty(
+        info: ModifierInfo,
+        descriptor: ComponentPropertyDescriptor<*, V>,
+        original: V,
+        read: () -> V,
+        restore: () -> Unit,
+    ) {
+        val component = info.component
+        val name = info.modifier.displayName()
+        val writesBefore = writes
+        val watch = watched[component]
+        if (watch != null) {
+            watch.left(descriptor, name, restore, info.modifier.restorePolicy(), Own(descriptor.name, original, read))
+            return
+        }
+        restore()
+        if (writes == writesBefore) checkRestored(component, name, descriptor, original, read)
+    }
+
+    /** Compares what each departure of this modifier update left, now that the update has completed. */
+    override fun afterModifierUpdate(component: Component) {
+        val watch = watched[component] ?: return
+        watch.settle().forEach(report)
         if (watch.holdsNothing) watched.remove(component)
     }
+
+    private fun <V> checkRestored(
+        component: Component,
+        name: String,
+        descriptor: ComponentPropertyDescriptor<*, V>,
+        original: V,
+        read: () -> V,
+    ) {
+        val left =
+            runCatching { read() }.getOrElse { failure ->
+                report(AssertionError("Modifier restore check: reading ${descriptor.name} threw.", failure))
+                return
+            }
+        if (left != original) {
+            report(
+                AssertionError(
+                    "Modifier restore check: $name left ${component.javaClass.name} with " +
+                        "${descriptor.name} <$left>, expected <$original>.",
+                ),
+            )
+        }
+    }
+
+    override fun <V> releasingProperty(
+        info: ModifierInfo,
+        descriptor: ComponentPropertyDescriptor<*, V>,
+    ) {
+        val component = info.component
+        val watch = watched[component] ?: return
+        watch.released(descriptor)
+        if (watch.holdsNothing) watched.remove(component)
+    }
+
+    private fun Any.displayName(): String = (this as? InspectableElement)?.name ?: javaClass.simpleName
+
+    /** What a departing element undertakes to put back; an element that says nothing undertakes everything. */
+    private fun Any.restorePolicy(): RestorePolicy =
+        (this as? NodeElement<*, *>)?.restores ?: RestorePolicy.EverythingWritten
 }
+
+/**
+ * One declaration that left during a modifier update: the properties it wrote, what it undertakes to put back, the
+ * property a slot restores through its descriptor, and whether that restore left it away from the original.
+ */
+private class Departure(
+    val name: String,
+    val wrote: Set<String>,
+    val policy: RestorePolicy,
+    val own: Own?,
+    val unsettled: Boolean,
+    val readable: Boolean,
+) {
+    /**
+     * The properties of [owed] the declaration is held to by the raw values read around it: all of them under
+     * [RestorePolicy.EverythingWritten], the one it names under [RestorePolicy.DeclaredPropertyOnly], none under
+     * [RestorePolicy.None]. A slot's own property is compared through its descriptor instead.
+     */
+    fun scanned(owed: List<String>): List<String> =
+        when {
+            !readable || policy == RestorePolicy.None -> emptyList()
+            policy == RestorePolicy.DeclaredPropertyOnly -> if (own == null) owed.filter { it == name } else emptyList()
+            else -> owed.filter { it != own?.name }
+        }
+}
+
+/** A slot's own property: the original it restores and the descriptor's read of what it left. */
+private class Own(
+    val name: String,
+    val original: Any?,
+    val read: () -> Any?,
+)
 
 /**
  * One component's watched properties: what each held before any installed declaration wrote it, and which of
@@ -72,7 +188,9 @@ private class WatchedComponent(
     private val component: Component,
     private val report: (Throwable) -> Unit,
 ) {
-    private val properties = comparedPropertiesOf(component).associateBy { it.name }
+    private val properties =
+        comparedPropertiesOf(component)
+            .associateBy { it.name }
 
     /** What each watched property held before the first of the declarations writing it wrote. */
     private val found = HashMap<String, Any?>()
@@ -87,39 +205,53 @@ private class WatchedComponent(
     private var seen: Map<String, Any?>? = null
 
     /** The installed declarations, each under the properties its writes have landed on. */
-    private val slots = IdentityHashMap<ModifierInfo, MutableSet<String>>()
+    private val slots = IdentityHashMap<Any, MutableSet<String>>()
+
+    /** The declarations that left during the running modifier update, compared once it completes. */
+    private val departures = ArrayList<Departure>()
 
     /** Whether no declaration of this component's modifier writes any property, so nothing is watched here. */
-    val holdsNothing: Boolean get() = slots.isEmpty()
+    val holdsNothing: Boolean get() = slots.isEmpty() && departures.isEmpty()
 
     /**
      * Runs one declaration's [write], and records the properties it lands on.
      *
-     * Every property [element] holds is recorded whether the write moved it or not: a declaration may
-     * write the value the property already holds, leaving nothing for a read to see, and it goes on holding the
-     * property while it is installed. Every other property is the write's to reveal.
+     * Every property in [held] is recorded whether the write moved it or not: a slot may write the value the
+     * property already holds, leaving nothing for a read to see, and it goes on holding the property while it
+     * is installed. Every other property is the write's to reveal.
      *
      * The write runs whether or not the reads around it succeed. A declaration whose read before the write
      * failed holds no property, so the read after it is skipped and one declaring call reports one
      * failure however often the caller's code throws.
      */
     fun wrote(
-        info: ModifierInfo,
-        element: SwingModifier.NodeElement<*, *>,
+        writer: Any,
+        held: Set<String>,
         write: () -> Unit,
     ) {
         val before = readBeforeChange()
-        val slot = slots.getOrPut(info) { LinkedHashSet() }
-        val held = element.heldProperties
+        val slot = slots.getOrPut(writer) { LinkedHashSet() }
         if (before != null) {
             val landed = held.filter { it in before }
             landed.filter { it !in found }.associateWithTo(found) { before[it] }
             slot += landed
         }
-        write()
-        seen = before?.let { read() }
-        val after = seen
-        if (before == null || after == null) return
+        try {
+            write()
+        } finally {
+            // A write that throws has moved what it wrote before it threw, and a retry reads from there.
+            seen = before?.let { read() }
+            val after = seen
+            if (before != null && after != null) recordLanded(before, after, held, slot)
+        }
+    }
+
+    private fun recordLanded(
+        before: Map<String, Any?>,
+        after: Map<String, Any?>,
+        held: Set<String>,
+        slot: MutableSet<String>,
+    ) {
         for ((property, value) in after) {
             if (property !in held && value == before[property]) continue
             if (property !in found) found[property] = before[property]
@@ -128,47 +260,93 @@ private class WatchedComponent(
     }
 
     /**
-     * Runs [restore] for [info], records that its declaration has left, and returns what it
-     * left away from where the modifier found it - or `null` where it left nothing.
+     * Runs [restore] for [writer] and records that its declaration has left. [settle] compares what it left once the
+     * modifier update completes, after the component has been handed its remaining nodes.
+     *
+     * A slot's own property is read right after its restore. It is compared again when the update completes only
+     * where that read found it away from the original, so a component deriving the property from its declared
+     * nodes may finish the restore in their notification, and a later declaration's write in the same update is
+     * not taken for this declaration's leftover.
+     */
+    fun left(
+        writer: Any,
+        name: String,
+        restore: () -> Unit,
+        policy: RestorePolicy,
+        own: Own? = null,
+    ) {
+        val before = readBeforeChange()
+        restore()
+        seen = before?.let { read() }
+        val wrote = slots.remove(writer) ?: return
+        val unsettled = own != null && before != null && leftover(own) != null
+        departures += Departure(name, wrote, policy, own, unsettled, readable = before != null && seen != null)
+    }
+
+    /**
+     * Returns, for each declaration that left during the update, what it left away from where the modifier found it;
+     * a declaration that left everything in place has no entry.
      *
      * Only a property that no installed declaration writes is owed. The value in a property another
      * declaration still writes is that declaration's, and the value the modifier found is owed only once
      * the last of them has left.
      */
-    fun left(
-        info: ModifierInfo,
-        restore: () -> Unit,
-    ): AssertionError? {
-        val element = info.modifier
-        val before = readBeforeChange()
-        restore()
-        seen = before?.let { read() }
-        val wrote = slots.remove(info) ?: return null
-        val last = wrote.filter { property -> slots.values.none { property in it } }
-        val owed =
-            when {
-                element.restores == RestorePolicy.None -> emptyList()
-                element.restores == RestorePolicy.DeclaredPropertyOnly -> last.filter { it == element.name }
-                else -> last
+    fun settle(): List<AssertionError> {
+        val owed = departures.map { departure -> departure.wrote.filter { p -> slots.values.none { p in it } } }
+        val scanning = departures.zip(owed).map { (departure, properties) -> departure.scanned(properties) }
+        val values = if (scanning.any { it.isNotEmpty() }) read() else null
+        // Insets that moved since the last write or restore were moved by something that is not a declaration.
+        val last = seen
+        if (values != null && last != null) {
+            if ("insets" in found && values["insets"] != last["insets"]) movedElsewhere += "insets"
+        }
+        val failures =
+            departures.zip(scanning).mapNotNull { (departure, properties) ->
+                val scanned =
+                    if (values == null) {
+                        emptyList()
+                    } else {
+                        properties
+                            .filter { it !in movedElsewhere && values[it] != found[it] }
+                            .map { "  $it: found <${found[it]}>, left <${values[it]}>" }
+                    }
+                val wrong = scanned + listOfNotNull(departure.own?.takeIf { departure.unsettled }?.let(::leftover))
+                if (wrong.isEmpty()) {
+                    null
+                } else {
+                    AssertionError(
+                        "Modifier restore check: the departing ${departure.name} declaration leaves a " +
+                            "${component.javaClass.name} where its modifier did not find it.\n" +
+                            wrong.joinToString("\n"),
+                    )
+                }
             }
-        val wrong =
-            seen
-                ?.let { values ->
-                    owed
-                        .filter { it !in movedElsewhere && values[it] != found[it] }
-                        .map { "  $it: found <${found[it]}>, left <${values[it]}>" }
-                }.orEmpty()
-        for (property in last) {
+        owed.flatten().forEach { property ->
             found.remove(property)
             movedElsewhere.remove(property)
         }
-        return if (wrong.isEmpty()) {
-            null
-        } else {
-            AssertionError(
-                "Modifier restore check: the departing ${element.name} declaration leaves a " +
-                    "${component.javaClass.name} where its modifier did not find it.\n" + wrong.joinToString("\n"),
-            )
+        departures.clear()
+        return failures
+    }
+
+    /** What a slot left on its own property, read through its descriptor, or nothing if it put the original back. */
+    private fun leftover(own: Own): String? {
+        if (own.name in movedElsewhere || slots.values.any { own.name in it }) return null
+        return runCatching { own.read() }.fold(
+            onSuccess = { left ->
+                if (left == own.original) null else "  ${own.name}: found <${own.original}>, left <$left>"
+            },
+            onFailure = { "  ${own.name}: reading it threw $it" },
+        )
+    }
+
+    /** Drops [writer] without a restore, as a slot whose policy writes nothing back leaves. */
+    fun released(writer: Any) {
+        val wrote = slots.remove(writer) ?: return
+        val pending = departures.flatMapTo(HashSet()) { it.wrote }
+        for (property in wrote.filter { property -> property !in pending && slots.values.none { property in it } }) {
+            found.remove(property)
+            movedElsewhere.remove(property)
         }
     }
 

@@ -54,9 +54,9 @@ A composition rooted at a `java.awt.Container` that is no `JComponent` publishes
 
 The answer is as the composition stands, and the composition's next recomposition retires it - descending a group held across one fails. Read what you need while the answer is fresh, then ask again; `identity`, read while it is fresh, is what carries across.
 
-The component a group hands over is the live one, handed over for inspection: the composition still owns every property a declared parameter governs, so writing one from a tool is replaced on the next pass that applies it.
+The component a group hands over is the live one, passed over for inspection. A value a tool writes on it directly stands until the composition next declares a different value for that property; see [Order and merge](MODIFIERS.md#order-and-merge).
 
-## Reading the chain a component carries
+## Reading the modifier a component carries
 
 ```kotlin
 val node = someButton.composedNode()
@@ -71,18 +71,11 @@ val named = node?.modifier?.foldIn(emptyList<String>()) { names, element ->
 
 It answers only for a component a composition published while the switch above was on when that component was inserted, and stops answering once the node that published it is released - a component the composition removed, or one the switch re-inserted unpublished by turning off.
 
-`modifier` on the node is the chain the composition last declared for the component; its KDoc says how a `composed` entry appears there. Walk it with `SwingModifier.foldIn`. Each entry is a `SwingModifier.Element`; one that describes itself is a `SwingModifier.InspectableElement`, which is where the two readable things are:
-
-| What you want | Where to read it |
-|---------------|------------------|
-| What the entry is called | `name`, such as `background` or `mouseListener` |
-| What it declares | `declaredValues`, the values under the names they are declared by |
-
-Both are display only. `key` is what tells one slot from another, so two elements reporting the same name still occupy their own slots.
+`modifier` on the node is the modifier the composition last declared for the component; its KDoc says how a `composed` entry appears there. Walk it with `SwingModifier.foldIn`. Each entry is a `SwingModifier.Element`; one that describes itself is a `SwingModifier.InspectableElement`, whose `name`, such as `background` or `mouseListener`, says what the entry is, and whose `declaredValues` holds the values it declares under the names they are declared by. Keep the results in a list of name-value pairs: different elements can have the same name. Both are for display only.
 
 The chain is the whole declaration, placement included: an element saying where the component sits in its parent stands in it beside the ones saying what it looks like. It is what the composition declared last, whether or not that pass had anything to write, so it never lags the composition - and it holds what a caller passed followed by what the widget's own composable declared, in that order.
 
-An element the library does not ship reports whatever it overrides `name` and `declaredValues` with; see [A property written by an element](STYLES.md#a-property-written-by-an-element).
+An element the library does not ship reports whatever it overrides `name` and `declaredValues` with.
 
 ## Attaching a composition stack trace to a throwable
 
@@ -164,14 +157,11 @@ fun startInspecting() {
 fun argumentsOf(component: Component): List<Any?>? =
     component.findDeclaringGroup()?.data?.toList()
 
-/** What [component]'s modifier chain declares, by the name of each element that declares it. */
-fun chainOf(component: JComponent): Map<String, Map<String, Any?>> {
-    val node = component.composedNode() ?: return emptyMap()
-    return node.modifier.foldIn(emptyMap()) { declared, element ->
+/** Each element's name and declared values, in declaration order. */
+fun declarationsOf(component: JComponent) = buildList {
+    component.composedNode()?.modifier?.foldIn(Unit) { _, element ->
         if (element is SwingModifier.InspectableElement) {
-            declared + (element.name to element.declaredValues)
-        } else {
-            declared
+            add(element.name to element.declaredValues)
         }
     }
 }

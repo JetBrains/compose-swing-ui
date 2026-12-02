@@ -6,6 +6,8 @@ import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.ReusableContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.countTests
@@ -13,10 +15,12 @@ import org.jetbrains.compose.swing.fixtures.ComposableFixture
 import org.jetbrains.compose.swing.fixtures.node.RememberMirrorStateFixture
 import org.jetbrains.compose.swing.fixtures.node.SwingNodeContainerFixture
 import org.jetbrains.compose.swing.fixtures.node.SwingNodeFixture
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.rawSwingTests
 import org.jetbrains.compose.swing.style.ComponentStyleScope
+import org.jetbrains.compose.swing.style.ContainerStyleScope
 import org.jetbrains.compose.swing.style.FirstDescriptor
 import org.jetbrains.compose.swing.style.PlainProbe
 import org.jetbrains.compose.swing.style.ProbeFirst
@@ -27,6 +31,7 @@ import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.background
 import org.jetbrains.compose.swing.style.probeKind
 import org.jetbrains.compose.swing.style.styleable
+import org.jetbrains.compose.swing.test.SwingMatcher
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.interaction.onChildren
 import org.jetbrains.compose.swing.test.interaction.onParent
@@ -40,6 +45,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -80,13 +86,112 @@ class SwingNodeTest {
     }
 
     @Test
-    fun aStyleKindWhoseDefaultWritesAPropertyAppliesItWithNoProvider() = runComposeSwingTest {
-        val kind = probeKind { ProbeFirst.provide("kind default") }
+    fun aStyleKindDefaultAppliesWithNoProviderAndYieldsToTheCallerStyleUntilItLeaves() = runComposeSwingTest {
+        var default by mutableStateOf("kind default")
+        var styled by mutableStateOf(false)
         setContent {
-            SwingNode(factory = { StyleProbe() }, modifier = SwingModifier.styleable(kind, SwingStyle))
+            val kind = remember { probeKind { ProbeFirst.provide(default) } }
+            val callerStyle = remember { SwingStyle<ProbeScope> { ProbeFirst.provide("caller") } }
+            SwingNode(
+                factory = { StyleProbe() },
+                modifier = SwingModifier.styleable(kind, if (styled) callerStyle else SwingStyle),
+            )
         }
 
         onNodeOfType<StyleProbe>().assertProperty("kind default") { first }
+        styled = true
+        awaitIdle()
+        onNodeOfType<StyleProbe>().assertProperty("caller") { first }
+
+        default = "changed default"
+        awaitIdle()
+        onNodeOfType<StyleProbe>().assertProperty("caller", "the caller's style wins over a changed default") { first }
+
+        styled = false
+        awaitIdle()
+        onNodeOfType<StyleProbe>()
+            .assertProperty("changed default", "the kind's latest default shows once the caller's style is gone") {
+                first
+            }
+    }
+
+    @Test
+    fun aChangedUpdateValueStandsOverAnEmptyOrUnchangedStyleUntilTheStyleChanges() = runComposeSwingTest {
+        var updateColor by mutableStateOf(Color.RED)
+        var styleColor by mutableStateOf(Color.BLUE)
+        val emptyStyle = SwingStyle<ContainerStyleScope> {}
+        setContent {
+            SwingNode(factory = { JPanel() }) {
+                SwingNode(
+                    factory = { JLabel("empty") },
+                    modifier = SwingModifier.styleable(emptyStyle),
+                    update = { set(updateColor) { background = it } },
+                )
+                SwingNode(
+                    factory = { JLabel("styled") },
+                    modifier = SwingModifier.styleable { background(styleColor) },
+                    update = { set(updateColor) { background = it } },
+                )
+            }
+        }
+
+        val label = SwingMatcher.isOfType<JLabel>()
+        val empty = onNode(label and SwingMatcher.hasText("empty"))
+        val styled = onNode(label and SwingMatcher.hasText("styled"))
+        empty.assertProperty(Color.RED) { background }
+        styled.assertProperty(Color.BLUE) { background }
+
+        updateColor = Color.GREEN
+        awaitIdle()
+        empty.assertProperty(Color.GREEN, "an empty style keeps a changed update value") { background }
+        styled.assertProperty(Color.GREEN, "a changed update value stands over an unchanged style") { background }
+
+        styleColor = Color.YELLOW
+        awaitIdle()
+        styled.assertProperty(Color.YELLOW, "a changed style contribution takes precedence") { background }
+    }
+
+    @Test
+    fun aStyleOverridesACoreBackgroundModifierUntilRemoved() = runComposeSwingTest {
+        var coreOn by mutableStateOf(false)
+        var styleOn by mutableStateOf(false)
+        var coreColor by mutableStateOf(Color.RED, referentialEqualityPolicy())
+        var styleColor by mutableStateOf(Color.BLUE, referentialEqualityPolicy())
+        setContent {
+            SwingNode(factory = { JPanel().apply { background = Color.GREEN } }) {
+                val core =
+                    if (coreOn) SwingModifier.property(ComponentProperties.background, coreColor) else SwingModifier
+                SwingNode(
+                    factory = { BackgroundWriteCountingPanel().apply { background = null } },
+                    modifier = if (styleOn) core.styleable { background(styleColor) } else core,
+                )
+            }
+        }
+        val mountedPanel = onNodeOfType<BackgroundWriteCountingPanel>().fetch<BackgroundWriteCountingPanel>()
+        assertFalse(mountedPanel.isBackgroundSet)
+        assertEquals(Color.GREEN, mountedPanel.background)
+
+        coreOn = true
+        styleOn = true
+        awaitIdle()
+        assertEquals(Color.BLUE, mountedPanel.background)
+
+        val writes = mountedPanel.backgroundWrites
+        coreColor = Color(Color.RED.rgb)
+        styleColor = Color(Color.BLUE.rgb)
+        awaitIdle()
+        assertEquals(writes, mountedPanel.backgroundWrites)
+        assertEquals(Color.BLUE, mountedPanel.background)
+
+        styleOn = false
+        awaitIdle()
+        assertEquals(Color.RED, mountedPanel.background)
+
+        coreOn = false
+        awaitIdle()
+        assertFalse(mountedPanel.isBackgroundSet)
+        mountedPanel.parent.background = Color.YELLOW
+        assertEquals(Color.YELLOW, mountedPanel.background)
     }
 
     @Test
@@ -467,6 +572,16 @@ class SwingNodeTest {
                 RedundantRepaintFixture.countTests().forEach { it.executable.execute() }
             }
         assertContains(failure.message.orEmpty(), "must do no Swing work")
+    }
+
+    private class BackgroundWriteCountingPanel : JPanel() {
+        var backgroundWrites = 0
+            private set
+
+        override fun setBackground(color: Color?) {
+            backgroundWrites++
+            super.setBackground(color)
+        }
     }
 }
 

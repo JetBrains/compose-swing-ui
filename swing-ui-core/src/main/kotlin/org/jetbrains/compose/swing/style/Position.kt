@@ -81,18 +81,9 @@ public fun ComponentStyleScope.x(value: Int): Unit = XProperty.provide(value)
  */
 public fun ComponentStyleScope.y(value: Int): Unit = YProperty.provide(value)
 
-private val BoundsProperty =
-    stylePropertyOf(
-        ComponentProperties.bounds,
-        alsoOverwrites =
-            listOf(ComponentProperties.x, ComponentProperties.y, ComponentProperties.width, ComponentProperties.height),
-    )
+private val BoundsProperty = stylePropertyOf(ComponentProperties.bounds)
 
-private val LocationProperty =
-    stylePropertyOf(
-        ComponentProperties.location,
-        alsoOverwrites = listOf(ComponentProperties.x, ComponentProperties.y),
-    )
+private val LocationProperty = stylePropertyOf(ComponentProperties.location)
 
 private val XProperty = stylePropertyOf(ComponentProperties.x)
 

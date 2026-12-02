@@ -302,4 +302,6 @@ private val ListCellRendererProperty =
             read = { it.renderer },
             write = { combo, renderer -> combo.renderer = renderer },
         ),
+        // JList.setCellRenderer measures the prototype again and writes both fixed cell sizes.
+        alsoOverwrites = listOf(CellSizingProperty),
     )

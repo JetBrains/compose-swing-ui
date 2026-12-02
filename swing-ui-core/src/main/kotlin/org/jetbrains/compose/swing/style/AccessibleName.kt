@@ -5,10 +5,7 @@
 package org.jetbrains.compose.swing.style
 
 import org.jetbrains.annotations.Nls
-import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
-import org.jetbrains.compose.swing.modifier.RestorePolicy
-import org.jetbrains.compose.swing.modifier.accessibility.declaredAccessibleName
-import java.awt.Component
+import org.jetbrains.compose.swing.modifier.accessibility.AccessibleNameDescriptor
 
 /**
  * Sets the component's accessible name - the short localized string assistive technologies announce
@@ -26,11 +23,4 @@ import java.awt.Component
  */
 public fun ComponentStyleScope.accessibleName(name: @Nls String?): Unit = AccessibleNameProperty.provide(name)
 
-internal val AccessibleNameDescriptor =
-    ComponentPropertyDescriptor<Component, String?>(
-        name = "accessibleName",
-        read = { it.accessibleContext?.declaredAccessibleName() },
-        write = { component, value -> component.accessibleContext?.accessibleName = value },
-    )
-
-private val AccessibleNameProperty = stylePropertyOf(AccessibleNameDescriptor, restores = RestorePolicy.None)
+private val AccessibleNameProperty = stylePropertyOf(AccessibleNameDescriptor)

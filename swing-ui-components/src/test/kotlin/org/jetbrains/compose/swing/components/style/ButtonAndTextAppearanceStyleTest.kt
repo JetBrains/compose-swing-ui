@@ -58,8 +58,8 @@ class ButtonAndTextAppearanceStyleTest {
                     "Save",
                     onClick = { },
                     style = {
-                        opaque(true)
                         contentAreaFilled(filled)
+                        opaque(true)
                     },
                 )
             }
@@ -69,34 +69,71 @@ class ButtonAndTextAppearanceStyleTest {
             filled = false
             awaitIdle()
             onNodeOfType<JButton>().assertProperty(
-                true,
-                "the declared flag stands after the LaF reports the new fill",
+                false,
+                "the look and feel's write on the new fill is the latest write, and no slot writes the flag again",
             ) { isOpaque }
         }
     }
 
     @Test
-    fun removedOpacityFollowsStandingFill() = runComposeSwingTest {
+    fun droppingOpacityFollowsTheKeptFillOnAnOpaqueByDefaultButton() = runComposeSwingTest {
         underMetal {
-            var declared by mutableStateOf(true)
+            var declaredOpaque by mutableStateOf(true)
             setContent {
                 Button(
                     "Save",
-                    onClick = { },
+                    onClick = {},
                     style = {
-                        if (declared) opaque(true)
                         contentAreaFilled(false)
+                        if (declaredOpaque) opaque(true)
                     },
                 )
             }
-
             onNodeOfType<JButton>().assertProperty(true, "the declared flag is what the button carries") { isOpaque }
 
-            declared = false
+            declaredOpaque = false
             awaitIdle()
             onNodeOfType<JButton>().assertProperty(
                 false,
-                "dropping the flag leaves the button at the fill it declares",
+                "the removed flag follows the kept fill, not the look and feel's default",
+            ) { isOpaque }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun removedOpacityRestoresTheFlagUnderKeptFill(explicitOriginal: Boolean) = runComposeSwingTest {
+        underMetal {
+            var filled by mutableStateOf(true)
+            var declaredOpaque by mutableStateOf(false)
+            setContent {
+                SwingNode(
+                    factory = { JButton("Save").apply { if (explicitOriginal) isOpaque = false } },
+                    modifier =
+                        SwingModifier.styleable(TestButtonKind) {
+                            if (!filled) contentAreaFilled(false)
+                            if (declaredOpaque) opaque(true)
+                        },
+                )
+            }
+
+            val button = onNodeOfType<JButton>()
+            button.assertProperty(true) { isContentAreaFilled }
+            button.assertProperty(!explicitOriginal) { isOpaque }
+
+            filled = false
+            declaredOpaque = true
+            awaitIdle()
+            button.assertProperty(false) { isContentAreaFilled }
+            button.assertProperty(true) { isOpaque }
+
+            filled = true
+            declaredOpaque = false
+            awaitIdle()
+            button.assertProperty(true) { isContentAreaFilled }
+            button.assertProperty(
+                !explicitOriginal,
+                "an explicit flag is restored; one that followed the fill follows the kept fill",
             ) { isOpaque }
         }
     }
@@ -167,7 +204,7 @@ class ButtonAndTextAppearanceStyleTest {
     }
 
     @Test
-    fun staggeredFillAndOpacityLetTheLookAndFeelRederiveOpacity() = runComposeSwingTest {
+    fun staggeredFillAndOpacityRemovalLetsTheLookAndFeelRederiveOpacity() = runComposeSwingTest {
         underMetal {
             var flag by mutableStateOf(false)
             var fill by mutableStateOf(false)
@@ -201,7 +238,7 @@ class ButtonAndTextAppearanceStyleTest {
 
             onNodeOfType<JButton>().apply {
                 assertProperty(true, "dropping the fill restores the one the button had") { isContentAreaFilled }
-                assertProperty(true, "and the look and feel derives the flag from the restored fill") { isOpaque }
+                assertProperty(true, "the look and feel derives the flag again once the fill is back") { isOpaque }
             }
         }
     }

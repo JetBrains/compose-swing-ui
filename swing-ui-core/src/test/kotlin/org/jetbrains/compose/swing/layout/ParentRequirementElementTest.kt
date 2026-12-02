@@ -264,7 +264,6 @@ private data object RequirementAndNodeElement :
     SwingModifier.NodeElement<Component, SwingModifier.ComponentNode<Component>>(),
     ParentRequirementElement {
     override val key: Any get() = javaClass
-    override val additive: Boolean get() = false
     override val name: String get() = "requirementAndNode"
     override val parentProtocol: ParentProtocol<*> = parentProtocolOf<AcceptingHost>("an AcceptingHost child")
     override val targetType: Class<Component> get() = Component::class.java

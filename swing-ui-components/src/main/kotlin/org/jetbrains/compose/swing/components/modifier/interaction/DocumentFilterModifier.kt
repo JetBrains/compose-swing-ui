@@ -64,11 +64,6 @@ private class DocumentFilterElement(
     override val declaredValues: Map<String, Any?> get() = mapOf("documentFilter" to filter)
     override val targetType: Class<JTextComponent> get() = JTextComponent::class.java
 
-    /**
-     * The filter is written onto the component's document, and the component may have replaced that
-     * document since - a `JEditorPane` does on every content-type change. What is put back is then the
-     * arriving document's own filter, not the one the component carried when the element attached.
-     */
     override val restores: RestorePolicy get() = RestorePolicy.None
 
     override fun create(): Node = Node()

@@ -4,11 +4,14 @@ package org.jetbrains.compose.swing.style
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.jetbrains.compose.swing.layout.ParentLayoutNode
 import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
+import org.jetbrains.compose.swing.modifier.ComponentPropertyScope
+import org.jetbrains.compose.swing.modifier.PropertyModifierNode
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.modifier.applyDeclaredModifier
+import org.jetbrains.compose.swing.modifier.applyModifierDiff
 import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.modifier.resetModifierState
 import org.jetbrains.compose.swing.node.CreatedNodeHolder
@@ -21,54 +24,49 @@ import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.NullAndEmptySource
 import org.junit.jupiter.params.provider.ValueSource
+import java.awt.Color
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.swing.JButton
+import javax.swing.JComponent
 import javax.swing.JLabel
+import javax.swing.JPanel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 class StyleTeardownFailureTest {
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = ["original"])
-    fun failedCustomSlotRemovalPreservesTheOuterDeclaration(originalToolTip: String?) = runComposeSwingTest {
+    fun failedContributorRemovalPreservesTheOuterDeclaration(originalToolTip: String?) = runComposeSwingTest {
         val label = JLabel().apply { toolTipText = originalToolTip }
         val failure = IllegalStateException("The detach failed")
         val events = ArrayList<String>()
-        val throwing = stylePropertyOf { _: Unit -> LifecycleElement("styled", events, detachFailure = failure) }
-        val toolTip =
-            ComponentPropertyDescriptor<JLabel, String?>(
-                "toolTipText",
-                { it.toolTipText },
-                { component, value -> component.toolTipText = value },
-            )
+        val throwing = stylePropertyOf { _: Unit -> ToolTipContribution("styled", events, detachFailure = failure) }
         val owner = TestCompositionOwner()
         val holder = CreatedNodeHolder(label).attachedTo(owner)
         try {
-            holder.applyDeclaredModifier(
-                SwingModifier.styleable(PlainProbe) { throwing.provide(Unit) }.property(toolTip, "outer"),
+            holder.applyModifierDiff(
+                SwingModifier.styleable(PlainProbe) { throwing.provide(Unit) }.property(ToolTip, "outer"),
             )
             assertEquals("outer", label.toolTipText)
 
-            val thread = Thread.currentThread()
-            val enclosingHandler = thread.uncaughtExceptionHandler
-            thread.setUncaughtExceptionHandler { _, raised -> throw raised }
-            try {
-                assertSame(
-                    failure,
-                    assertFailsWith<IllegalStateException> {
-                        holder.applyDeclaredModifier(
-                            SwingModifier.styleable(PlainProbe) { }.property(toolTip, "outer"),
-                        )
-                    },
-                )
-            } finally {
-                thread.uncaughtExceptionHandler = enclosingHandler
-            }
+            val thrown =
+                failureOf {
+                    holder.applyModifierDiff(SwingModifier.styleable(PlainProbe) { }.property(ToolTip, "outer"))
+                }
 
+            assertSame(failure, thrown)
             assertEquals(listOf("attach", "update styled", "detach"), events)
             assertEquals("outer", label.toolTipText)
+
+            holder.applyModifierDiff(SwingModifier.styleable(PlainProbe) { }.property(ToolTip, "next"))
+
+            assertEquals("next", label.toolTipText, "a valid declaration after the failure writes")
+            holder.resetModifierState()
+            assertEquals(originalToolTip, label.toolTipText)
         } finally {
             holder.resetModifierState()
             owner.dispose()
@@ -80,16 +78,8 @@ class StyleTeardownFailureTest {
     fun teardownFailureRestoresOtherProperties(removeStyle: Boolean) = runComposeSwingTest {
         val failure = object : IllegalStateException() {}
         val events = ArrayList<String>()
-        val throwing = stylePropertyOf { _: Unit -> LifecycleElement("styled", events, detachFailure = failure) }
         var styled by mutableStateOf(true)
-        val style =
-            SwingStyle<ProbeContainerScope> {
-                if (removeStyle || styled) {
-                    ProbeSecond.provide("styled")
-                    InheritedFirst.provide("styled")
-                    throwing.provide(Unit)
-                }
-            }
+        val style = declaringStyle(events, failure) { removeStyle || styled }
         setContent {
             SwingNode(
                 factory = { StyleProbe("probe") },
@@ -103,7 +93,68 @@ class StyleTeardownFailureTest {
         assertSame(failure, assertFailsWith<IllegalStateException> { awaitIdle() })
         assertEquals(PROBE_OWN_VALUE, probe.first, "a property taken apart after the failure is restored")
         assertEquals(PROBE_OWN_VALUE, probe.second)
+        assertNull(probe.toolTipText, "the failing contributor's own property is restored")
         assertEquals(listOf("attach", "update styled", "detach"), events)
+    }
+
+    @Test
+    fun componentTeardownFailureRestoresOtherProperties() = runComposeSwingTest {
+        val failure = IllegalStateException("The detach failed")
+        val events = ArrayList<String>()
+        val probe = StyleProbe()
+        val owner = TestCompositionOwner()
+        val holder = CreatedNodeHolder(probe).attachedTo(owner)
+        try {
+            holder.applyModifierDiff(
+                SwingModifier.styleable(PlainProbeContainer, declaringStyle(events, failure) { true }),
+            )
+            assertEquals("styled", probe.first)
+
+            assertSame(failure, failureOf { holder.resetModifierState() })
+
+            assertEquals(PROBE_OWN_VALUE, probe.first)
+            assertEquals(PROBE_OWN_VALUE, probe.second)
+            assertNull(probe.toolTipText)
+            assertEquals(listOf("attach", "update styled", "detach"), events)
+        } finally {
+            owner.dispose()
+        }
+    }
+
+    @Test
+    fun failedRestoreIsSuppressedOnTheDetachFailure() = runComposeSwingTest {
+        val detachFailure = IllegalStateException("The detach failed")
+        val restoreFailure = IllegalStateException("The restore failed")
+        val unrestorable =
+            ComponentPropertyDescriptor<JComponent, String?>(
+                "name",
+                { it.name },
+                { component, value ->
+                    if (value == null) throw restoreFailure
+                    component.name = value
+                },
+            )
+        val named = stylePropertyOf(unrestorable)
+        val throwing =
+            stylePropertyOf { _: Unit -> ToolTipContribution("styled", ArrayList(), detachFailure = detachFailure) }
+        val owner = TestCompositionOwner()
+        val holder = CreatedNodeHolder(JLabel()).attachedTo(owner)
+        try {
+            holder.applyModifierDiff(
+                SwingModifier.styleable(PlainProbe) {
+                    named.provide("declared")
+                    throwing.provide(Unit)
+                },
+            )
+
+            val thrown = failureOf { holder.applyModifierDiff(SwingModifier.styleable(PlainProbe) { }) }
+
+            assertSame(detachFailure, thrown)
+            assertSame(restoreFailure, thrown.suppressed.single())
+        } finally {
+            holder.resetModifierState()
+            owner.dispose()
+        }
     }
 
     @Test
@@ -111,18 +162,18 @@ class StyleTeardownFailureTest {
         val events = ArrayList<String>()
         val failing =
             stylePropertyOf { _: Unit ->
-                LifecycleElement("styled", events, updateFailure = IllegalStateException("The property failed"))
+                ToolTipContribution("styled", events, updateFailure = IllegalStateException("The property failed"))
             }
         val owner = TestCompositionOwner()
         val holder = CreatedNodeHolder(StyleProbe()).attachedTo(owner)
         try {
             assertFailsWith<IllegalStateException> {
-                holder.applyDeclaredModifier(SwingModifier.styleable(PlainProbeContainer) { failing.provide(Unit) })
+                holder.applyModifierDiff(SwingModifier.styleable(PlainProbeContainer) { failing.provide(Unit) })
             }
             assertEquals(listOf("attach", "update styled"), events)
             events.clear()
 
-            holder.applyDeclaredModifier(SwingModifier.styleable(PlainProbeContainer) { })
+            holder.applyModifierDiff(SwingModifier.styleable(PlainProbeContainer) { })
 
             assertEquals(listOf("detach"), events, "the node whose update threw comes apart once the style drops it")
         } finally {
@@ -135,13 +186,17 @@ class StyleTeardownFailureTest {
     fun unrestoredPropertyIsReported() = runComposeSwingTest {
         var declared by mutableStateOf(true)
         val unrestored =
-            stylePropertyOf { value: String ->
-                NonRestoringLifecycleElement(value)
-            }
+            stylePropertyOf(
+                ComponentPropertyDescriptor<JLabel, String?>(
+                    "toolTipText",
+                    { it.toolTipText },
+                    { label, value -> label.toolTipText = value ?: "left behind" },
+                ),
+            )
         setContent {
             SwingNode(
                 factory = { JLabel("own text") },
-                modifier = SwingModifier.styleable(PlainProbe) { if (declared) unrestored.provide("left behind") },
+                modifier = SwingModifier.styleable(PlainProbe) { if (declared) unrestored.provide("declared") },
             )
         }
 
@@ -164,15 +219,14 @@ class StyleTeardownFailureTest {
         val probe = StyleProbe()
         val holder = CreatedNodeHolder(probe).attachedTo(owner)
         try {
-            holder.applyDeclaredModifier(modifier)
+            holder.applyModifierDiff(modifier)
             assertEquals("plain", probe.first)
             armed.set(true)
 
             grown.value = true
             assertFailsWith<IllegalStateException> { awaitIdle() }
-            assertEquals(PROBE_OWN_VALUE, probe.second, "the property the failed pass never reached is not installed")
 
-            holder.applyDeclaredModifier(modifier)
+            holder.applyModifierDiff(modifier)
 
             assertEquals("grown", probe.first)
             assertEquals("reached", probe.second, "the next resolve installs the property the failed one never reached")
@@ -192,9 +246,9 @@ class StyleTeardownFailureTest {
         val holder = CreatedNodeHolder(label).attachedTo(owner)
         try {
             armed.set(true)
-            assertFailsWith<IllegalStateException> { holder.applyDeclaredModifier(modifier) }
+            assertFailsWith<IllegalStateException> { holder.applyModifierDiff(modifier) }
 
-            holder.applyDeclaredModifier(modifier)
+            holder.applyModifierDiff(modifier)
 
             assertEquals(
                 listOf(5),
@@ -204,6 +258,143 @@ class StyleTeardownFailureTest {
         } finally {
             holder.resetModifierState()
             owner.dispose()
+        }
+    }
+
+    @Test
+    fun restyleRefusedForItsTargetReleasesTheDroppedPropertyOnTheNextValidRestyle() = runComposeSwingTest {
+        var phase by mutableStateOf(0)
+        setContent {
+            SwingNode(
+                factory = { JLabel().apply { background = Color.BLUE } },
+                modifier =
+                    SwingModifier.styleable(PlainProbe) {
+                        when (phase) {
+                            0 -> background(Color.RED)
+                            1 -> ButtonOnlyProperty.provide(Unit)
+                            else -> Unit
+                        }
+                    },
+            )
+        }
+        awaitIdle()
+        onNodeOfType<JLabel>().assertProperty(Color.RED) { background }
+
+        phase = 1
+        assertFailsWith<IllegalStateException> { awaitIdle() }
+        phase = 2
+        awaitIdle()
+
+        onNodeOfType<JLabel>().assertProperty(Color.BLUE) { background }
+    }
+
+    @Test
+    fun restyleWhoseLayoutDeclarationFailsReleasesItsPropertyOnTheNextValidRestyle() = runComposeSwingTest {
+        var phase by mutableStateOf(0)
+        val failure = IllegalArgumentException("Layout update failed")
+        val failing = stylePropertyOf<Unit> { UpdateFailingLayout(failure) }
+        setContent {
+            SwingNode(factory = { JPanel(InsetLayout()) }) {
+                SwingNode(
+                    factory = { JLabel().apply { background = Color.BLUE } },
+                    modifier =
+                        SwingModifier.styleable(PlainProbe) {
+                            if (phase == 1) {
+                                background(Color.RED)
+                                failing.provide(Unit)
+                            }
+                        },
+                )
+            }
+        }
+        awaitIdle()
+
+        phase = 1
+        assertSame(failure, assertFailsWith<IllegalArgumentException> { awaitIdle() })
+        phase = 2
+        awaitIdle()
+
+        onNodeOfType<JLabel>().assertProperty(Color.BLUE) { background }
+    }
+}
+
+private val ToolTip =
+    ComponentPropertyDescriptor<JComponent, String?>(
+        "toolTipText",
+        { it.toolTipText },
+        { component, value -> component.toolTipText = value },
+    )
+
+/** Runs [block], which must fail, with uncaught-exception reports rethrown so the first failure reaches the caller. */
+private fun failureOf(block: () -> Unit): Throwable {
+    val thread = Thread.currentThread()
+    val enclosingHandler = thread.uncaughtExceptionHandler
+    thread.setUncaughtExceptionHandler { _, raised -> throw raised }
+    try {
+        return assertFailsWith<Throwable> { block() }
+    } finally {
+        thread.uncaughtExceptionHandler = enclosingHandler
+    }
+}
+
+/** Declares two probe properties and a [ToolTip] contribution whose detach throws [failure], while [declared]. */
+private fun declaringStyle(
+    events: MutableList<String>,
+    failure: Throwable,
+    declared: () -> Boolean,
+): SwingStyle<ProbeContainerScope> {
+    val throwing = stylePropertyOf { _: Unit -> ToolTipContribution("styled", events, detachFailure = failure) }
+    return SwingStyle {
+        if (declared()) {
+            ProbeSecond.provide("styled")
+            InheritedFirst.provide("styled")
+            throwing.provide(Unit)
+        }
+    }
+}
+
+/** Contributes [value] to [ToolTip], logs its lifecycle in [events] and fails where told. */
+private class ToolTipContribution(
+    private val value: String,
+    private val events: MutableList<String>,
+    private val updateFailure: Throwable? = null,
+    private val detachFailure: Throwable? = null,
+) : SwingModifier.NodeElement<JComponent, ToolTipContribution.Node>() {
+    override val targetType: Class<JComponent> get() = JComponent::class.java
+
+    override val name: String get() = "toolTipText"
+
+    override fun create(): Node = Node(events, detachFailure)
+
+    override fun update(node: Node) {
+        events += "update $value"
+        updateFailure?.let { throw it }
+        node.value = value
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is ToolTipContribution && value == other.value && events === other.events
+
+    override fun hashCode(): Int = 31 * value.hashCode() + System.identityHashCode(events)
+
+    class Node(
+        private val events: MutableList<String>,
+        private val detachFailure: Throwable?,
+    ) : SwingModifier.ComponentNode<JComponent>(),
+        PropertyModifierNode {
+        var value: String? = null
+
+        override fun ComponentPropertyScope.applyProperties() {
+            value?.let { set(ToolTip, it) }
+        }
+
+        override fun onAttach() {
+            events += "attach"
+        }
+
+        override fun onDetach() {
+            events += "detach"
+            detachFailure?.let { throw it }
         }
     }
 }
@@ -239,4 +430,28 @@ private class FailOnceInset(
         other is FailOnceInset && amount == other.amount && armed === other.armed
 
     override fun hashCode(): Int = 31 * amount.hashCode() + System.identityHashCode(armed)
+}
+
+private val ButtonOnlyProperty =
+    stylePropertyOf(ComponentPropertyDescriptor<JButton, Unit>("buttonOnly", { }, { _, _ -> }))
+
+/** A layout declaration whose update always throws [failure]. */
+private class UpdateFailingLayout(
+    private val failure: IllegalArgumentException,
+) : ParentLayoutNodeElement<UpdateFailingLayout.Node>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("failure" to failure)
+
+    override val parentProtocol: ParentProtocol<*> get() = MeasuringParent
+
+    override fun create(): Node = Node()
+
+    override fun update(node: Node): Unit = throw failure
+
+    override fun equals(other: Any?): Boolean = other is UpdateFailingLayout && failure === other.failure
+
+    override fun hashCode(): Int = System.identityHashCode(failure)
+
+    class Node : ParentLayoutNode() {
+        override val parentProtocol: ParentProtocol<*> get() = MeasuringParent
+    }
 }

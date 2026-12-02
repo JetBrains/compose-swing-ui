@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.modifier.DeclaredNodesListener
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.appearance.name
 import org.jetbrains.compose.swing.test.ComposeSwingTest
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
@@ -42,7 +43,7 @@ class NodeLifecycleCallbackFailureTest {
                     if (shown) {
                         SwingNode(
                             factory = { ThrowingDeclaredNodesPanel() },
-                            modifier = SwingModifier.then(ProbeElement(probe, additive = true)),
+                            modifier = SwingModifier.then(ProbeElement(probe)),
                         )
                     }
                     Label(text)
@@ -62,6 +63,36 @@ class NodeLifecycleCallbackFailureTest {
         assertEquals(listOf("attach", "detach"), probe.events, "the node attached and detached once")
         assertFalse(probe.node.isAttached)
         assertCompositionKeepsUpdating("c") { text = it }
+    }
+
+    @Test
+    fun aListenerThatThrowsAfterASlotWriteIsReportedAndTheWriteLands() = runComposeSwingTest {
+        var shown by mutableStateOf(true)
+        var name by mutableStateOf("a")
+        var text by mutableStateOf("a")
+        assertFailsWith<IllegalStateException> {
+            setContent {
+                if (shown) {
+                    SwingNode(
+                        factory = { ThrowingDeclaredNodesPanel() },
+                        modifier = SwingModifier.name(name),
+                    )
+                }
+                Label(text)
+            }
+        }
+
+        name = "b"
+        val thrown = assertFailsWith<IllegalStateException> { awaitIdle() }
+
+        assertEquals("declared nodes failed", thrown.message)
+        onNodeOfType<ThrowingDeclaredNodesPanel>().assertProperty("b", "the slot write landed") { name }
+        assertCompositionKeepsUpdating("b") { text = it }
+
+        shown = false
+        val released = assertFailsWith<IllegalStateException> { awaitIdle() }
+        assertEquals("declared nodes failed", released.message)
+        onNodeOfType<ThrowingDeclaredNodesPanel>().assertDoesNotExist()
     }
 
     @TestFactory
@@ -158,7 +189,6 @@ class NodeLifecycleCallbackFailureTest {
 
     private class ProbeElement(
         private val probe: LifecycleProbe,
-        override val additive: Boolean = false,
     ) : SwingModifier.NodeElement<JPanel, ProbeNode>() {
         override val targetType: Class<JPanel> get() = JPanel::class.java
 

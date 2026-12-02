@@ -56,47 +56,46 @@ class CaretStyleTest {
     )
 
     @Test
-    fun aCaretListenerThatThrowsDuringTheReinstallAfterAMoveIsReportedAndTheSelectionStillCarriesOver() =
-        runComposeSwingTest {
-            val failure = IllegalStateException()
-            val caret = DefaultCaret()
-            var armed = false
-            var inOuter by mutableStateOf(false)
-            lateinit var context: CompositionContext
-            lateinit var content: @Composable () -> Unit
-            setContent {
-                context = rememberCompositionContext()
-                content =
-                    remember {
-                        movableContentOf {
-                            SwingNode(
-                                factory = { JTextField("hello world") },
-                                modifier = SwingModifier.styleable(TestTextNodeKind) { caret(caret) },
-                                update = {
-                                    // The listener must throw from the caret setter itself, including during a move.
-                                    init {
-                                        addPropertyChangeListener("caret") {
-                                            if (armed && it.newValue === caret) throw failure
-                                        }
+    fun aCaretListenerThatThrowsDuringTheReinstallAfterAMoveSurfacesItsFailure() = runComposeSwingTest {
+        val failure = IllegalStateException()
+        val caret = DefaultCaret()
+        var armed = false
+        var inOuter by mutableStateOf(false)
+        lateinit var context: CompositionContext
+        lateinit var content: @Composable () -> Unit
+        setContent {
+            context = rememberCompositionContext()
+            content =
+                remember {
+                    movableContentOf {
+                        SwingNode(
+                            factory = { JTextField("hello world") },
+                            modifier = SwingModifier.styleable(TestTextNodeKind) { caret(caret) },
+                            update = {
+                                // The listener must throw from the caret setter itself, including during a move.
+                                init {
+                                    addPropertyChangeListener("caret") {
+                                        if (armed && it.newValue === caret) throw failure
                                     }
-                                },
-                            )
-                        }
+                                }
+                            },
+                        )
                     }
-                NestedContentHost(parent = context) { if (!inOuter) content() }
-                if (inOuter) content()
-            }
-            awaitIdle()
-            val field = onNodeOfType<JTextField>().fetch()
-            field.select(2, 5)
-
-            armed = true
-            inOuter = true
-            assertSame(failure, assertFailsWith<IllegalStateException> { awaitIdle() })
-
-            assertSame(caret, field.caret, "the install the listener was notified from ran")
-            assertEquals(2 to 5, field.selectionStart to field.selectionEnd)
+                }
+            NestedContentHost(parent = context) { if (!inOuter) content() }
+            if (inOuter) content()
         }
+        awaitIdle()
+        val field = onNodeOfType<JTextField>().fetch()
+        field.select(2, 5)
+
+        armed = true
+        inOuter = true
+        assertSame(failure, assertFailsWith<IllegalStateException> { awaitIdle() })
+
+        assertSame(caret, field.caret, "the install the listener was notified from ran")
+        assertEquals(2 to 5, field.selectionStart to field.selectionEnd)
+    }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("textComponents")
@@ -218,7 +217,7 @@ class CaretStyleTest {
 
         blinking = false
         awaitIdle()
-        onNodeOfType<JTextField>().assertProperty(0) { caret.blinkRate }
+        onNodeOfType<JTextField>().assertProperty(500) { caret.blinkRate }
     }
 
     @ParameterizedTest
@@ -263,7 +262,7 @@ class CaretStyleTest {
     }
 
     @Test
-    fun rateSurvivesNullCaretAndRestoresOntoTheReplacement() = runComposeSwingTest {
+    fun aDirectCaretReplacementKeepsItsRateUntilTheStyleRestoresTheOriginal() = runComposeSwingTest {
         var declared by mutableStateOf(true)
         setContent {
             TextField(
@@ -280,11 +279,9 @@ class CaretStyleTest {
             assertEquals(250, installed.blinkRate)
         }
 
-        // A look and feel that answers a caret it is handed by installing one of its own is what this
-        // stands in for: the caret the rate was read from is gone before the declaration leaves.
         val arriving = DefaultCaret()
         onNodeOfType<JTextField>().fetch().caret = arriving
-        assertEquals(250, arriving.blinkRate)
+        assertEquals(0, arriving.blinkRate)
 
         declared = false
         awaitIdle()
@@ -311,11 +308,10 @@ class CaretStyleTest {
         }
         assertEquals(250, first.blinkRate)
 
-        // Dropping the rate leaves the field with nothing declaring one, so the caret installed on the
-        // next pass is only reached if the dropped declaration is still listening for it.
+        val originalRate = JTextField().caret.blinkRate
         declared = false
         awaitIdle()
-        assertEquals(0, first.blinkRate)
+        assertEquals(originalRate, first.blinkRate)
 
         swapped = true
         awaitIdle()
@@ -351,11 +347,11 @@ class CaretStyleTest {
             assertProperty(true) { caret !== declaredCaret }
             assertProperty(installedRate) { caret.blinkRate }
         }
-        assertEquals(if (rateFirst) 250 else 0, declaredCaret.blinkRate)
+        assertEquals(250, declaredCaret.blinkRate)
     }
 
     @Test
-    fun aCaretLeavingAndComingBackUnderAStandingRateLeavesTheFieldAtTheDeclaredRate() = runComposeSwingTest {
+    fun aCaretLeavingAndReturningKeepsTheOriginalRateForRestoration() = runComposeSwingTest {
         val mine = DefaultCaret()
         var declared by mutableStateOf(true)
         var styled by mutableStateOf(true)
@@ -374,21 +370,19 @@ class CaretStyleTest {
         }
         assertEquals(250, mine.blinkRate)
 
-        // The caret leaves the style and comes back, so the slot holding it is no longer the older
-        // of the two. Whichever slot comes apart first, the rate restores what it read to the caret it
-        // read it from. The field's own caret was given the rate while it stood in for the declared
-        // one, and keeps it the way any caret the declaration let go of does.
+        val originalRate = JTextField().caret.blinkRate
         declared = false
         awaitIdle()
+        onNodeOfType<JTextField>().assertProperty(250) { caret.blinkRate }
+
         declared = true
         awaitIdle()
+        assertEquals(250, mine.blinkRate)
+
         styled = false
         awaitIdle()
-
-        assertEquals(0, mine.blinkRate)
-        onNodeOfType<JTextField>().assertProperty(250, "the caret given the rate while it stood keeps it") {
-            caret.blinkRate
-        }
+        assertEquals(250, mine.blinkRate)
+        onNodeOfType<JTextField>().assertProperty(originalRate) { caret.blinkRate }
     }
 
     @Test
@@ -407,10 +401,9 @@ class CaretStyleTest {
         onNodeOfType<JTextField>().apply {
             val installed = fetch().caret
 
-            // A look and feel takes its own caret off the field before putting the next one on, so the field
-            // carries none for the span of the swap and the rate has nothing to be written to until it ends.
-            // It gives the caret it installs the rate its own defaults name, and fires the UI property change
-            // only once that is done.
+            assertProperty(250) { caret.blinkRate }
+            assertProperty(DefaultCaret.NEVER_UPDATE) { (caret as DefaultCaret).updatePolicy }
+
             SwingUtilities.updateComponentTreeUI(fetch())
             awaitIdle()
 
@@ -445,7 +438,7 @@ class CaretStyleTest {
 
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
-    fun aCaretEventLeavesAnOutsideChangeToAnUnrelatedLaterDeclarationAlone(laterInOwnStyle: Boolean) =
+    fun aDirectCaretReplacementLeavesAnOutsideChangeToAnUnrelatedDeclarationAlone(laterInOwnStyle: Boolean) =
         runComposeSwingTest {
             setContent {
                 TextField(
@@ -471,7 +464,7 @@ class CaretStyleTest {
             val arriving = DefaultCaret()
             field.caret = arriving
 
-            assertEquals(250, arriving.blinkRate, "the rate declaration answers the new caret")
+            assertEquals(0, arriving.blinkRate, "the arriving caret keeps its own rate")
             assertEquals(Color.BLUE, field.background, "a property the rate does not overwrite is not written again")
         }
 

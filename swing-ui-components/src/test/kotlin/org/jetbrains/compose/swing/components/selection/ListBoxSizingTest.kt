@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
+import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.interaction.assertTreeMatches
 import org.jetbrains.compose.swing.test.onNodeOfType
@@ -14,6 +16,7 @@ import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.api.Named
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import javax.swing.DefaultListCellRenderer
 import javax.swing.DefaultListModel
 import javax.swing.JList
 import kotlin.test.Test
@@ -124,6 +127,28 @@ class ListBoxSizingTest {
             list.fixedCellWidth,
             "withdrawing the stated width should put the cells back on the prototype's measurement",
         )
+    }
+
+    @Test
+    fun aDeclaredFixedSizeStandsOverTheMeasurementOfARendererSetAfterIt() = runComposeSwingTest {
+        var renderer by mutableStateOf(DefaultListCellRenderer())
+        setContent {
+            SwingNode(
+                factory = { JList<String>() },
+                modifier =
+                    SwingModifier
+                        .listItemRenderer(renderer)
+                        .listCellSizing(prototype, 300, 40),
+            )
+        }
+
+        val list = onNodeOfType<JList<String>>().fetch()
+        assertEquals(300, list.fixedCellWidth, "the width stated in pixels should stand")
+
+        renderer = DefaultListCellRenderer()
+        awaitIdle()
+        assertEquals(300, list.fixedCellWidth, "a renderer set afterwards should not measure over the stated width")
+        assertEquals(40, list.fixedCellHeight, "nor over the stated height")
     }
 
     @Test

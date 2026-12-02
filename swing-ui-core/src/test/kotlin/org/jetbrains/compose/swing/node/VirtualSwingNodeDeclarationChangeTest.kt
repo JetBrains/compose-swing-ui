@@ -28,6 +28,7 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.modifier.applyModifierDiff
 import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
+import org.jetbrains.compose.swing.node.VirtualSwingNodeDeclarationChangeTest.ResolutionProperty
 import org.jetbrains.compose.swing.style.NestedProbe
 import org.jetbrains.compose.swing.style.PlainProbeContainer
 import org.jetbrains.compose.swing.style.Probes
@@ -40,8 +41,8 @@ import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
-import org.junit.jupiter.params.provider.ValueSource
 import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.Container
@@ -52,6 +53,7 @@ import javax.swing.JPanel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -172,8 +174,8 @@ class VirtualSwingNodeDeclarationChangeTest {
     }
 
     @ParameterizedTest(name = "changed resolution property: {0}")
-    @ValueSource(strings = ["key", "additive", "protocol", "inheritable"])
-    fun updatingRetainedLayoutNodesResolvesTheirCurrentMetadata(property: String) = runComposeSwingTest {
+    @EnumSource(ResolutionProperty::class)
+    fun updatingLayoutNodesResolvesTheirCurrentMetadata(property: ResolutionProperty) = runComposeSwingTest {
         val alternate = parentProtocolOf<Container>("alternate measuring parent") { it is MeasuringHost }
         val changeResolution = resolutionChange(property, alternate)
         var version by mutableIntStateOf(0)
@@ -182,22 +184,19 @@ class VirtualSwingNodeDeclarationChangeTest {
         setContent {
             StyledHost("styled", ReplacingMarkProperty) {
                 VirtualSwingNode(SwingModifier.mark("group", slot = 2)) {
-                    val middle = NodeMark("middle-$version", key = 2)
+                    val original = NodeMark("middle-$version", key = 2)
+                    val middle =
+                        when {
+                            removed -> SwingModifier
+                            version == 0 -> original
+                            else -> changeResolution(original)
+                        }
+                    val style = if (styled) SwingModifier.styleable(NestedProbe, SwingStyle) else SwingModifier
                     SwingNode(
                         factory = { JLabel("a") },
                         modifier =
-                            SwingModifier then NodeMark("first-$version", key = 1) then
-                                (
-                                    if (removed) {
-                                        SwingModifier
-                                    } else if (version == 0) {
-                                        middle
-                                    } else {
-                                        changeResolution(middle)
-                                    }
-                                ) then
-                                NodeMark("last-$version", key = 3) then
-                                (if (styled) SwingModifier.styleable(NestedProbe, SwingStyle) else SwingModifier),
+                            SwingModifier then NodeMark("first-$version", key = 1) then middle then
+                                NodeMark("last-$version", key = 3) then style,
                     )
                 }
             }
@@ -211,18 +210,18 @@ class VirtualSwingNodeDeclarationChangeTest {
         version = 1
         awaitIdle()
 
-        val grouped = property == "key" || property == "additive"
-        val expected = (if (grouped) listOf("group") else emptyList()) + listOf("first-1", "middle-1", "last-1")
-        val standing = listOfNotNull(Mark("group", 2, false, MeasuringProtocol).takeIf { grouped }) + nodes
+        val group = if (property.restoresGroupDeclaration) listOf("group") else emptyList()
+        val expected = group + listOf("first-1", "middle-1", "last-1")
+        val updated = host.recording.elementsOf(label).filterIsInstance<NodeMarkNode>()
         assertEquals(expected, host.recording.tagsOf(label))
-        assertEquals(standing, host.recording.elementsOf(label))
-        assertEquals(listOf(expected), host.recording.declarations.map { it.tags })
+        val kept = property.assertPublications(host.recording, nodes, updated)
+        assertEquals(kept, host.recording.elementsOf(label))
         assertEquals(emptyList(), host.recording.removals)
 
         version = 2
         awaitIdle()
         assertEquals(expected.map { it.replace("-1", "-2") }, host.recording.tagsOf(label))
-        assertEquals(standing, host.recording.elementsOf(label))
+        assertEquals(kept, host.recording.elementsOf(label))
 
         styled = true
         awaitIdle()
@@ -231,15 +230,39 @@ class VirtualSwingNodeDeclarationChangeTest {
         styled = false
         awaitIdle()
         assertEquals(expected.map { it.replace("-1", "-2") }, host.recording.tagsOf(label))
-        assertEquals(standing, host.recording.elementsOf(label))
+        assertEquals(kept, host.recording.elementsOf(label))
 
         removed = true
         awaitIdle()
         assertEquals(listOf("group", "first-2", "last-2"), host.recording.tagsOf(label))
     }
 
+    private fun ResolutionProperty.assertPublications(
+        layout: RecordingMeasurementLayout,
+        before: List<ParentLayoutElement>,
+        after: List<ParentLayoutElement>,
+    ): List<ParentLayoutElement> {
+        assertSame(before.first(), after.first())
+        assertSame(before.last(), after.last())
+        assertEquals(this != ResolutionProperty.Key, before[1] === after[1])
+        val group = Mark("group", 2, false, MeasuringProtocol).takeIf { restoresGroupDeclaration }
+        val kept = listOfNotNull(group) + after
+        val withdrawn = if (this == ResolutionProperty.Key) listOf(listOf(before[0], before[2])) else emptyList()
+        assertEquals(withdrawn + listOf(kept), layout.declarations.map { it.elements })
+        return kept
+    }
+
+    enum class ResolutionProperty(
+        val restoresGroupDeclaration: Boolean,
+    ) {
+        Key(true),
+        Additive(true),
+        Protocol(false),
+        Inheritable(false),
+    }
+
     @Test
-    fun aFailedLayoutNodeReplacementKeepsTheStandingRecordsDeclarations() = runComposeSwingTest {
+    fun aFailedLayoutNodeReplacementPublishesTheSurvivorsAndGroupFallback() = runComposeSwingTest {
         val owner = TestCompositionOwner()
         val host = MeasuringHost()
         val root = CreatedNodeHolder(host).attachedTo(owner)
@@ -261,20 +284,26 @@ class VirtualSwingNodeDeclarationChangeTest {
             child.applyModifierDiff(initial)
             val nodes = host.recording.elementsOf(child.component)
             host.recording.declarations.clear()
+            val failure = IllegalStateException("attachment refused")
             val replacement =
                 SwingModifier then NodeMark("first-1", key = 1) then
                     RecordingLayoutNodeElement("refused", mutableListOf(), key = 4) {
-                        error("attachment refused")
+                        throw failure
                     } then NodeMark("last", key = 3)
 
-            assertFailsWith<IllegalStateException> { child.applyModifierDiff(replacement) }
-
-            assertEquals(nodes, host.recording.elementsOf(child.component))
-            assertEquals(listOf("first-1", "middle", "last"), host.recording.tagsOf(child.component))
-            assertEquals(listOf(LayoutDeclaration(child.component, null, nodes)), host.recording.declarations)
+            assertSame(failure, assertFailsWith<IllegalStateException> { child.applyModifierDiff(replacement) })
+            val remaining = listOf(Mark("group", 2, false, MeasuringProtocol), nodes[0], nodes[2])
+            assertEquals(remaining, host.recording.elementsOf(child.component))
+            assertEquals(listOf("group", "first-1", "last"), host.recording.tagsOf(child.component))
+            assertEquals(LayoutDeclaration(child.component, null, remaining), host.recording.declarations.last())
+            assertTrue(host.recording.declarations.all { publication -> publication.elements.none { it === nodes[1] } })
 
             child.applyModifierDiff(initial)
             assertEquals(listOf("first-0", "middle", "last"), host.recording.tagsOf(child.component))
+            val restored = host.recording.elementsOf(child.component)
+            assertSame(nodes[0], restored[0])
+            assertNotSame(nodes[1], restored[1])
+            assertSame(nodes[2], restored[2])
         } finally {
             root.attachedTo(null)
             owner.dispose()
@@ -1153,13 +1182,13 @@ internal object VirtualSwingNodeChangeCases {
 
 /** Changes the one property of a mark's resolution that [property] names. */
 private fun resolutionChange(
-    property: String,
+    property: ResolutionProperty,
     alternate: ParentProtocol<Container>,
 ): (NodeMark) -> NodeMark = when (property) {
-    "key" -> { mark -> mark.copy(key = 4) }
-    "additive" -> { mark -> mark.copy(additive = true) }
-    "protocol" -> { mark -> mark.copy(parentProtocol = alternate) }
-    else -> { mark -> mark.copy(inheritable = true) }
+    ResolutionProperty.Key -> { mark -> mark.copy(key = 4) }
+    ResolutionProperty.Additive -> { mark -> mark.copy(additive = true) }
+    ResolutionProperty.Protocol -> { mark -> mark.copy(parentProtocol = alternate) }
+    ResolutionProperty.Inheritable -> { mark -> mark.copy(inheritable = true) }
 }
 
 /** Declares `NodeMark(value)`, a layout node. */

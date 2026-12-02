@@ -21,7 +21,10 @@ import org.jetbrains.compose.swing.components.button.CheckBox
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.style.Buttons
 import org.jetbrains.compose.swing.components.style.Labels
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
+import org.jetbrains.compose.swing.modifier.ComponentPropertyScope
+import org.jetbrains.compose.swing.modifier.PropertyModifierNode
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.node.SwingNode
@@ -34,10 +37,12 @@ import org.junit.jupiter.params.provider.MethodSource
 import java.awt.Color
 import javax.swing.JCheckBox
 import javax.swing.JComponent
+import javax.swing.JLabel
 import javax.swing.JPanel
 import kotlin.reflect.KMutableProperty1
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -79,20 +84,20 @@ internal class StyleCostTest {
     }
 
     @Test
-    fun styleChangedByStateAloneDoesNotPartitionTheUnchangedModifierAgain() = runComposeSwingTest {
+    fun styleChangedByStateAloneDoesNotUpdateAnEqualModifierNode() = runComposeSwingTest {
         var checked by mutableStateOf(false)
-        val keyAsks = mockk<Runnable>(relaxUnitFun = true)
-        val element = KeyAskCountingElement(keyAsks)
+        val modifierUpdates = mockk<Runnable>(relaxUnitFun = true)
+        val element = UpdateCountingElement(modifierUpdates)
         val onCheckedChange: (Boolean) -> Unit = {}
         setContent {
             CheckBox("box", checked, onCheckedChange, modifier = SwingModifier.then(element))
         }
-        clearMocks(keyAsks, answers = false)
+        clearMocks(modifierUpdates, answers = false)
 
         checked = true
         awaitIdle()
         onNodeOfType<JCheckBox>().assertProperty(true) { isSelected }
-        verify(exactly = 0) { keyAsks.run() }
+        verify(exactly = 0) { modifierUpdates.run() }
     }
 
     @Test
@@ -222,16 +227,7 @@ internal class StyleCostTest {
 
         providing = true
         awaitIdle()
-        assertEquals(
-            listOf(
-                "first=first",
-                "second=second",
-                "third=third",
-                "second=second",
-                "third=third",
-            ),
-            writes,
-        )
+        assertEquals(listOf("first=first", "second=second", "third=third"), writes, "no style is written again")
         verify(exactly = 2) {
             runs[0].run()
             runs[1].run()
@@ -330,8 +326,7 @@ internal class StyleCostTest {
             runs[2].run()
         }
         verify(exactly = 2) { runs[1].run() }
-        assertEquals("second=changed", writes[3])
-        assertEquals(listOf("second=changed", "third=last").take(writes.size - 3), writes.drop(3))
+        assertEquals(listOf("first=first", "second=middle", "third=last", "second=changed"), writes)
         onProbe("target").assertProperty("first") { first }
         onProbe("target").assertProperty("changed") { second }
         onProbe("target").assertProperty("last") { third }
@@ -433,10 +428,8 @@ internal class StyleCostTest {
             awaitIdle()
         }
         assertEquals(attachedRuns, listOf(containerRuns, leafRuns, nestedRuns))
-        case.additionalWrites?.let {
-            onProbe("container").assertWrites(it)
-            onProbe("leaf").assertWrites(it)
-        }
+        onProbe("container").assertWrites(emptyList(), "an unchanged recomposition writes nothing")
+        onProbe("leaf").assertWrites(emptyList(), "an unchanged recomposition writes nothing")
         onProbe("leaf")
             .assertProperty(case.expectedFirst) { first }
             .assertProperty("nested") { second }
@@ -490,6 +483,50 @@ internal class StyleCostTest {
             statesReadByARestyleBelowAPublisher(plainPanels = 32),
             "the states a label's restyle reads do not grow with the panels between it and the publisher",
         )
+    }
+
+    @Test
+    fun aFailedStyleWriteLeavesItsDescendantsUnstyled() = runComposeSwingTest {
+        var phase by mutableStateOf(0)
+        val failure = IllegalStateException("Foreground write failed")
+        setContent {
+            SwingNode(
+                factory = { ForegroundFailingPanel(failure) },
+                modifier =
+                    SwingModifier.styleable {
+                        if (phase == 1) {
+                            foreground(Color.MAGENTA)
+                            provideNestedStyle(Labels) { foreground(Color.RED) }
+                        }
+                    },
+            ) {
+                Label("child")
+            }
+        }
+        awaitIdle()
+
+        phase = 1
+        assertSame(failure, assertFailsWith<IllegalStateException> { awaitIdle() })
+
+        onNodeOfType<JLabel>().assertProperty(false, "the failed resolve provided nothing to the label") {
+            foreground == Color.RED
+        }
+    }
+
+    @Test
+    fun aDescendantReadsTheContainerStyleOnItsFirstResolution() = runComposeSwingTest {
+        val seen = mutableListOf<Color?>()
+        setContent {
+            Panel(style = { provideNestedStyle(AllComponents) { foreground(Color.RED) } }) {
+                SwingNode(
+                    factory = ::JLabel,
+                    modifier = SwingModifier.styleable {} then ReadStyleForeground { seen += it },
+                )
+            }
+        }
+        awaitIdle()
+
+        assertEquals(listOf<Color?>(Color.RED), seen)
     }
 
     @Test
@@ -621,25 +658,23 @@ internal class StyleCostTest {
         val first: String?,
         val modifier: (Int) -> SwingModifier,
         val expectedFirst: String,
-        val additionalWrites: List<String>?,
         val style: (SwingStyle<ProbeScope>) -> SwingStyle<ProbeScope> = { it },
     ) {
-        data object Inherited : UnchangedStyleCase(null, { SwingModifier }, "inherited", emptyList())
+        data object Inherited : UnchangedStyleCase(null, { SwingModifier }, "inherited")
 
         /** The leaf's style is a combination built again on every pass from the same parts. */
         data object RebuiltCombination : UnchangedStyleCase(
             null,
             { SwingModifier },
             "inherited",
-            emptyList(),
             { it then it },
         )
 
-        data object KeyedWrite : UnchangedStyleCase(
+        /** The modifier property changes on every recomposition. The later style retains its winning value. */
+        data object OverriddenModifierProperty : UnchangedStyleCase(
             "styled",
             { SwingModifier.property(FirstDescriptor, "chain $it") },
             "styled",
-            null,
         )
     }
 
@@ -647,7 +682,7 @@ internal class StyleCostTest {
         @JvmStatic
         fun unchangedStyles(): List<UnchangedStyleCase> = listOf(
             UnchangedStyleCase.Inherited,
-            UnchangedStyleCase.KeyedWrite,
+            UnchangedStyleCase.OverriddenModifierProperty,
             UnchangedStyleCase.RebuiltCombination,
         )
 
@@ -656,27 +691,21 @@ internal class StyleCostTest {
     }
 }
 
-/** A modifier entry that counts each time its key is asked, which partitioning the modifier does per entry. */
-private class KeyAskCountingElement(
-    private val asks: Runnable,
+/** A modifier entry that reports each update of its node. */
+private class UpdateCountingElement(
+    private val updates: Runnable,
 ) : SwingModifier.NodeElement<JComponent, SwingModifier.ComponentNode<JComponent>>() {
-    override val declaredValues: Map<String, Any?> get() = mapOf("asks" to asks)
-
     override val targetType: Class<JComponent> get() = JComponent::class.java
 
-    override val key: Any
-        get() {
-            asks.run()
-            return javaClass
-        }
+    override val declaredValues: Map<String, Runnable> get() = mapOf("updates" to updates)
 
     override fun create(): SwingModifier.ComponentNode<JComponent> = SwingModifier.ComponentNode()
 
-    override fun update(node: SwingModifier.ComponentNode<JComponent>) = Unit
+    override fun update(node: SwingModifier.ComponentNode<JComponent>) = updates.run()
 
-    override fun equals(other: Any?): Boolean = other is KeyAskCountingElement && asks === other.asks
+    override fun equals(other: Any?): Boolean = other is UpdateCountingElement && updates === other.updates
 
-    override fun hashCode(): Int = System.identityHashCode(asks)
+    override fun hashCode(): Int = System.identityHashCode(updates)
 }
 
 private class WriteCounter {
@@ -749,3 +778,31 @@ private fun Plain(
 }
 
 private val LocalTone = staticCompositionLocalOf { "plain" }
+
+private class ForegroundFailingPanel(
+    private val failure: Throwable,
+) : JPanel() {
+    override fun setForeground(foreground: Color?) {
+        if (foreground == Color.MAGENTA) throw failure
+        super.setForeground(foreground)
+    }
+}
+
+private data class ReadStyleForeground(
+    val read: (Color?) -> Unit,
+) : SwingModifier.NodeElement<JLabel, ReadStyleForeground.Node>() {
+    override val targetType: Class<JLabel> get() = JLabel::class.java
+
+    override fun create(): Node = Node(read)
+
+    override fun update(node: Node) = Unit
+
+    class Node(
+        private val read: (Color?) -> Unit,
+    ) : SwingModifier.ComponentNode<JLabel>(),
+        PropertyModifierNode {
+        override fun ComponentPropertyScope.applyProperties() {
+            read(get(ComponentProperties.foreground))
+        }
+    }
+}

@@ -97,7 +97,7 @@ public fun SwingModifier.onKeyStroke(
 }
 
 /**
- * The additive [SwingModifier.NodeElement] backing [onKeyStroke]. Each `update` re-keys the binding in
+ * The [SwingModifier.NodeElement] backing [onKeyStroke]. Each `update` re-keys the binding in
  * `getInputMap(condition)` + `actionMap` under a unique binding token for the declared
  * [keyStroke]/[condition] pair, unbinding the previous pair first when either changed, and reads
  * [onAction] from the node's field refreshed by `update`; `onDetach` removes the currently bound pair.
@@ -113,7 +113,6 @@ private class KeyStrokeElement(
 
     override val declaredValues: Map<String, Any?> get() = mapOf("keyStroke" to keyStroke, "condition" to condition)
     override val targetType: Class<JComponent> get() = JComponent::class.java
-    override val additive: Boolean get() = true
 
     override fun create(): Node = Node()
 

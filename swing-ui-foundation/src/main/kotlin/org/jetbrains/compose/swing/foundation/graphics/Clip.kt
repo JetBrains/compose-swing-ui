@@ -37,14 +37,12 @@ public fun SwingModifier.clip(
     antialias: Boolean = false,
 ): SwingModifier = decoration(ClipElement(shape, antialias))
 
-/** The additive element behind [SwingModifier.clip]. */
+/** The element behind [SwingModifier.clip]. */
 private data class ClipElement(
     private val shape: Shape,
     private val antialias: Boolean,
 ) : SwingModifier.NodeElement<Component, ClipNode>() {
     override val name: String get() = "clip"
-
-    override val additive: Boolean get() = true
 
     override val targetType: Class<Component> get() = Component::class.java
 

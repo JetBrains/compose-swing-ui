@@ -5,9 +5,12 @@
 package org.jetbrains.compose.swing.style
 
 import org.jetbrains.annotations.Nls
-import org.jetbrains.compose.swing.modifier.PropertyCaptures
+import org.jetbrains.compose.swing.modifier.ComponentProperties
+import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
+import org.jetbrains.compose.swing.modifier.ComponentPropertyScope
+import org.jetbrains.compose.swing.modifier.PropertyModifierNode
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.node.runReportingUncaught
+import org.jetbrains.compose.swing.modifier.invalidateProperties
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import javax.swing.JComponent
@@ -35,6 +38,7 @@ public fun SwingComponentStyleScope.toolTip(text: @Nls String?): Unit =
  * component's tooltip text, so keep it free of side effects.
  * It runs on every pointer move, so keep it inexpensive.
  * These tooltips work even when the component has no plain tooltip text.
+ * The tooltip timer starts from the first pointer move over a place that has a tooltip.
  *
  * @param text returns the tooltip at the event's location.
  *   It runs on the event dispatch thread and must not block.
@@ -42,6 +46,24 @@ public fun SwingComponentStyleScope.toolTip(text: @Nls String?): Unit =
  */
 public fun SwingComponentStyleScope.toolTip(text: (event: MouseEvent) -> @Nls String?): Unit =
     ToolTipProperty.provide(ToolTipElement(text = null, textAt = text))
+
+/**
+ * Keeps a component under `ToolTipManager` while a per-location declaration stands. It overwrites the tooltip
+ * text, so it is written after every write of the text, which Swing answers with a null text by unregistering
+ * the component. Leaving restores the registration Swing's own text write would give.
+ */
+private val ToolTipRegistrationProperty =
+    ComponentPropertyDescriptor<JComponent, Boolean>(
+        name = "toolTipRegistration",
+        read = { false },
+        write = { component, registered ->
+            when {
+                registered -> ToolTipManager.sharedInstance().registerComponent(component)
+                component.toolTipText == null -> ToolTipManager.sharedInstance().unregisterComponent(component)
+            }
+        },
+        alsoOverwrites = listOf(ComponentProperties.toolTipText),
+    )
 
 internal val ToolTipProperty = stylePropertyOf { element: ToolTipElement -> element }
 
@@ -59,8 +81,6 @@ internal class ToolTipElement(
     private val textAt: ((event: MouseEvent) -> @Nls String?)?,
 ) : SwingModifier.NodeElement<JComponent, ToolTipElement.Node>() {
     override val name: String get() = "toolTip"
-
-    override val heldProperties: Set<String> get() = setOf("toolTipText", "accessibleDescription")
 
     override val declaredValues: Map<String, Any?> get() = mapOf("text" to text)
     override val targetType: Class<JComponent> get() = JComponent::class.java
@@ -84,16 +104,15 @@ internal class ToolTipElement(
      * The node backing [ToolTipElement]: it writes a constant tooltip onto the component, and for a
      * per-location declaration follows the pointer, publishing the tooltip of the place under it.
      */
-    class Node : SwingModifier.ComponentNode<JComponent>() {
+    class Node :
+        SwingModifier.ComponentNode<JComponent>(),
+        PropertyModifierNode {
         private var textAt: ((event: MouseEvent) -> @Nls String?)? = null
-        private var captured: PropertyCaptures.Capture<*, *>? = null
+        private var text: @Nls String? = null
         private var following = false
         private var pointerText: @Nls String? = null
 
-        // Publishes the tooltip of the place under the pointer as the component's tooltip text, the one
-        // property ToolTipManager reads. It is installed once and never re-added, so every registration
-        // the manager makes lands behind it and the manager reads a text already resolved for the event
-        // it is handling.
+        // Publishes the tooltip of the place under the pointer as the component's tooltip text.
         private val pointer =
             object : MouseAdapter() {
                 override fun mouseEntered(e: MouseEvent): Unit = publish(e)
@@ -103,23 +122,14 @@ internal class ToolTipElement(
                 private fun publish(e: MouseEvent) {
                     val text = textAt?.invoke(e)
                     pointerText = text
-                    // A place carrying the tooltip already on the component leaves it alone: the pointer
-                    // travels a place far more often than it leaves it.
-                    if (text == component.toolTipText) return
-                    holder?.modifierState?.refreshLocalConsumer(this@Node)
+                    // The pointer travels a place far more often than it leaves it.
+                    if (text != component.toolTipText) invalidateProperties()
                 }
             }
 
-        override fun onAttach() {
-            captured =
-                checkNotNull(checkNotNull(holder) { "holder is set before onAttach" }.modifierState) {
-                    "modifierState is set while the node is attached"
-                }.captures().capture(
-                    "toolTipText",
-                    component,
-                    { it.toolTipText },
-                    { component, value -> component.toolTipText = value },
-                )
+        override fun ComponentPropertyScope.applyProperties() {
+            set(ComponentProperties.toolTipText, if (following) pointerText else text)
+            if (following) set(ToolTipRegistrationProperty, true)
         }
 
         /** Applies the declared form, constant or per location. */
@@ -127,36 +137,23 @@ internal class ToolTipElement(
             text: @Nls String?,
             textAt: ((event: MouseEvent) -> @Nls String?)?,
         ) {
+            this.text = text
             this.textAt = textAt
             if (textAt == null) {
                 stopFollowing()
-                runReportingUncaught { component.toolTipText = text }
             } else if (!following) {
-                // Arriving over a tooltip this declaration did not write - a constant one it takes over
-                // from, or one the component came with. The tooltip of the place under the pointer is
-                // published as soon as the pointer reports where that is.
-                runReportingUncaught { component.toolTipText = null }
                 follow()
-            } else {
-                runReportingUncaught { component.toolTipText = pointerText }
-                ToolTipManager.sharedInstance().registerComponent(component)
             }
         }
 
         override fun onDetach() {
             stopFollowing()
-            captured?.release()
-            captured = null
         }
 
         private fun follow() {
             following = true
             component.addMouseListener(pointer)
             component.addMouseMotionListener(pointer)
-            // A tooltip that exists only per location leaves the text property null until the pointer
-            // arrives, and a component with no tooltip text is not one ToolTipManager knows about; this
-            // is what puts it under the manager.
-            ToolTipManager.sharedInstance().registerComponent(component)
         }
 
         private fun stopFollowing() {

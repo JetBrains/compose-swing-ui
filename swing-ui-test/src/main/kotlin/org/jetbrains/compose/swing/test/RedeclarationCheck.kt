@@ -2,6 +2,7 @@
 package org.jetbrains.compose.swing.test
 
 import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
+import org.jetbrains.compose.swing.layout.ParentElement
 import org.jetbrains.compose.swing.modifier.ModifierInfo
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.util.fastForEach
@@ -27,7 +28,10 @@ internal class RedeclarationCheck(
         info: ModifierInfo,
         write: () -> Unit,
     ) {
-        installed.getOrPut(info.component) { InstalledDeclarations() }.declarations[info] = Declared(info.modifier)
+        val element = info.modifier
+        if (element is SwingModifier.NodeElement<*, *>) {
+            installed.getOrPut(info.component) { InstalledDeclarations() }.declarations[info] = Declared(element)
+        }
         write()
     }
 
@@ -54,7 +58,7 @@ internal class RedeclarationCheck(
                     .filter { it.conflicts() }
                     .map { group ->
                         StandingConflict(
-                            elements = group.map { it.element }.filterNot { it.additive }.toSet(),
+                            elements = group.map { it.element }.filterNot { it.isAdditive() }.toSet(),
                             refusing = group.first { !it.element.allowsRedeclaration }.element,
                         )
                     }
@@ -73,7 +77,7 @@ internal class RedeclarationCheck(
     }
 
     private fun List<Declared>.conflicts(): Boolean {
-        val elements = map { it.element }.filterNot { it.additive }
+        val elements = map { it.element }.filterNot { it.isAdditive() }
         return elements.any { first -> elements.any { second -> first.conflictsWith(second) } }
     }
 
@@ -105,3 +109,5 @@ internal class RedeclarationCheck(
         val reported = HashSet<Set<SwingModifier.NodeElement<*, *>>>()
     }
 }
+
+private fun SwingModifier.Element.isAdditive(): Boolean = (this as? ParentElement)?.additive == true

@@ -325,8 +325,8 @@ class SwingModifierTest {
         assertEquals(1, first, "the first listener should fire once before removal")
         assertEquals(1, second, "the second listener should fire once before removal")
 
-        // Drop the first additive listener. Positional identity shifts the survivor, so it is
-        // detached and reinstalled - but it stays live and keeps firing.
+        // Drop the first listener. The survivor shifts onto its position, so it is retargeted or
+        // reinstalled - but it stays live and keeps firing.
         firstHoverEnabled = false
         awaitIdle()
         button.dispatchEvent(mouseEntered(button))
@@ -493,8 +493,8 @@ class SwingModifierTest {
         beforeReuse.dispatchEvent(mouseEntered(beforeReuse))
         assertEquals(1, enterCount, "the hover listener should fire once before reuse")
 
-        // Deactivate then reactivate: resetModifierState drains both the keyed property record
-        // (restoring the background) and the additive hover record (detaching the listener).
+        // Deactivate then reactivate: the reset releases both the property contribution (restoring the
+        // background) and the hover node (detaching the listener).
         active = false
         awaitIdle()
         active = true
@@ -600,8 +600,8 @@ class SwingModifierTest {
     /**
      * A user-authored element proving the public [SwingModifier.NodeElement] escape hatch works. It
      * targets [JComponent] via [targetType], so the node's `component` arrives already typed and the
-     * body performs no cast. It captures the original tooltip in [Node.onAttach], writes the new value
-     * in `update`, and restores the original in [Node.onDetach].
+     * body performs no cast. Its node contributes the tooltip text through the shared property slot, so
+     * the original text returns once the element leaves.
      */
     private class ToolTipElement(
         private val text: String,
@@ -615,7 +615,6 @@ class SwingModifierTest {
 
         override fun update(node: Node) {
             node.text = text
-            node.apply()
         }
 
         override fun equals(other: Any?): Boolean =
@@ -623,20 +622,13 @@ class SwingModifierTest {
 
         override fun hashCode(): Int = 31 * text.hashCode() + System.identityHashCode(onCreate)
 
-        class Node : SwingModifier.ComponentNode<JComponent>() {
+        class Node :
+            SwingModifier.ComponentNode<JComponent>(),
+            PropertyModifierNode {
             var text: String? = null
-            private var original: String? = null
 
-            override fun onAttach() {
-                original = component.toolTipText
-            }
-
-            fun apply() {
-                component.toolTipText = text
-            }
-
-            override fun onDetach() {
-                component.toolTipText = original
+            override fun ComponentPropertyScope.applyProperties() {
+                set(ComponentProperties.toolTipText, text)
             }
         }
     }

@@ -6,7 +6,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import org.jetbrains.compose.swing.KeyReadingElement
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
@@ -181,17 +180,15 @@ class LayoutModifierUpdateTest {
         runComposeSwingTest {
             var start by mutableIntStateOf(4)
             var measures = 0
-            val keyed = KeyReadingElement()
             setContent {
                 Box(
                     modifier = SwingModifier.testTag(UPDATED_TAG).styleable { preferredSize(BOX_EXTENT, BOX_EXTENT) },
                 ) {
-                    SizedChild(0, SwingModifier.padding(start = start).countingMeasures { measures++ }.then(keyed))
+                    SizedChild(0, SwingModifier.padding(start = start).countingMeasures { measures++ })
                 }
             }
             awaitIdle()
             measures = 0
-            val keyReads = keyed.keyReads
 
             start = 9
             awaitIdle()
@@ -201,7 +198,6 @@ class LayoutModifierUpdateTest {
                 "a padding declared with another value must place the child",
             ) { this.x }
             assertEquals(1, measures, "a padding declared with another value must measure its child once")
-            assertEquals(keyReads, keyed.keyReads, "a padding written in place must leave the modifier undiffed")
         }
 
     @Test

@@ -21,8 +21,10 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.name
 import org.jetbrains.compose.swing.rawSwingTests
 import org.jetbrains.compose.swing.test.SwingMatcher.Companion.isSelected
+import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.interaction.performClick
 import org.jetbrains.compose.swing.test.onAllNodesOfType
+import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.api.TestFactory
 import javax.swing.ButtonGroup
@@ -79,6 +81,34 @@ class ButtonGroupModifierTest {
         onNodeWithText("Large").performClick()
         awaitIdle()
         onAllNodesOfType<JRadioButton>().filterToOne(isSelected()).assertTextEquals("Large")
+    }
+
+    @Test
+    fun removingAnEqualGroupDeclarationLeavesMembershipUntilTheLastDeclarationLeaves() = runComposeSwingTest {
+        val group = ButtonGroup()
+        var declarations by mutableIntStateOf(2)
+        setContent {
+            val modifier =
+                when (declarations) {
+                    2 -> SwingModifier.buttonGroup(group).buttonGroup(group)
+                    1 -> SwingModifier.buttonGroup(group)
+                    else -> SwingModifier
+                }
+            RadioButton("Member", selected = false, onSelectedChange = {}, modifier = modifier)
+        }
+        val member = onNodeOfType<JRadioButton>()
+        member.assertProperty(1) { group.buttonCount }
+        member.assertProperty(group) { (model as DefaultButtonModel).group }
+
+        declarations = 1
+        awaitIdle()
+        member.assertProperty(1) { group.buttonCount }
+        member.assertProperty(group) { (model as DefaultButtonModel).group }
+
+        declarations = 0
+        awaitIdle()
+        member.assertProperty(0) { group.buttonCount }
+        member.assertProperty(null) { (model as DefaultButtonModel).group }
     }
 
     @Test

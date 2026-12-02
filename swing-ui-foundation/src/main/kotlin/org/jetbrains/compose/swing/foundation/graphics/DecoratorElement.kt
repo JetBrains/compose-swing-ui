@@ -8,9 +8,7 @@ import java.awt.Insets
 import java.awt.Shape
 
 /**
- * One [Decorator] declaration, or a slot declaring none where [decorator] is null. It is additive, so every
- * declaration keeps its own slot and its own place among the others rather than the last one winning, and they come
- * apart in reverse.
+ * Declares a [Decorator] at this element's position. A null [decorator] contributes no painting.
  *
  * The element names [Decoratable] as its target type, so a component that does not implement it is refused like
  * any other mismatched target, before a node is ever created.
@@ -19,8 +17,6 @@ internal class DecoratorElement(
     private val decorator: Decorator?,
 ) : SwingModifier.NodeElement<Component, DecoratorElement.Node>() {
     override val name: String get() = "decoration"
-
-    override val additive: Boolean get() = true
 
     // isInstance/cast/isAssignableFrom only test Decoratable; anything passing them is still a Component.
     @Suppress("UNCHECKED_CAST")
@@ -31,6 +27,7 @@ internal class DecoratorElement(
     override fun create(): Node = Node(decorator)
 
     override fun update(node: Node) {
+        if (node.decorator === decorator) return
         node.decorator = decorator
         node.component.repaint()
     }

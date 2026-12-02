@@ -3,8 +3,10 @@ package org.jetbrains.compose.swing.tooling
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.jetbrains.compose.swing.TestRecomposer
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.layout.Panel
@@ -17,7 +19,11 @@ import org.jetbrains.compose.swing.composeMenu
 import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
 import org.jetbrains.compose.swing.core.SwingRecomposer
 import org.jetbrains.compose.swing.core.awaitUntil
+import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
+import org.jetbrains.compose.swing.modifier.ComponentPropertyScope
 import org.jetbrains.compose.swing.modifier.ModifierInfo
+import org.jetbrains.compose.swing.modifier.PropertyModifierNode
+import org.jetbrains.compose.swing.modifier.RestorePolicy
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.clientProperty
 import org.jetbrains.compose.swing.modifier.appearance.name
@@ -33,12 +39,15 @@ import org.jetbrains.compose.swing.modifier.interaction.orderedFocusTraversal
 import org.jetbrains.compose.swing.modifier.keyboard.onKeyStroke
 import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
 import org.jetbrains.compose.swing.modifier.listener.mouseListener
+import org.jetbrains.compose.swing.modifier.listener.propertyChangeListener
+import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.node.SwingComponentNode
 import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.setContent
 import org.jetbrains.compose.swing.style.SwingStyle
 import org.jetbrains.compose.swing.style.background
+import org.jetbrains.compose.swing.style.stylePropertyOf
 import org.jetbrains.compose.swing.test.ComposeSwingTest
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
@@ -51,15 +60,16 @@ import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.KeyStroke
 import javax.swing.TransferHandler
+import javax.swing.UIManager
 import javax.swing.border.LineBorder
 import kotlin.test.AfterTest
 import kotlin.test.Test
-import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 private const val CHAIN_LABEL_TAG = "chain-label"
@@ -138,56 +148,54 @@ class ModifierInspectionTest {
     fun aProviderAddedAndRemovedInstallsAndUninstallsTheStyleNodeOfEachLabelBelowIt() = runComposeSwingTest {
         isDebugInspectorInfoEnabled = true
         var providing by mutableStateOf(false)
+        var color by mutableStateOf(Color.RED)
+        val backgroundWrites = mutableListOf<Any?>()
         setContent {
-            Panel(style = { if (providing) provideNestedStyle(Labels) { background(Color.RED) } }) {
-                Label("first")
+            Panel(style = { if (providing) provideNestedStyle(Labels) { background(color) } }) {
+                Label(
+                    "first",
+                    modifier = SwingModifier.propertyChangeListener("background") { backgroundWrites += it.newValue },
+                )
                 Label("second")
             }
         }
+        val original = UIManager.getColor("Label.background")
         val texts = listOf("first", "second")
-        texts.forEach { text ->
-            onNodeWithText(text).assertProperty(false, "no provider installs no style node") { holdsStyleNode() }
+
+        fun assertLabels(
+            styled: Boolean,
+            background: Color,
+            message: String,
+        ) = texts.forEach { text ->
+            onNodeWithText(text).apply {
+                assertProperty(styled, message) { holdsStyleNode() }
+                assertProperty(background, message) { this.background }
+            }
         }
+
+        assertLabels(styled = false, original, "no provider installs no style node and leaves each label unstyled")
 
         providing = true
         awaitIdle()
-        texts.forEach { text ->
-            onNodeWithText(text).assertProperty(true, "a provider installs one") { holdsStyleNode() }
-        }
+        assertLabels(styled = true, Color.RED, "a provider installs one and styles each label below it")
+
+        color = Color.BLUE
+        awaitIdle()
+        assertLabels(styled = true, Color.BLUE, "a state the provided style reads resolves it again")
 
         providing = false
         awaitIdle()
-        texts.forEach { text ->
-            onNodeWithText(text).assertProperty(false, "removing the provider uninstalls it") { holdsStyleNode() }
-        }
+        assertLabels(styled = false, original, "removing the provider uninstalls it and restores each label")
+
+        backgroundWrites.clear()
+        color = Color.GREEN
+        awaitIdle()
+        assertEquals(emptyList(), backgroundWrites, "a state the removed style read writes nothing")
+        assertLabels(styled = false, original, "and leaves each label restored")
 
         providing = true
         awaitIdle()
-        texts.forEach { text ->
-            onNodeWithText(text).assertProperty(true, "and adding it again installs it again") { holdsStyleNode() }
-        }
-    }
-
-    @Test
-    fun unstyledComponentsOfOneKindShareTheirStyleSlot() = runComposeSwingTest {
-        isDebugInspectorInfoEnabled = true
-        setContent {
-            Panel(style = { provideNestedStyle(Labels) { background(Color.RED) } }) {
-                Label(text = "first")
-                Label(text = "second")
-            }
-        }
-
-        val (first, second) =
-            listOf("first", "second").map { text ->
-                elementsOf(
-                    onNodeWithText(text)
-                        .fetch()
-                        .declaringNode()
-                        .modifier,
-                ).last()
-            }
-        assertSame(first, second, "labels declaring no style stand under one style declaration")
+        assertLabels(styled = true, Color.GREEN, "adding it again installs it again with the current state")
     }
 
     @Test
@@ -461,23 +469,28 @@ class ModifierInspectionTest {
             val identity = diagnostics.declared.first()
             diagnostics.declared.forEach { assertSame(identity, it, "every write reports the installed declaration") }
             assertSame(identity, diagnostics.restored.single(), "its restore reports the same declaration")
-        }
-    }
-
-    @Test
-    fun aReboundModifierElementKeepsTheIdentityAndReportsTheElementCurrentAtEachWrite() = runSwingTest {
-        val diagnostics = RecordingDiagnostics()
-        var propertyValue by mutableStateOf<String?>("first")
-        mounted(diagnostics, { Label("target", modifier = SwingModifier.testProperty(propertyValue)) }) {
-            propertyValue = "second"
-            awaitUntil("the rebound value is written") { diagnostics.declared.size == 2 }
-
-            assertSame(diagnostics.declared[0], diagnostics.declared[1])
-            assertNotSame(
-                diagnostics.modifiers[0],
-                diagnostics.modifiers[1],
-                "the rebound declaration reports its replacement element, not the first one",
+            assertNotSame(diagnostics.writtenElements[0], diagnostics.writtenElements[1])
+            assertEquals(
+                listOf("first", "second", "third"),
+                diagnostics.writtenElements.map {
+                    assertIs<SwingModifier.InspectableElement>(it).declaredValues["clientProperty"]
+                },
+                "each write reports the element the composition declared at that write",
             )
+            assertSame(
+                diagnostics.writtenElements.last(),
+                diagnostics.restoredElements.single(),
+                "the restore reports the last element that wrote",
+            )
+            assertEquals(
+                setOf(diagnostics.restoredComponents.single()),
+                diagnostics.writtenComponents.toSet(),
+                "every write and the restore report the one component they act on",
+            )
+            val property = diagnostics.restoredProperties.single()
+            assertEquals("clientProperty", property.descriptor.name)
+            assertNull(property.original, "the restore reports the value the component held before the first write")
+            assertEquals("third", property.displayed, "and the value the component displayed when the restore began")
         }
     }
 
@@ -501,28 +514,140 @@ class ModifierInspectionTest {
     }
 
     @Test
+    fun aStylePropertyRebuildingAnEqualElementIsRestoredUnderTheLatestOne() = runSwingTest {
+        val diagnostics = RecordingDiagnostics()
+        val built = mutableListOf<NameElement>()
+        val property = stylePropertyOf<Int> { NameElement("styled").also { element -> built += element } }
+        var phase by mutableIntStateOf(0)
+        mounted(diagnostics, { Label("label", style = { if (phase < 2) property.provide(phase) }) }) {
+            val label = diagnostics.declared.first { it.modifier is NameElement }.component
+            assertEquals("styled", label.name)
+            val first = built.last()
+            val initialCount = built.size
+            phase = 1
+            awaitUntil("the style builds an equal element") { built.size > initialCount }
+            val second = built.last()
+            assertEquals(first, second)
+            assertNotSame(first, second)
+
+            phase = 2
+            awaitUntil("the custom style element is restored") { diagnostics.restoredElements.isNotEmpty() }
+
+            assertSame(second, diagnostics.restoredElements.single(), "the restore reports the latest equal element")
+            assertNotEquals("styled", label.name)
+        }
+    }
+
+    @Test
     fun aStyleBearingChainAttachedWholeReportsEachDeclarationUnderAnIdentityOfItsOwn() = runSwingTest {
         val diagnostics = RecordingDiagnostics()
         var declared by mutableStateOf(true)
+        var color by mutableStateOf(Color.RED)
         mounted(
             diagnostics,
             {
                 Label(
                     "target",
                     modifier = if (declared) SwingModifier.name("declared") else SwingModifier,
-                    style = { if (declared) background(Color.RED) },
+                    style = { if (declared) background(color) },
                 )
             },
         ) {
             assertEquals(2, diagnostics.declared.size, "the modifier and the style property are each declared once")
             assertNotSame(diagnostics.declared[0], diagnostics.declared[1])
-            val components = diagnostics.declared.mapTo(HashSet()) { it.component }
-            assertEquals(1, components.size)
-            assertContains(diagnostics.modifiers.map { it.name }, "name")
+            assertEquals(1, diagnostics.writtenComponents.toSet().size)
+            val names = diagnostics.writtenElements.map { assertIs<SwingModifier.InspectableElement>(it).name }
+            assertEquals(
+                setOf("name", "background"),
+                names.toSet(),
+                "the style's winning write is reported under the property it sets",
+            )
+            val background = diagnostics.declared[names.indexOf("background")]
+            color = Color.BLUE
+            awaitUntil("the style writes its updated background") { diagnostics.declared.size == 3 }
+            assertSame(background, diagnostics.declared.last(), "the style property keeps its identity on update")
 
             declared = false
             awaitUntil("both declarations are restored") { diagnostics.restored.size == 2 }
             assertEquals(diagnostics.declared.toSet(), diagnostics.restored.toSet())
+        }
+    }
+}
+
+class ModifierPropertyDiagnosticsTest {
+    private val diagnostics = RecordingDiagnostics()
+
+    @Test
+    fun declaringPropertyReportsTheDescriptorAndKeepsTheDeclarationIdentity() {
+        var value by mutableStateOf("first")
+        return withDiagnostics({ Label("target", modifier = SwingModifier.property(NameProperty, value)) }) {
+            awaitIdle()
+            val first = diagnostics.declaredProperties.single()
+            assertSame(NameProperty, first.descriptor)
+            assertEquals("first", first.info.component.name)
+
+            value = "second"
+            awaitIdle()
+            val second = diagnostics.declaredProperties.last()
+            assertEquals(2, diagnostics.declaredProperties.size)
+            assertSame(NameProperty, second.descriptor)
+            assertSame(first.info, second.info)
+            assertEquals("second", second.info.component.name)
+        }
+    }
+
+    @Test
+    fun releasingPropertyReportsOnlyTheFinalNoneRelease() {
+        val property =
+            ComponentPropertyDescriptor<JLabel, String?>(
+                name = "name",
+                read = { it.name },
+                write = { label, name -> label.name = name },
+                restores = RestorePolicy.None,
+            )
+        var lower by mutableStateOf(true)
+        var upper by mutableStateOf(true)
+        return withDiagnostics({
+            val first = if (lower) SwingModifier.property(property, "first") else SwingModifier
+            val second = if (upper) SwingModifier.property(property, "second") else SwingModifier
+            Label("target", modifier = first then second)
+        }) {
+            awaitIdle()
+            assertEquals(
+                "second",
+                diagnostics.declared
+                    .single()
+                    .component
+                    .name,
+            )
+
+            upper = false
+            awaitIdle()
+            val kept = diagnostics.declared.last()
+            assertEquals("first", kept.component.name)
+            assertEquals(emptyList(), diagnostics.releasedProperties)
+
+            lower = false
+            awaitIdle()
+            val released = diagnostics.releasedProperties.single()
+            assertSame(property, released.descriptor)
+            assertSame(kept, released.info)
+            assertEquals("first", released.info.component.name)
+            assertEquals(emptyList(), diagnostics.restored)
+        }
+    }
+
+    private fun withDiagnostics(
+        content: @Composable () -> Unit,
+        test: suspend TestRecomposer.() -> Unit,
+    ) = runSwingTest(context = diagnostics) {
+        val parent = TestRecomposer(this)
+        val handle = JPanel().setContent(parent = parent.recomposer, content = content)
+        try {
+            parent.test()
+        } finally {
+            handle.dispose()
+            parent.cancel()
         }
     }
 }
@@ -591,15 +716,22 @@ private fun SwingModifier.testProperty(value: String?): SwingModifier =
 /** Records every declaration the composition reports, with the element each write was made for. */
 private class RecordingDiagnostics : SwingCompositionDiagnostics {
     val declared = mutableListOf<ModifierInfo>()
-    val modifiers = mutableListOf<SwingModifier.NodeElement<*, *>>()
+    val writtenElements = mutableListOf<SwingModifier.Element>()
+    val writtenComponents = mutableListOf<Component>()
     val restored = mutableListOf<ModifierInfo>()
+    val restoredElements = mutableListOf<SwingModifier.Element>()
+    val restoredComponents = mutableListOf<Component>()
+    val restoredProperties = mutableListOf<RestoredProperty>()
+    val declaredProperties = mutableListOf<PropertyAction>()
+    val releasedProperties = mutableListOf<PropertyAction>()
 
     override fun declaring(
         info: ModifierInfo,
         write: () -> Unit,
     ) {
         declared += info
-        modifiers += info.modifier
+        writtenElements += info.modifier
+        writtenComponents += info.component
         write()
     }
 
@@ -608,6 +740,78 @@ private class RecordingDiagnostics : SwingCompositionDiagnostics {
         restore: () -> Unit,
     ) {
         restored += info
+        restoredElements += info.modifier
+        restoredComponents += info.component
         restore()
     }
+
+    override fun <V> declaringProperty(
+        info: ModifierInfo,
+        descriptor: ComponentPropertyDescriptor<*, V>,
+        write: () -> Unit,
+    ) {
+        declaredProperties += PropertyAction(info, descriptor)
+        super.declaringProperty(info, descriptor, write)
+    }
+
+    override fun <V> restoringProperty(
+        info: ModifierInfo,
+        descriptor: ComponentPropertyDescriptor<*, V>,
+        original: V,
+        read: () -> V,
+        restore: () -> Unit,
+    ) {
+        restoredProperties += RestoredProperty(descriptor, original, read())
+        super.restoringProperty(info, descriptor, original, read, restore)
+    }
+
+    override fun <V> releasingProperty(
+        info: ModifierInfo,
+        descriptor: ComponentPropertyDescriptor<*, V>,
+    ) {
+        releasedProperties += PropertyAction(info, descriptor)
+    }
 }
+
+private class PropertyAction(
+    val info: ModifierInfo,
+    val descriptor: ComponentPropertyDescriptor<*, *>,
+)
+
+private class RestoredProperty(
+    val descriptor: ComponentPropertyDescriptor<*, *>,
+    val original: Any?,
+    val displayed: Any?,
+)
+
+private data class NameElement(
+    val value: String,
+) : SwingModifier.NodeElement<Component, NameElement.Node>() {
+    override val targetType: Class<Component> get() = Component::class.java
+
+    override val name: String get() = "name"
+
+    override val declaredValues: Map<String, Any?> get() = mapOf(name to value)
+
+    override fun create(): Node = Node(value)
+
+    override fun update(node: Node) {
+        node.value = value
+    }
+
+    class Node(
+        var value: String,
+    ) : SwingModifier.ComponentNode<Component>(),
+        PropertyModifierNode {
+        override fun ComponentPropertyScope.applyProperties() {
+            set(NameProperty, value)
+        }
+    }
+}
+
+private val NameProperty =
+    ComponentPropertyDescriptor.invoke<JLabel, String?>(
+        name = "name",
+        read = { component -> component.name },
+        write = { component, value -> component.name = value },
+    )

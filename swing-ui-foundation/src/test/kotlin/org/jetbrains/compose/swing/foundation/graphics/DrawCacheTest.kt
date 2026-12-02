@@ -147,14 +147,12 @@ class DrawCacheTest {
                     }
                 }) {
                     SwingNode(
-                        factory = { ShowingPanel() },
+                        factory = { ShowingPanel().apply { isOpaque = false } },
                         modifier =
                             SwingModifier
                                 .testTag("panel")
-                                .styleable {
-                                    opaque(false)
-                                    preferredSize(Dimension(32, 32))
-                                }.then(step)
+                                .styleable { preferredSize(Dimension(32, 32)) }
+                                .then(step)
                                 .then(if (extraStep) SwingModifier.drawBehind {} else SwingModifier)
                                 .fill(Color.BLUE),
                     )
@@ -730,8 +728,6 @@ internal open class TestStep<N : DecorationModifierNode<Component>>(
     private val make: () -> N,
 ) : SwingModifier.NodeElement<Component, N>() {
     val created = ArrayList<N>()
-
-    override val additive: Boolean get() = true
 
     override val targetType: Class<Component> get() = Component::class.java
 

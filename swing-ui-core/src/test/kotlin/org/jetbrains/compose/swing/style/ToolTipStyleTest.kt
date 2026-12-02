@@ -15,7 +15,9 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
+import java.awt.Color
 import java.awt.event.MouseEvent
+import java.awt.event.MouseMotionListener
 import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.ToolTipManager
@@ -123,8 +125,29 @@ class ToolTipStyleTest {
             assertProperty(null, "and the place that carries none reports none") { tooltipAt(0, 9) }
             assertProperty(
                 true,
-                "a place with no tooltip must not take the component out of the tooltip manager",
+                "the declaration keeps the component under the tooltip manager after the cleared text's write",
             ) { isUnderToolTipManager() }
+            assertProperty("cell", "and the next place with a tooltip publishes it again") { tooltipAt(0, 0) }
+        }
+    }
+
+    /**
+     * Swing registers a component with the tooltip manager when its tooltip text goes from null to
+     * non-null, and the style makes no manager call of its own, so a per-location tooltip registers on
+     * the write after the first pointer move over a place that has a tooltip.
+     */
+    @Test
+    fun aComponentWithOnlyThePerLocationFormIsUnderTheToolTipManagerAfterTheFirstMove() = runComposeSwingTest {
+        setContent { Label("X", style = { toolTip { "cell" } }) }
+        onNodeOfType<JLabel>().apply {
+            assertProperty(
+                null,
+                "the declaration writes no tooltip of its own until the pointer arrives",
+            ) { toolTipText }
+            assertProperty("cell", "the first move over a cell publishes its tooltip") { tooltipAt(0, 0) }
+            assertProperty(true, "and Swing's own write of the text registers the component") {
+                isUnderToolTipManager()
+            }
         }
     }
 
@@ -142,6 +165,16 @@ class ToolTipStyleTest {
             ) { isUnderToolTipManager() }
         }
     }
+
+    @Test
+    fun aPerLocationDeclarationWhoseTextResolvesToNullStaysUnderTheToolTipManagerWithoutAPointerEvent() =
+        runComposeSwingTest {
+            setContent { Label("X", style = { toolTip { null } }) }
+            onNodeOfType<JLabel>().apply {
+                assertProperty(null, "the declaration resolves to no text") { toolTipText }
+                assertProperty(true, "yet the resolution leaves the component registered") { isUnderToolTipManager() }
+            }
+        }
 
     @Test
     fun theLambdaOfTheLatestCompositionAnswers() = runComposeSwingTest {
@@ -223,8 +256,78 @@ class ToolTipStyleTest {
             assertProperty(null, "and the pointer no longer publishes one") { tooltipAt(0, 0) }
             assertProperty(
                 false,
-                "a component the declaration put under the tooltip manager is taken back out with it",
+                "Swing's own write of the cleared text takes the component back out of the tooltip manager",
             ) { isUnderToolTipManager() }
+        }
+    }
+
+    @Test
+    fun withdrawingThePerLocationFormRestoresTheOriginalToolTipAfterThePointerPublished() = runComposeSwingTest {
+        var hinted by mutableStateOf(true)
+        val style =
+            SwingStyle<SwingComponentStyleScope> {
+                if (hinted) toolTip { "cell" }
+            }
+        setContent {
+            SwingNode(
+                factory = { JLabel("X").apply { toolTipText = "built-in" } },
+                modifier = SwingModifier.styleable(TestNodeKind, style),
+            )
+        }
+        onNodeOfType<JLabel>().assertProperty("cell", "the pointer publishes the place's tooltip") { tooltipAt(0, 0) }
+
+        hinted = false
+        awaitIdle()
+        onNodeOfType<JLabel>().apply {
+            assertProperty(
+                "built-in",
+                "the tooltip the component came with returns, not the one the pointer published",
+            ) { toolTipText }
+            assertProperty("built-in", "and the pointer no longer publishes another") { tooltipAt(0, 0) }
+            assertProperty(
+                true,
+                "a component that still has its own tooltip stays under the tooltip manager",
+            ) { isUnderToolTipManager() }
+        }
+    }
+
+    @Test
+    fun anUnrelatedStyleUpdateCausesNoToolTipManagerAddOrRemove() = runComposeSwingTest {
+        var color by mutableStateOf(Color.RED)
+        setContent {
+            SwingNode(
+                factory = ::CountingLabel,
+                modifier =
+                    SwingModifier.styleable(TestNodeKind) {
+                        foreground(color)
+                        toolTip { "cell" }
+                    },
+            )
+        }
+        val label = onNodeOfType<CountingLabel>()
+        label.fetch().tooltipAt(0, 0)
+        awaitIdle()
+        val before = label.fetch().let { it.adds to it.removes }
+
+        color = Color.BLUE
+        awaitIdle()
+
+        label.assertProperty(before) { adds to removes }
+        label.assertProperty(Color.BLUE) { foreground }
+    }
+
+    private class CountingLabel : JLabel("X") {
+        var adds = 0
+        var removes = 0
+
+        override fun addMouseMotionListener(l: MouseMotionListener) {
+            if (l === ToolTipManager.sharedInstance()) adds++
+            super.addMouseMotionListener(l)
+        }
+
+        override fun removeMouseMotionListener(l: MouseMotionListener) {
+            if (l === ToolTipManager.sharedInstance()) removes++
+            super.removeMouseMotionListener(l)
         }
     }
 

@@ -30,6 +30,7 @@ import java.awt.Color
 import javax.swing.JLabel
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 internal class StyleResolutionTest {
     @Test
@@ -75,6 +76,80 @@ internal class StyleResolutionTest {
             .assertProperty("third 1") { third }
         onProbe("other").assertProperty("other 1") { fourth }
     }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun aRestyleAfterAFailedElementUpdateRetriesItAndLaterUpdatesApply(declaredInComposition: Boolean) =
+        runComposeSwingTest {
+            var restyle by mutableIntStateOf(0)
+            var declared by mutableStateOf("a")
+            var later by mutableStateOf<String?>(null)
+            val failures = UpdateFailures()
+            val retrying = stylePropertyOf { value: String -> RetryingUpdateElement(value, failures) }
+            setContent {
+                val captured = if (declaredInComposition) declared else null
+                SwingNode(
+                    factory = { StyleProbe("leaf") },
+                    modifier =
+                        SwingModifier.styleable(PlainProbe) {
+                            readPass(restyle)
+                            retrying.provide(later ?: captured ?: declared)
+                        },
+                )
+            }
+            onProbe("leaf").assertProperty("a") { first }
+
+            failures.armed = true
+            declared = "b"
+            assertFailsWith<IllegalStateException> { awaitIdle() }
+            onProbe("leaf").assertProperty("a") { first }
+
+            failures.armed = false
+            restyle = 1
+            awaitIdle()
+            onProbe("leaf").assertProperty("b") { first }
+
+            later = "c"
+            awaitIdle()
+            onProbe("leaf").assertProperty("c") { first }
+        }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun aRestyleWithAnEqualElementAfterASuccessfulRetryUpdatesNothing(declaredInComposition: Boolean) =
+        runComposeSwingTest {
+            var restyle by mutableIntStateOf(0)
+            var declared by mutableStateOf("a")
+            val failures = UpdateFailures()
+            val retrying = stylePropertyOf { value: String -> RetryingUpdateElement(value, failures) }
+            setContent {
+                val captured = if (declaredInComposition) declared else null
+                SwingNode(
+                    factory = { StyleProbe("leaf") },
+                    modifier =
+                        SwingModifier.styleable(PlainProbe) {
+                            readPass(restyle)
+                            retrying.provide(captured ?: declared)
+                        },
+                )
+            }
+            onProbe("leaf").assertProperty("a") { first }
+
+            failures.armed = true
+            declared = "b"
+            assertFailsWith<IllegalStateException> { awaitIdle() }
+
+            failures.armed = false
+            restyle = 1
+            awaitIdle()
+            onProbe("leaf").assertProperty("b") { first }
+            val updatesAfterRetry = failures.updates
+
+            restyle = 2
+            awaitIdle()
+            onProbe("leaf").assertProperty("b") { first }
+            assertEquals(updatesAfterRetry, failures.updates, "an equal element is not updated again")
+        }
 
     @Test
     fun providerConditionUsesAncestorLocal() = runComposeSwingTest {
@@ -226,15 +301,19 @@ internal class StyleResolutionTest {
                 )
             }
         }
-        onProbe("leaf").assertProperty("first") { first }
+        onProbe("leaf").assertProperty("first") { first }.clearWrites()
 
         earlier.value = "after"
         awaitIdle()
-        onProbe("leaf").assertProperty("first") { first }
+        onProbe("leaf")
+            .assertProperty("first") { first }
+            .assertWrites(emptyList(), "the earlier contribution lost to the style, so nothing is written")
 
         value.value = "second"
         awaitIdle()
-        onProbe("leaf").assertProperty("second") { first }
+        onProbe("leaf")
+            .assertProperty("second") { first }
+            .assertWrites(listOf("first=second"), "the winning value is written once")
     }
 
     @Test
@@ -371,3 +450,27 @@ internal class StyleResolutionTest {
 private val LocalProviderValue = staticCompositionLocalOf { "default" }
 
 private val LocalFlag = staticCompositionLocalOf { true }
+
+private class UpdateFailures {
+    var armed = false
+    var updates = 0
+}
+
+private data class RetryingUpdateElement(
+    private val value: String,
+    private val failures: UpdateFailures,
+) : SwingModifier.NodeElement<StyleProbe, RetryingUpdateElement.Node>() {
+    override val targetType: Class<StyleProbe> get() = StyleProbe::class.java
+
+    override val name: String get() = "retryingUpdate"
+
+    override fun create(): Node = Node()
+
+    override fun update(node: Node) {
+        failures.updates++
+        if (failures.armed) error("boom on update")
+        node.component.first = value
+    }
+
+    class Node : SwingModifier.ComponentNode<StyleProbe>()
+}

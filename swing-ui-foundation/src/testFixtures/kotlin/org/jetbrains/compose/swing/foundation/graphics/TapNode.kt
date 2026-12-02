@@ -72,8 +72,6 @@ public class TapElement : SwingModifier.NodeElement<Component, TapNode>() {
     /** The node this element created last. */
     public val node: TapNode get() = nodes.last()
 
-    override val additive: Boolean get() = true
-
     override val targetType: Class<Component> get() = Component::class.java
 
     override fun create(): TapNode = TapNode().also { nodes += it }

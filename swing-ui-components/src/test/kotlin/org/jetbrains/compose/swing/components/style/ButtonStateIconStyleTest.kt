@@ -21,7 +21,6 @@ import javax.swing.ImageIcon
 import javax.swing.JButton
 import javax.swing.JCheckBox
 import javax.swing.JMenuItem
-import javax.swing.plaf.IconUIResource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotSame
@@ -148,12 +147,11 @@ class ButtonStateIconStyleTest {
     ) = runComposeSwingTest {
         val base = squareIcon()
         val replacement = squareIcon(if (selected) 16 else 12)
-        val declared = IconUIResource(squareIcon())
+        val declared = squareIcon()
         var changed by mutableStateOf(false)
         setContent {
             Button("Save", onClick = {}, style = {
                 val current = if (changed) (if (remove) null else replacement) else base
-                // Swing discards disabled UIResource icons when their base changes.
                 if (selected) {
                     disabledSelectedIcon(declared)
                     selectedIcon(current)
@@ -187,27 +185,29 @@ class ButtonStateIconStyleTest {
         }
     }
 
-    @Test
-    fun aDeclaredRolloverSwitchStandsWhenTheRolloverIconIsWrittenAgain() = runComposeSwingTest {
+    @ParameterizedTest
+    @CsvSource("false, false, true", "false, true, false", "true, false, true", "true, true, false")
+    fun theLastRolloverDeclarationStandsWhenTheIconChanges(
+        selected: Boolean,
+        switchLast: Boolean,
+        expectedEnabled: Boolean,
+    ) = runComposeSwingTest {
         val first = squareIcon()
         val second = squareIcon()
         var current by mutableStateOf(first)
         setContent {
             Button("Save", onClick = {}, style = {
-                rolloverEnabled(false)
-                rolloverIcon(current)
+                if (!switchLast) rolloverEnabled(false)
+                if (selected) rolloverSelectedIcon(current) else rolloverIcon(current)
+                if (switchLast) rolloverEnabled(false)
             })
         }
-        onNodeOfType<JButton>().assertProperty(
-            false,
-            "the declared switch outranks the one the rollover icon switched on",
-        ) { isRolloverEnabled }
+        val button = onNodeOfType<JButton>()
+        button.assertProperty(expectedEnabled) { isRolloverEnabled }
         current = second
         awaitIdle()
-        onNodeOfType<JButton>().assertProperty(
-            false,
-            "the declared switch stands after the icon is written again",
-        ) { isRolloverEnabled }
+        button.assertProperty(second) { if (selected) rolloverSelectedIcon else rolloverIcon }
+        button.assertProperty(expectedEnabled) { isRolloverEnabled }
     }
 
     @ParameterizedTest

@@ -266,12 +266,16 @@ class SizeStyleTest {
         }
         val child = onNodeOfType<JLabel>()
         child.assertProperty(Dimension(10, 30), "the width is declared last and wins its axis") { size }
+        child.assertProperty(Color.RED, "the foreground is independent of the size axes") { foreground }
+        child.assertProperty(Color.BLUE, "the background is independent of the size axes") { background }
 
         // No declaration changed, so nothing but their order says which one stands.
         sizeFirst = false
         awaitIdle()
 
         child.assertProperty(Dimension(20, 30), "the size is declared last now and wins the width axis") { size }
+        child.assertProperty(Color.RED, "reordering the size leaves the foreground declared") { foreground }
+        child.assertProperty(Color.BLUE, "reordering the size leaves the background declared") { background }
     }
 
     companion object {

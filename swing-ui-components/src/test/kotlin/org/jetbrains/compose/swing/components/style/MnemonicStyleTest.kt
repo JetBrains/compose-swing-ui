@@ -125,30 +125,47 @@ class MnemonicStyleTest {
         }
     }
 
-    @Test
-    fun droppingTheDisplayedIndexUnderlinesWhatTheTextThatStandsCarries() = runComposeSwingTest {
-        var declared by mutableStateOf(true)
+    @ParameterizedTest
+    @CsvSource("Open As, -1, -1", "Open As, 5, 5", "As, 5, 0", "Hi, 5, -1")
+    fun droppingTheDisplayedIndexRestoresAgainstTheCurrentText(
+        currentText: String,
+        originalIndex: Int,
+        restoredIndex: Int,
+    ) = runComposeSwingTest {
+        var declared by mutableStateOf(false)
+        var text by mutableStateOf("Open As")
+        var index by mutableStateOf(0)
         setContent {
-            Button(
-                "Save As",
-                onClick = { },
-                style = { if (declared) displayedMnemonicIndex(5) },
-            )
+            Button(text, onClick = { }, style = { if (declared) displayedMnemonicIndex(index) })
+            Label(text, style = { if (declared) displayedMnemonicIndex(index) })
         }
-        onNodeOfType<JButton>().assertProperty(5, "the declared index names the second occurrence") {
-            displayedMnemonicIndex
+        val button = onNodeOfType<JButton>()
+        val label = onNodeOfType<JLabel>()
+        button.fetch().mnemonic = KeyEvent.VK_A
+        label.fetch().displayedMnemonic = KeyEvent.VK_A
+        if (originalIndex == -1) {
+            button.fetch().displayedMnemonicIndex = -1
+            label.fetch().displayedMnemonicIndex = -1
         }
+        button.assertProperty(originalIndex) { displayedMnemonicIndex }
+        label.assertProperty(originalIndex) { displayedMnemonicIndex }
 
-        // Set on the raw button rather than through the mnemonic() style, so the declaration carries
-        // no other slot that also derives displayedMnemonicIndex - the shape the modifier restore check
-        // finds nothing to flag under.
-        onNodeOfType<JButton>().fetch().mnemonic = KeyEvent.VK_A
+        declared = true
+        awaitIdle()
+        button.assertProperty(0) { displayedMnemonicIndex }
+        label.assertProperty(0) { displayedMnemonicIndex }
+
+        text = currentText
+        awaitIdle()
+        index = 1
+        awaitIdle()
+        button.assertProperty(1) { displayedMnemonicIndex }
+        label.assertProperty(1) { displayedMnemonicIndex }
+
         declared = false
         awaitIdle()
-        onNodeOfType<JButton>().assertProperty(
-            1,
-            "dropping the index should leave the underline the widget derives for the mnemonic that stands",
-        ) { displayedMnemonicIndex }
+        button.assertProperty(restoredIndex) { displayedMnemonicIndex }
+        label.assertProperty(restoredIndex) { displayedMnemonicIndex }
     }
 
     @ParameterizedTest(name = "{0}")
@@ -324,12 +341,12 @@ class MnemonicStyleTest {
     companion object {
         @JvmStatic
         fun mnemonicScenarios(): List<MnemonicScenario> = listOf(
-            MnemonicScenario("composition, Save As!", compositionText("Save As!"), 5, {}, 5),
-            MnemonicScenario("widget, Save Any", widgetText("Save Any"), 5, {}, 5),
-            MnemonicScenario("mnemonic, Save As", ::mnemonicS, 5, {}, 5),
-            MnemonicScenario("composition, Al", compositionText("Al"), 0, compositionText("Save As"), 5),
-            MnemonicScenario("widget, Al", widgetText("Al"), 0, widgetText("Save As"), 5),
-            MnemonicScenario("widget, Sa", widgetText("Sa"), 1, widgetText("Save As"), 5),
+            MnemonicScenario("composition, Save As!", compositionText("Save As!"), 1, {}, 1),
+            MnemonicScenario("widget, Save Any", widgetText("Save Any"), 1, {}, 1),
+            MnemonicScenario("mnemonic, Save As", ::mnemonicS, 0, {}, 0),
+            MnemonicScenario("composition, Al", compositionText("Al"), 0, compositionText("Save As"), 1),
+            MnemonicScenario("widget, Al", widgetText("Al"), 0, widgetText("Save As"), 1),
+            MnemonicScenario("widget, Sa", widgetText("Sa"), 1, widgetText("Save As"), 1),
         )
 
         private fun compositionText(next: String): (MnemonicWidgets) -> Unit = { it.text.value = next }

@@ -377,8 +377,6 @@ private class NodeRecordingComponent :
 private class AttachRecordingElement : SwingModifier.NodeElement<Component, AttachRecordingElement.Node>() {
     var attached: Boolean = false
 
-    override val additive: Boolean get() = true
-
     override val targetType: Class<Component> get() = Component::class.java
 
     override fun create(): Node = Node(onAttached = { attached = true })

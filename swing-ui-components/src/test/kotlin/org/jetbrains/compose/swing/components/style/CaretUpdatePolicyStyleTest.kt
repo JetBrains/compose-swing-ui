@@ -18,6 +18,7 @@ import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.TestFactory
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import javax.swing.JTextArea
 import javax.swing.text.DefaultCaret
 import kotlin.test.Test
@@ -65,8 +66,9 @@ class CaretUpdatePolicyStyleTest {
         }
     }
 
-    @Test
-    fun aPolicyDeclaredBeforeTheCaretReachesItAndComesApartAfterIt() = runComposeSwingTest {
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun caretAndPolicyRestoreInEitherOrder(policyFirst: Boolean) = runComposeSwingTest {
         val mine = DefaultCaret()
         var decorated by mutableStateOf(true)
         setContent {
@@ -75,17 +77,15 @@ class CaretUpdatePolicyStyleTest {
                 modifier =
                     SwingModifier.styleable(TestTextNodeKind) {
                         if (decorated) {
-                            caretUpdatePolicy(DefaultCaret.NEVER_UPDATE)
+                            if (policyFirst) caretUpdatePolicy(DefaultCaret.NEVER_UPDATE)
                             caret(mine)
+                            if (!policyFirst) caretUpdatePolicy(DefaultCaret.NEVER_UPDATE)
                         }
                     },
             )
         }
         val installedPolicy = (JTextArea().caret as DefaultCaret).updatePolicy
         assertEquals(DefaultCaret.NEVER_UPDATE, mine.updatePolicy)
-
-        // The caret is declared last, so it comes apart first: the area carries its own caret again
-        // while the policy declaration still stands, and the policy hands that caret back what it read.
         decorated = false
         awaitIdle()
 

@@ -8,8 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.core.UnrestoredName
-import org.jetbrains.compose.swing.core.assertReportsTheUnrestoredName
+import org.jetbrains.compose.swing.core.UnrestoredInsets
+import org.jetbrains.compose.swing.core.assertReportsTheUnrestoredInsets
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.fixtures.components.menu.ContextMenuFixture
 import org.jetbrains.compose.swing.menuItemTexts
@@ -699,7 +699,7 @@ class ContextMenuTest {
                 MenuItem(
                     "Cut",
                     onClick = {},
-                    modifier = if (declared) SwingModifier then UnrestoredName() else SwingModifier,
+                    modifier = if (declared) SwingModifier then UnrestoredInsets() else SwingModifier,
                 )
             }
         }
@@ -709,6 +709,6 @@ class ContextMenuTest {
         awaitIdle()
 
         declared = false
-        assertReportsTheUnrestoredName { awaitIdle() }
+        assertReportsTheUnrestoredInsets { awaitIdle() }
     }
 }

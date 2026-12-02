@@ -24,7 +24,7 @@ class SwingModifierTest {
     @Test
     fun aBindingAppendsToTheChainWithoutRepeatingIt() {
         assertDeclaredChainCarriedOnce {
-            binding(JComponent::class.java, "binding", "value", { _, _ -> }, { _, _ -> })
+            binding<JComponent, String>("binding", "value", { _, _ -> }, { _, _ -> })
         }
     }
 }

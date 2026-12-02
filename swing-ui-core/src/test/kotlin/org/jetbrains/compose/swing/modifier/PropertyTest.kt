@@ -1,12 +1,15 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.modifier
 
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.components.desktop.LayeredPane
+import org.jetbrains.compose.swing.modifier.listener.mouseListener
+import org.jetbrains.compose.swing.modifier.listener.propertyChangeListener
 import org.jetbrains.compose.swing.node.SwingNode
-import org.jetbrains.compose.swing.style.background
 import org.jetbrains.compose.swing.style.stylePropertyOf
 import org.jetbrains.compose.swing.style.styleable
 import org.jetbrains.compose.swing.test.interaction.assertProperty
@@ -18,7 +21,17 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.awt.Color
+import java.awt.Dimension
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseListener
+import java.awt.image.BufferedImage
+import javax.swing.AbstractButton
+import javax.swing.Icon
+import javax.swing.ImageIcon
+import javax.swing.JButton
+import javax.swing.JComponent
 import javax.swing.JLabel
+import javax.swing.JLayeredPane
 import javax.swing.plaf.ColorUIResource
 import javax.swing.plaf.UIResource
 import kotlin.test.Test
@@ -27,12 +40,12 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 
 /**
- * The public builder a custom component declares a Swing property through: it writes the declared value
- * while the declaration stands, and puts back what the component was found holding once it leaves.
+ * The public builder a custom component declares a Swing property through: every declaration contributes to
+ * one slot per property, the last declared contribution is written, and the original the component carried
+ * returns once the last contribution leaves.
  *
- * A caller states through `restores` whether the component is held to carrying that value again, and
- * may name a `rewriteOn` bean property whose announced change means the declared value was overwritten.
- * Where two declarations rewrite on one property, the one written last stands.
+ * A descriptor states once whether a restore owes the original back and which other properties its setter
+ * writes. A write made from outside the slot stands until a declaration changes.
  */
 class PropertyTest {
     @ParameterizedTest(name = "resource first: {0}")
@@ -64,57 +77,86 @@ class PropertyTest {
     }
 
     @Test
-    fun aStylePropertyAndAComponentModifierWritingOnePropertyAreHeldApartThroughRemovalAndRebind() =
-        runComposeSwingTest {
-            var styleColor by mutableStateOf<Color?>(Color.RED)
-            var modifierColor by mutableStateOf<Color?>(null)
-            setContent {
-                Label(
-                    "target",
-                    modifier = modifierColor?.let { SwingModifier.property(BackgroundProperty, it) } ?: SwingModifier,
-                    style = { styleColor?.let { background(it) } },
-                )
+    fun aSizeDeclarationAndAWidthDeclarationRestoreTheOriginalSizeOnceBothLeave() = runComposeSwingTest {
+        var sizeDeclared by mutableStateOf(false)
+        var widthDeclared by mutableStateOf(false)
+        setContent {
+            // A layered pane has no layout manager, so the size written stays where it was put.
+            LayeredPane {
+                var modifier = SwingModifier.layer(JLayeredPane.DEFAULT_LAYER)
+                if (sizeDeclared) modifier = modifier.property(ComponentProperties.size, Dimension(120, 40))
+                if (widthDeclared) modifier = modifier.property(ComponentProperties.width, 10)
+                Label(text = "child", modifier = modifier)
             }
-            awaitIdle()
-            onNodeOfType<JLabel>().assertProperty(Color.RED, "the style's color stands alone") { background }
-
-            modifierColor = Color.BLUE
-            awaitIdle()
-            modifierColor = Color.GREEN
-            awaitIdle()
-            modifierColor = null
-            awaitIdle()
-            onNodeOfType<JLabel>().assertProperty(
-                Color.RED,
-                "the modifier's removal puts back the style's color",
-            ) { background }
-
-            styleColor = Color.BLUE
-            awaitIdle()
-            onNodeOfType<JLabel>().assertProperty(
-                Color.BLUE,
-                "a rebound style property writes its new color",
-            ) { background }
-
-            styleColor = null
-            awaitIdle()
-            onNodeOfType<JLabel>().assertProperty(
-                JLabel().background,
-                "the style's removal puts back the color it found",
-            ) { background }
         }
+        val label = onNodeOfType<JLabel>()
+        val original = label.fetch<JLabel>().size
+
+        sizeDeclared = true
+        awaitIdle()
+        label.assertProperty(Dimension(120, 40)) { size }
+        widthDeclared = true
+        awaitIdle()
+        label.assertProperty(10) { width }
+
+        sizeDeclared = false
+        awaitIdle()
+        widthDeclared = false
+        awaitIdle()
+        label.assertProperty(original) { size }
+    }
+
+    @Test
+    fun aStyleAndAModifierContributingOnePropertyShareItsSlotThroughWithdrawalAndRebind() = runComposeSwingTest {
+        var styleColor by mutableStateOf<Color?>(Color.RED)
+        var modifierColor by mutableStateOf<Color?>(null)
+        setContent {
+            SwingNode(
+                factory = { JLabel("target").apply { background = Color.YELLOW } },
+                modifier =
+                    (modifierColor?.let { SwingModifier.property(ComponentProperties.background, it) } ?: SwingModifier)
+                        .styleable { styleColor?.let { BackgroundStyleProperty.provide(it) } },
+            )
+        }
+        awaitIdle()
+        val label = onNodeOfType<JLabel>()
+        label.assertProperty(Color.RED, "the style's color stands alone") { background }
+
+        modifierColor = Color.BLUE
+        awaitIdle()
+        modifierColor = Color.GREEN
+        awaitIdle()
+        label.assertProperty(Color.RED, "an earlier modifier contribution never beats the later style") { background }
+
+        styleColor = null
+        awaitIdle()
+        label.assertProperty(Color.GREEN, "the style's withdrawal shows the modifier's current color") { background }
+
+        styleColor = Color.BLUE
+        awaitIdle()
+        label.assertProperty(Color.BLUE, "a rebound style contribution stands over the modifier") { background }
+
+        modifierColor = null
+        awaitIdle()
+        label.assertProperty(Color.BLUE, "the modifier's withdrawal leaves the style's color") { background }
+
+        styleColor = null
+        awaitIdle()
+        label.assertProperty(Color.YELLOW, "the last withdrawal puts back the color the label carried") { background }
+    }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("propertyDeclarations")
-    fun aDeclaredPropertyIsWrittenAndHandedBackFromTheWidget(
+    @MethodSource("restorePolicies")
+    fun aDescriptorsRestorePolicyDecidesWhatTheLastWithdrawalLeaves(
         case: String,
-        declaration: SwingModifier,
+        descriptor: ComponentPropertyDescriptor<JLabel, String?>,
+        expectedAfterWithdrawal: String,
     ) = runComposeSwingTest {
         var declared by mutableStateOf(true)
         setContent {
             SwingNode(
                 factory = { JLabel("target").apply { toolTipText = WIDGET_TIP } },
-                modifier = if (declared) declaration else SwingModifier,
+                modifier = if (declared) SwingModifier.property(descriptor, DECLARED_TIP) else SwingModifier,
             )
         }
         val label = onNodeOfType<JLabel>()
@@ -122,10 +164,9 @@ class PropertyTest {
 
         declared = false
         awaitIdle()
-        label.assertProperty(
-            WIDGET_TIP,
-            "withdrawing the declaration should hand back what the widget was carrying",
-        ) { toolTipText }
+        label.assertProperty(expectedAfterWithdrawal, "withdrawing the declaration follows the restore policy") {
+            toolTipText
+        }
     }
 
     @Test
@@ -133,23 +174,25 @@ class PropertyTest {
         var declared by mutableStateOf(true)
         setContent {
             SwingNode(
-                factory = {
-                    JLabel("target").apply {
-                        toolTipText = WIDGET_TIP
-                        name = "named by the widget"
-                    }
-                },
-                modifier = if (declared) SwingModifier.declaredTipDerivingName(DECLARED_TIP) else SwingModifier,
+                factory =
+                    {
+                        JLabel("target").apply {
+                            toolTipText = WIDGET_TIP
+                            name = "named by the widget"
+                        }
+                    },
+                modifier =
+                    if (declared) SwingModifier.property(ToolTipDerivingNameProperty, DECLARED_TIP) else SwingModifier,
             )
         }
         val label = onNodeOfType<JLabel>()
         label.assertProperty(DECLARED_TIP, "the declared value should reach the widget") { toolTipText }
 
         declared = false
-        // The write derives `name` from the tooltip too, the way a look and feel derives a property of
-        // its own from a write. RestorePolicy.DeclaredPropertyOnly holds the departing slot to its own
-        // name ("toolTipText") alone, so the restore check the harness runs does not fail even though
-        // `name` is left standing at what the write derived rather than at what it carried before.
+        // The write derives `name` from the tooltip too, the way a look and feel derives a property of its own from
+        // a write. RestorePolicy.DeclaredPropertyOnly holds the departing slot to its own name ("toolTipText") alone,
+        // so the restore check the harness runs does not fail even though `name` is left at what the write
+        // derived rather than at what it carried before.
         awaitIdle()
         label.assertProperty(WIDGET_TIP, "the declared property is still put back") { toolTipText }
         label.assertProperty(
@@ -159,350 +202,413 @@ class PropertyTest {
     }
 
     @Test
-    fun rewriteOnReassertsTheDeclaredValueWhenTheNamedPropertyAnnouncesAChange() = runComposeSwingTest {
-        setContent {
-            Label("target", modifier = SwingModifier.property(DeclaredNameProperty, DECLARED_TIP, rewriteOn = "name"))
-        }
-        val label = onNodeOfType<JLabel>().fetch()
-        assertEquals(DECLARED_TIP, label.name, "the declared value should reach the widget")
+    fun aWriteFromOutsideStandsUntilTheDeclarationChanges() = runComposeSwingTest {
+        var text by mutableStateOf("first")
+        var declared by mutableStateOf(DECLARED_TIP)
+        setContent { Label(text, modifier = SwingModifier.property(NameProperty, declared)) }
+        val label = onNodeOfType<JLabel>()
+        label.assertProperty(DECLARED_TIP, "the declared value should reach the widget") { name }
 
-        // Something outside the modifier overwrites the property and announces the change, the way a
-        // look and feel does; the node listens for the property it declares to be announced - "name"
-        // reliably fires a PropertyChangeEvent of that exact name, unlike "toolTipText", which Swing
-        // announces under the differently-cased client-property key "ToolTipText" - and writes the
-        // declared value again.
-        label.name = "elsewhere"
+        label.fetch().name = "elsewhere"
+        text = "second"
         awaitIdle()
-        assertEquals(
-            DECLARED_TIP,
-            label.name,
-            "an external overwrite of a rewriteOn property is reasserted",
-        )
-    }
+        label.assertProperty("elsewhere", "an unchanged declaration does not write over the latest write") { name }
 
-    @Test
-    fun aRewriteOnDeclarationDoesNotReapplyOverALaterDeclarationThatOverwroteIt() = runComposeSwingTest {
-        val earlier =
-            ComponentPropertyDescriptor<JLabel, String?>(
-                name = "earlier",
-                read = { it.name },
-                write = { label, value -> label.name = value },
-            )
-        val later =
-            ComponentPropertyDescriptor<JLabel, String?>(
-                name = "later",
-                read = { it.name },
-                write = { label, value -> label.name = value },
-            )
-        setContent {
-            Label(
-                "target",
-                modifier =
-                    SwingModifier
-                        .property(earlier, "A", rewriteOn = "name")
-                        .property(later, "B", rewriteOn = "name"),
-            )
-        }
-        onNodeOfType<JLabel>().apply {
-            assertProperty("B", "the later declaration's write stands over the earlier one") { name }
-            fetch().name = "elsewhere"
-        }
+        declared = "changed declaration"
         awaitIdle()
-        onNodeOfType<JLabel>()
-            .assertProperty("B", "an outside overwrite is answered in declaration order, the later one last") { name }
+        label.assertProperty("changed declaration", "a changed declaration writes again") { name }
     }
 
-    @Test
-    fun aRewriteOnDeclarationWhoseWriteAnnouncesItsOwnChangeDoesNotReapplyItself() = runComposeSwingTest {
-        val appending =
-            ComponentPropertyDescriptor<JLabel, String?>(
-                name = "appending",
-                read = { it.name },
-                write = { label, value -> label.name = value?.let { label.name.orEmpty() + it } },
-            )
-        setContent {
-            Label(
-                "target",
-                modifier = SwingModifier.property(appending, "x", rewriteOn = "name"),
-            )
+    @ParameterizedTest(name = "element declared last: {0}")
+    @ValueSource(booleans = [false, true])
+    fun theLastDeclaredContributionOfAPropertyStandsWhateverContributesBefore(elementLast: Boolean) =
+        runComposeSwingTest {
+            val heard = mutableListOf<Any?>()
+            var earlierValue by mutableStateOf("earlier")
+            var laterValue by mutableStateOf("later")
+            setContent {
+                SwingNode(
+                    factory = { JLabel("target") },
+                    modifier =
+                        SwingModifier
+                            .propertyChangeListener("name") { heard += it.newValue }
+                            .contributing(viaElement = !elementLast, value = earlierValue)
+                            .contributing(viaElement = elementLast, value = laterValue),
+                )
+            }
+            val label = onNodeOfType<JLabel>()
+            label.assertProperty("later", "the later declaration stands over the earlier one") { name }
+            assertEquals(listOf<Any?>("later"), heard, "the kept value reaches the component through one write")
+
+            heard.clear()
+            earlierValue = "changed earlier"
+            awaitIdle()
+            label.assertProperty("later", "changing only the earlier contribution leaves the later one") { name }
+            assertEquals(emptyList(), heard, "a kept value is not rewritten")
+
+            laterValue = "changed later"
+            awaitIdle()
+            label.assertProperty("changed later", "changing the later contribution writes it") { name }
+            assertEquals(listOf<Any?>("changed later"), heard)
         }
 
-        onNodeOfType<JLabel>()
-            .assertProperty("x", "the declaration's own change event does not write it again") { name }
-    }
+    @Test
+    fun withdrawingTheMiddleContributorKeepsTheLaterCurrentValueAndTheOriginalReturnsWithTheLast() =
+        runComposeSwingTest {
+            var earlier by mutableStateOf<String?>("a1")
+            var middle by mutableStateOf<String?>("w")
+            var later by mutableStateOf<String?>("b1")
+            setContent {
+                SwingNode(
+                    factory = { JLabel("target").apply { name = "original" } },
+                    modifier =
+                        SwingModifier
+                            .contributing(viaElement = false, value = earlier)
+                            .contributing(viaElement = true, value = middle)
+                            .contributing(viaElement = false, value = later),
+                )
+            }
+            val label = onNodeOfType<JLabel>()
+            label.assertProperty("b1", "the last of three contributions stands") { name }
+
+            later = "b2"
+            awaitIdle()
+            middle = null
+            awaitIdle()
+            label.assertProperty("b2", "the middle withdrawal keeps the later current value") { name }
+
+            earlier = "a2"
+            awaitIdle()
+            label.assertProperty("b2", "the earlier change leaves the later contribution kept") { name }
+
+            later = null
+            awaitIdle()
+            label.assertProperty("a2", "the later withdrawal shows the earlier current value") { name }
+
+            earlier = null
+            awaitIdle()
+            label.assertProperty("original", "the original returns with the last contribution") { name }
+        }
 
     @Test
-    fun aLaterDeclarationWithoutRewriteOnDoesNotWin() = runComposeSwingTest {
-        val plainName =
-            ComponentPropertyDescriptor<JLabel, String?>(
-                name = "plainName",
-                read = { it.name },
-                write = { label, value -> label.name = value },
-            )
-        setContent {
-            Label(
-                "target",
-                modifier =
-                    SwingModifier
-                        .property(DeclaredNameProperty, "named by the first", rewriteOn = "name")
-                        .property(plainName, "named by the later"),
-            )
-        }
-        onNodeOfType<JLabel>().apply {
-            assertProperty(
-                "named by the first",
-                "the later write announces the change, which only the declaration naming rewriteOn answers",
-            ) { name }
-            fetch().name = "elsewhere"
-        }
-        awaitIdle()
-        onNodeOfType<JLabel>().assertProperty(
-            "named by the first",
-            "a later declaration that names no rewriteOn does not win again after the announced change",
-        ) { name }
-    }
-
-    @Test
-    fun aRemovalWhoseRestoreOfTheDeclaredPropertyThrowsStillRestoresThePropertyItOverwrote() = runComposeSwingTest {
-        val failure = IllegalStateException("The restore failed")
-        val failingName =
-            ComponentPropertyDescriptor<JLabel, String?>(
-                name = "name",
-                read = { it.name },
-                write = { component, value ->
-                    if (value == "own name") throw failure
-                    component.name = value
-                    component.toolTipText = value
-                },
-            )
-        val tip =
-            ComponentPropertyDescriptor<JLabel, String?>(
-                name = "toolTipText",
-                read = { it.toolTipText },
-                write = { component, value -> component.toolTipText = value },
-            )
-        var declared by mutableStateOf(true)
+    fun aReleasedModifierWritesNothingWhenItsContributionsChange() = runComposeSwingTest {
+        var earlier by mutableStateOf("a1")
+        var middle by mutableStateOf("w1")
+        var later by mutableStateOf<String?>("b1")
+        var installed by mutableStateOf(true)
         setContent {
             SwingNode(
-                factory = {
-                    JLabel().apply {
-                        name = "own name"
-                        toolTipText = "own tip"
-                    }
-                },
+                factory = { JLabel("target").apply { name = "original" } },
                 modifier =
-                    if (declared) {
-                        SwingModifier.property(failingName, "outer", alsoOverwrites = listOf(tip))
+                    if (installed) {
+                        SwingModifier
+                            .contributing(viaElement = false, value = earlier)
+                            .contributing(viaElement = true, value = middle)
+                            .contributing(viaElement = false, value = later)
                     } else {
                         SwingModifier
                     },
             )
         }
-        onNodeOfType<JLabel>().assertProperty("outer", "the declaration writes the tooltip") { toolTipText }
+        val label = onNodeOfType<JLabel>()
+        label.assertProperty("b1") { name }
 
-        declared = false
-        assertSame(failure, assertFailsWith<IllegalStateException> { awaitIdle() })
+        middle = "w2"
+        awaitIdle()
+        label.assertProperty("b1", "a middle change leaves the last declaration kept") { name }
 
-        onNodeOfType<JLabel>().assertProperty(
-            "own tip",
-            "the overwritten property is restored although the primary threw",
-        ) { toolTipText }
+        later = null
+        awaitIdle()
+        label.assertProperty("w2") { name }
+
+        middle = "w3"
+        awaitIdle()
+        label.assertProperty("w3", "a change of the last declaration is written") { name }
+
+        installed = false
+        awaitIdle()
+        label.assertProperty("original") { name }
+
+        earlier = "a2"
+        middle = "w4"
+        awaitIdle()
+        label.assertProperty("original", "a released modifier writes nothing") { name }
     }
 
     @Test
-    fun anElementPutsBackAnOverwrittenPropertyAfterItDetaches() = runComposeSwingTest {
-        val seen = ArrayList<String?>()
+    fun anEqualListenerStaysRegisteredOnceWhileAnEarlierPropertyChangesOrLeaves() = runComposeSwingTest {
+        val listener = object : MouseAdapter() {}
+        var declaredName by mutableStateOf("before")
+        var includePrefix by mutableStateOf(true)
+        setContent {
+            val prefix = if (includePrefix) SwingModifier.property(NameProperty, declaredName) else SwingModifier
+            SwingNode(
+                factory = { RegistrationLabel(listener) },
+                modifier = prefix.mouseListener(listener),
+            )
+        }
+        val label = onNodeOfType<RegistrationLabel>()
+        label.assertProperty("before") { name }
+        label.assertProperty(1) { listenerRegistrations.size }
+
+        declaredName = "after"
+        awaitIdle()
+
+        label.assertProperty("after") { name }
+        label.assertProperty(1) { listenerRegistrations.size }
+        label.assertProperty(1) { mouseListeners.count { it === listener } }
+
+        includePrefix = false
+        awaitIdle()
+
+        label.assertProperty(null, "the departed prefix restores the name") { name }
+        label.assertProperty(1) { mouseListeners.count { it === listener } }
+
+        includePrefix = true
+        awaitIdle()
+
+        label.assertProperty("after") { name }
+        label.assertProperty(1) { mouseListeners.count { it === listener } }
+    }
+
+    @Test
+    fun anElementPutsBackTheOriginalAfterItsOnDetachRuns() = runComposeSwingTest {
+        val detached = ArrayList<String?>()
         var declared by mutableStateOf(false)
         setContent {
-            Label("x", modifier = if (declared) SwingModifier.then(ToolTipElement("declared", seen)) else SwingModifier)
+            SwingNode(
+                factory = { JLabel("target").apply { name = "original" } },
+                modifier = if (declared) SwingModifier.then(NameElement("declared", detached)) else SwingModifier,
+            )
         }
-        val label = onNodeOfType<JLabel>().fetch()
-        label.toolTipText = "original"
+        val label = onNodeOfType<JLabel>()
 
         declared = true
         awaitIdle()
-        assertEquals("declared", label.toolTipText, "the element writes the property it overwrites")
+        label.assertProperty("declared", "the element contributes the property") { name }
 
         declared = false
         awaitIdle()
-
-        assertEquals(listOf<String?>("declared"), seen, "onDetach runs before the original is put back")
-        assertEquals("original", label.toolTipText, "the property holds what it held before the element")
+        label.assertProperty("original", "the property holds what it held before the element") { name }
+        assertEquals(listOf<String?>("declared"), detached, "onDetach runs before the original is put back")
     }
 
     @Test
-    fun anElementRewritingOnAPropertyDoesNotReapplyOverALaterOne() = runComposeSwingTest {
-        val earlierUpdates = ArrayList<String>()
+    fun aSetterThatThrowsKeepsTheOriginalsOfItsCompanionsForTheRetryAndTheRestore() = runComposeSwingTest {
+        val failure = IllegalStateException("The setter failed")
+        var failing = true
+        val derivingName =
+            ComponentPropertyDescriptor<JLabel, String?>(
+                name = "derivingName",
+                read = { it.toolTipText },
+                write = { label, value ->
+                    label.toolTipText = value
+                    label.name = "written by the setter"
+                    if (failing) throw failure
+                },
+                restores = RestorePolicy.DeclaredPropertyOnly,
+                alsoOverwrites = listOf(NameProperty),
+            )
+        val styledProperty = stylePropertyOf(derivingName)
+        var declared by mutableStateOf<String?>(null)
         setContent {
-            Label(
-                "x",
-                modifier =
-                    SwingModifier
-                        .then(SharedWriter("earlier", earlierUpdates))
-                        .then(SharedWriter("later", ArrayList())),
+            SwingNode(
+                factory = {
+                    JLabel("target").apply {
+                        toolTipText = "own tip"
+                        name = "own name"
+                    }
+                },
+                modifier = SwingModifier.styleable { declared?.let { styledProperty.provide(it) } },
             )
         }
-        val label = onNodeOfType<JLabel>().fetch()
+        val label = onNodeOfType<JLabel>()
+
+        declared = "first"
+        assertSame(failure, assertFailsWith<IllegalStateException> { awaitIdle() })
+
+        failing = false
+        declared = "second"
         awaitIdle()
+        label.assertProperty("second", "the retry writes the property") { toolTipText }
+        label.assertProperty("written by the setter", "the retry writes the companion") { name }
 
-        assertEquals("later", label.getClientProperty(SHARED), "the later declaration stands")
-        assertEquals(1, earlierUpdates.size, "the earlier declaration is written once, not again for the later write")
-
-        label.putClientProperty(SHARED, "outside")
-
-        assertEquals("later", label.getClientProperty(SHARED), "a change from outside leaves the later declaration")
-        assertEquals(2, earlierUpdates.size, "the earlier declaration answers a change from outside once")
+        declared = null
+        awaitIdle()
+        label.assertProperty("own tip", "the restore puts back the original read before the failure") { toolTipText }
+        label.assertProperty("own name", "the restore puts back the companion's original") { name }
     }
 
     @Test
-    fun anElementOverwritingAPropertyIsWrittenAgainWhenAnEarlierDeclarationOfItReplays() = runComposeSwingTest {
+    fun aRestoreThatThrowsStillRestoresTheCompanionAndALaterDeclarationApplies() = runComposeSwingTest {
+        val failure = IllegalStateException("The restore failed")
+        val failingName =
+            ComponentPropertyDescriptor<JLabel, String?>(
+                name = "name",
+                read = { it.name },
+                write = { label, value ->
+                    if (value == "own name") throw failure
+                    label.name = value
+                    label.toolTipText = value
+                },
+                alsoOverwrites = listOf(TipProperty),
+            )
+        val styledProperty = stylePropertyOf(failingName)
+        var declared by mutableStateOf<String?>(null)
         setContent {
-            Label(
-                "x",
-                modifier =
-                    SwingModifier
-                        .then(ReplayingToolTipElement("earlier"))
-                        .then(ToolTipElement("later", ArrayList())),
+            SwingNode(
+                factory = {
+                    JLabel("target").apply {
+                        name = "own name"
+                        toolTipText = "own tip"
+                    }
+                },
+                modifier = SwingModifier.styleable { declared?.let { styledProperty.provide(it) } },
             )
         }
-        onNodeOfType<JLabel>().apply {
-            assertProperty("later", "the later element's write stands over the earlier declaration") { toolTipText }
-            fetch().name = "elsewhere"
-        }
+        val label = onNodeOfType<JLabel>()
+        declared = "outer"
         awaitIdle()
-        onNodeOfType<JLabel>().assertProperty(
-            "later",
-            "the replay of the earlier declaration is followed by the element that overwrites its property",
-        ) { toolTipText }
+        label.assertProperty("outer", "the declaration writes the tooltip it overwrites") { toolTipText }
+
+        declared = null
+        assertSame(failure, assertFailsWith<IllegalStateException> { awaitIdle() })
+        label.assertProperty("own tip", "the companion is restored although the primary threw") { toolTipText }
+
+        declared = "again"
+        awaitIdle()
+        label.assertProperty("again", "a later declaration still applies") { name }
     }
-
-    @Test
-    fun aDepartedElementOverwritingAPropertyLeavesTheDeclarationOfItStanding() = runComposeSwingTest {
-        var styled by mutableStateOf(true)
-        setContent {
-            Label(
-                "x",
-                modifier =
-                    SwingModifier.property(ToolTipProperty, "modifier").styleable {
-                        if (styled) ToolTipStyleProperty.provide("style")
-                    },
-            )
-        }
-        awaitIdle()
-        onNodeOfType<JLabel>().assertProperty("style", "the style's element writes the property it overwrites") {
-            toolTipText
-        }
-
-        styled = false
-        awaitIdle()
-
-        onNodeOfType<JLabel>().assertProperty("modifier", "the declaration of the property stands once it leaves") {
-            toolTipText
-        }
-    }
-
-    @Test
-    fun anElementWhoseOverwrittenPropertyThrowsOnPutBackIsReportedOnceAndALaterUpdateStillApplies() =
-        runComposeSwingTest {
-            var armed = false
-            var declared by mutableStateOf<String?>(null)
-            setContent {
-                Label("x", modifier = declared?.let { SwingModifier.then(ClientWriter(it)) } ?: SwingModifier)
-            }
-            val label = onNodeOfType<JLabel>().fetch()
-            label.addPropertyChangeListener(CLIENT) { if (armed) error("restore") }
-            label.putClientProperty(CLIENT, "original")
-
-            declared = "first"
-            awaitIdle()
-            assertEquals("first", label.getClientProperty(CLIENT))
-            declared = null
-            awaitIdle()
-            assertEquals("original", label.getClientProperty(CLIENT), "the original is put back")
-
-            declared = "declared"
-            awaitIdle()
-            armed = true
-            declared = null
-            assertEquals("restore", assertFailsWith<IllegalStateException> { awaitIdle() }.message, "reported once")
-            assertEquals("original", label.getClientProperty(CLIENT), "the original is put back despite the failure")
-
-            armed = false
-            declared = "again"
-            awaitIdle()
-            assertEquals("again", label.getClientProperty(CLIENT), "a later update still applies")
-        }
 
     @ParameterizedTest
-    @CsvSource("false, false", "false, true", "true, false")
-    fun lastDeclarationWinsRewrites(
-        twoStyles: Boolean,
-        joinsLater: Boolean,
+    @CsvSource("false, true", "true, false")
+    fun aRolloverIconStandsOverAnEarlierDeclarationOfRolloverEnabledAndRestoresItWithTheIcon(
+        enabledLast: Boolean,
+        expectedEnabled: Boolean,
     ) = runComposeSwingTest {
-        var joined by mutableStateOf(!joinsLater)
-        val laterName = if (twoStyles) "named later by the style" else "named by the style"
+        val icon = ImageIcon(BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB))
+        var declared by mutableStateOf(true)
         setContent {
-            val first =
-                if (joined && !twoStyles) {
-                    SwingModifier.property(DeclaredNameProperty, "named by the modifier", rewriteOn = "name")
-                } else {
-                    SwingModifier
-                }
-            Label(
-                "target",
+            SwingNode(
+                factory = { JButton("target").apply { isRolloverEnabled = false } },
                 modifier =
-                    first.styleable {
-                        StyleNameProperty.provide("named by the style")
-                        if (twoStyles) LaterStyleNameProperty.provide(laterName)
+                    when {
+                        !declared -> SwingModifier
+                        enabledLast -> SwingModifier.property(RolloverIcon, icon).property(RolloverEnabled, false)
+                        else -> SwingModifier.property(RolloverEnabled, false).property(RolloverIcon, icon)
                     },
             )
         }
-        joined = true
+        val button = onNodeOfType<JButton>()
+        button.assertProperty(icon, "the icon is written") { rolloverIcon }
+        button.assertProperty(expectedEnabled, "the declaration made last decides rollover") { isRolloverEnabled }
+
+        declared = false
         awaitIdle()
-        onNodeOfType<JLabel>().apply {
-            assertProperty(laterName) { name }
-            fetch().name = "elsewhere"
+        button.assertProperty(null, "the icon is put back") { rolloverIcon }
+        button.assertProperty(false, "the rollover flag the icon setter wrote is put back") { isRolloverEnabled }
+    }
+
+    @ParameterizedTest(name = "opaque in the setter facts: {0}")
+    @CsvSource("true, false", "false, true")
+    fun aContentFillSetterRestoresTheOpaqueFlagThroughItsListenerOnlyWhereTheDescriptorNamesIt(
+        namesOpaque: Boolean,
+        expectedOpaque: Boolean,
+    ) = runComposeSwingTest {
+        val contentAreaFilled =
+            ComponentPropertyDescriptor<AbstractButton, Boolean>(
+                name = "contentAreaFilled",
+                read = { it.isContentAreaFilled },
+                write = { button, value -> button.isContentAreaFilled = value },
+                alsoOverwrites = if (namesOpaque) listOf(OpaqueProperty) else emptyList(),
+            )
+        var declared by mutableStateOf(true)
+        setContent {
+            SwingNode(
+                factory = { JButton("target").apply { isOpaque = false } },
+                modifier = if (declared) SwingModifier.property(contentAreaFilled, false) else SwingModifier,
+            )
+        }
+        val button = onNodeOfType<JButton>()
+        button.assertProperty(false, "the declared fill is written") { isContentAreaFilled }
+        button.assertProperty(false, "the fill's listener derives opaque from it") { isOpaque }
+
+        declared = false
+        awaitIdle()
+        button.assertProperty(true, "the fill is put back") { isContentAreaFilled }
+        button.assertProperty(expectedOpaque, "opaque is put back only where the descriptor names it") { isOpaque }
+    }
+
+    @ParameterizedTest(name = "the earlier contribution reads its own state: {0}")
+    @ValueSource(booleans = [false, true])
+    fun aLaterContributionIsWrittenOnceWhateverAnEarlierOneDoesAndTheOriginalOnceWhenTheyLeave(
+        readsItsOwnState: Boolean,
+    ) = runComposeSwingTest {
+        val writes = mutableListOf<String?>()
+        val recording =
+            ComponentPropertyDescriptor<JLabel, String?>(
+                name = "name",
+                read = { it.name },
+                write = { label, value ->
+                    writes += value
+                    label.name = value
+                },
+            )
+        val source = mutableStateOf<String?>("early")
+        var present by mutableStateOf(true)
+        setContent {
+            SwingNode(
+                factory = { JLabel().apply { name = "original" } },
+                modifier =
+                    if (present) {
+                        (
+                            if (readsItsOwnState) {
+                                SwingModifier.then(ObservedContribution(recording, source))
+                            } else {
+                                SwingModifier.property(recording, source.value)
+                            }
+                        ).property(recording, "later")
+                    } else {
+                        SwingModifier
+                    },
+            )
         }
         awaitIdle()
-        onNodeOfType<JLabel>().assertProperty(laterName) { name }
+        onNodeOfType<JLabel>().assertProperty("later") { name }
+        assertEquals(listOf<String?>("later"), writes)
+
+        source.value = "changed"
+        awaitIdle()
+        onNodeOfType<JLabel>().assertProperty("later") { name }
+        assertEquals(listOf<String?>("later"), writes)
+
+        present = false
+        awaitIdle()
+        onNodeOfType<JLabel>().assertProperty("original") { name }
+        assertEquals(listOf<String?>("later", "original"), writes)
     }
 
     companion object {
         @JvmStatic
-        fun propertyDeclarations(): List<Arguments> = listOf(
-            Arguments.of("default restoration", SwingModifier.property(ToolTipProperty, DECLARED_TIP)),
-            Arguments.of(
-                "explicit restoration",
-                SwingModifier.property(ToolTipProperty, DECLARED_TIP, RestorePolicy.EverythingWritten),
-            ),
+        fun restorePolicies(): List<Arguments> = listOf(
+            Arguments.of("default restoration", tipDescriptor(RestorePolicy.EverythingWritten), WIDGET_TIP),
+            Arguments.of("declared property only", tipDescriptor(RestorePolicy.DeclaredPropertyOnly), WIDGET_TIP),
+            Arguments.of("no restoration", tipDescriptor(RestorePolicy.None), DECLARED_TIP),
         )
     }
 }
 
-/** A style property writing the component's name, rewriting it on every announced change of it. */
-private val StyleNameProperty =
-    stylePropertyOf(
-        ComponentPropertyDescriptor<JLabel, String?>(
-            name = "name",
-            read = { it.name },
-            write = { label, value -> label.name = value },
-        ),
-        rewriteOn = "name",
+private fun tipDescriptor(restores: RestorePolicy): ComponentPropertyDescriptor<JLabel, String?> =
+    ComponentPropertyDescriptor(
+        name = "toolTipText",
+        read = { it.toolTipText },
+        write = { label, value -> label.toolTipText = value },
+        restores = restores,
     )
 
-/** A second style property as [StyleNameProperty], held in a slot of its own within the style. */
-private val LaterStyleNameProperty =
-    stylePropertyOf(
-        ComponentPropertyDescriptor<JLabel, String?>(
-            name = "laterStyleName",
-            read = { it.name },
-            write = { label, value -> label.name = value },
-        ),
-        rewriteOn = "name",
-    )
+private val BackgroundStyleProperty = stylePropertyOf(ComponentProperties.background)
 
-/** The property [rewriteOnReassertsTheDeclaredValueWhenTheNamedPropertyAnnouncesAChange] declares and listens on. */
-private val DeclaredNameProperty =
+private val NameProperty =
     ComponentPropertyDescriptor<JLabel, String?>(
         name = "name",
         read = { it.name },
@@ -510,19 +616,8 @@ private val DeclaredNameProperty =
     )
 
 /**
- * The property both declarations here write through, built once so they share one slot, the way
- * [SwingModifier.property]'s documentation directs a custom component to declare a property.
- */
-private val ToolTipProperty =
-    ComponentPropertyDescriptor<JLabel, String?>(
-        name = "toolTipText",
-        read = { it.toolTipText },
-        write = { label, value -> label.toolTipText = value },
-    )
-
-/**
- * Writes the tooltip and, standing in for a look and feel that derives a property of its own from a
- * write, derives the component's name from it too.
+ * Writes the tooltip and, acting as a look and feel that derives a property of its own from a write, derives
+ * the component's name from it too.
  */
 private val ToolTipDerivingNameProperty =
     ComponentPropertyDescriptor<JLabel, String?>(
@@ -532,134 +627,120 @@ private val ToolTipDerivingNameProperty =
             label.toolTipText = value
             label.name = "derived from $value"
         },
+        restores = RestorePolicy.DeclaredPropertyOnly,
     )
 
-private fun SwingModifier.declaredTipDerivingName(tip: String): SwingModifier =
-    property(ToolTipDerivingNameProperty, tip, restores = RestorePolicy.DeclaredPropertyOnly)
+private val TipProperty =
+    ComponentPropertyDescriptor<JLabel, String?>(
+        name = "toolTipText",
+        read = { it.toolTipText },
+        write = { label, value -> label.toolTipText = value },
+    )
+
+private val RolloverEnabled =
+    ComponentPropertyDescriptor<AbstractButton, Boolean>(
+        name = "rolloverEnabled",
+        read = { it.isRolloverEnabled },
+        write = { button, value -> button.isRolloverEnabled = value },
+    )
+
+/** `AbstractButton.setRolloverIcon` enables rollover itself, so the descriptor names that companion. */
+private val RolloverIcon =
+    ComponentPropertyDescriptor<AbstractButton, Icon?>(
+        name = "rolloverIcon",
+        read = { it.rolloverIcon },
+        write = { button, value -> button.rolloverIcon = value },
+        alsoOverwrites = listOf(RolloverEnabled),
+    )
+
+private val OpaqueProperty =
+    ComponentPropertyDescriptor<JComponent, Boolean>(
+        name = "opaque",
+        read = { it.isOpaque },
+        write = { component, value -> component.isOpaque = value },
+    )
 
 /** What the widget is built carrying, so a restore has something of the widget's own to hand back. */
 private const val WIDGET_TIP = "carried by the widget"
 
 private const val DECLARED_TIP = "named by the declaration"
 
-internal val BackgroundProperty =
-    ComponentPropertyDescriptor<JLabel, Color?>(
-        "background",
-        read = { if (it.isBackgroundSet) it.background else null },
-        write = { label, color -> label.background = color },
-    )
+/** Contributes [value] to the name through a plain property modifier or a [NameElement], or nothing for `null`. */
+private fun SwingModifier.contributing(
+    viaElement: Boolean,
+    value: String?,
+): SwingModifier = when {
+    value == null -> this
+    viaElement -> then(NameElement(value))
+    else -> property(NameProperty, value)
+}
 
-private const val SHARED = "shared"
-
-private const val CLIENT = "client"
-
-private class ClientWriter(
+/** A custom node that contributes the component's name through the shared slot, as a library user would write it. */
+private class NameElement(
     private val value: String,
-) : SwingModifier.NodeElement<JLabel, ClientWriter.Node>() {
+    private val detached: MutableList<String?> = ArrayList(),
+) : SwingModifier.NodeElement<JLabel, NameElement.Node>() {
     override val declaredValues: Map<String, Any?> get() = mapOf("value" to value)
 
     override val targetType: Class<JLabel> get() = JLabel::class.java
 
-    override val overwrites: List<ComponentPropertyDescriptor<JLabel, *>> get() = listOf(ClientProperty)
-
-    override fun create(): Node = Node()
+    override fun create(): Node = Node(detached)
 
     override fun update(node: Node) {
-        node.component.putClientProperty(CLIENT, value)
+        node.value = value
     }
 
-    override fun equals(other: Any?): Boolean = other is ClientWriter && other.value == value
-
-    override fun hashCode(): Int = value.hashCode()
-
-    class Node : SwingModifier.ComponentNode<JLabel>()
-}
-
-private val ClientProperty =
-    ComponentPropertyDescriptor<JLabel, Any?>(
-        CLIENT,
-        read = { it.getClientProperty(CLIENT) },
-        write = { label, value -> label.putClientProperty(CLIENT, value) },
-    )
-
-private class ToolTipElement(
-    private val value: String,
-    private val seen: MutableList<String?>,
-) : SwingModifier.NodeElement<JLabel, ToolTipElement.Node>() {
-    override val declaredValues: Map<String, Any?> get() = mapOf("value" to value, "seen" to seen)
-
-    override val targetType: Class<JLabel> get() = JLabel::class.java
-
-    override val overwrites: List<ComponentPropertyDescriptor<JLabel, *>> get() = listOf(ToolTipProperty)
-
-    override fun create(): Node = Node(seen)
-
-    override fun update(node: Node) {
-        node.component.toolTipText = value
-    }
-
-    override fun equals(other: Any?): Boolean = other is ToolTipElement && other.value == value
+    override fun equals(other: Any?): Boolean = other is NameElement && other.value == value
 
     override fun hashCode(): Int = value.hashCode()
 
     class Node(
-        private val seen: MutableList<String?>,
-    ) : SwingModifier.ComponentNode<JLabel>() {
+        private val detached: MutableList<String?>,
+    ) : SwingModifier.ComponentNode<JLabel>(),
+        PropertyModifierNode {
+        var value: String = ""
+
+        override fun ComponentPropertyScope.applyProperties() {
+            set(NameProperty, value)
+        }
+
         override fun onDetach() {
-            seen.add(component.toolTipText)
+            detached.add(component.name)
         }
     }
 }
 
-/** Writes the tooltip it overwrites and writes it again whenever the component's name changes. */
-private class ReplayingToolTipElement(
-    private val value: String,
-) : SwingModifier.NodeElement<JLabel, ReplayingToolTipElement.Node>() {
-    override val declaredValues: Map<String, Any?> get() = mapOf("value" to value)
+private class RegistrationLabel(
+    private val tracked: MouseListener,
+) : JLabel("listener") {
+    val listenerRegistrations = mutableListOf<MouseListener>()
 
-    override val targetType: Class<JLabel> get() = JLabel::class.java
-
-    override val overwrites: List<ComponentPropertyDescriptor<JLabel, *>> get() = listOf(ToolTipProperty)
-
-    override val rewriteOn: List<String> get() = listOf("name")
-
-    override fun create(): Node = Node()
-
-    override fun update(node: Node) {
-        node.component.toolTipText = value
+    override fun addMouseListener(listener: MouseListener?) {
+        super.addMouseListener(listener)
+        if (listener === tracked) listenerRegistrations += tracked
     }
-
-    override fun equals(other: Any?): Boolean = other is ReplayingToolTipElement && other.value == value
-
-    override fun hashCode(): Int = value.hashCode()
-
-    class Node : SwingModifier.ComponentNode<JLabel>()
 }
 
-private val ToolTipStyleProperty = stylePropertyOf<String> { ToolTipElement(it, ArrayList()) }
-
-private class SharedWriter(
-    private val tag: String,
-    private val updates: MutableList<String>,
-) : SwingModifier.NodeElement<JLabel, SharedWriter.Node>() {
-    override val declaredValues: Map<String, Any?> get() = mapOf("tag" to tag, "updates" to updates)
-
+private data class ObservedContribution(
+    val property: ComponentPropertyDescriptor<JLabel, String?>,
+    val source: State<String?>,
+) : SwingModifier.NodeElement<JLabel, ObservedContributionNode>() {
     override val targetType: Class<JLabel> get() = JLabel::class.java
 
-    override val key: Any get() = tag
+    override val declaredValues: Map<String, String> get() = mapOf("property" to property.name)
 
-    override val rewriteOn: List<String> get() = listOf(SHARED)
+    override fun create(): ObservedContributionNode = ObservedContributionNode(this)
 
-    override fun create(): Node = Node()
-
-    override fun update(node: Node) {
-        updates.add(tag)
-        node.component.putClientProperty(SHARED, tag)
+    override fun update(node: ObservedContributionNode) {
+        node.element = this
     }
+}
 
-    override fun equals(other: Any?): Boolean = other is SharedWriter && other.tag == tag
-
-    override fun hashCode(): Int = tag.hashCode()
-
-    class Node : SwingModifier.ComponentNode<JLabel>()
+private class ObservedContributionNode(
+    var element: ObservedContribution,
+) : SwingModifier.ComponentNode<JLabel>(),
+    PropertyModifierNode {
+    override fun ComponentPropertyScope.applyProperties() {
+        set(element.property, element.source.value)
+    }
 }

@@ -8,7 +8,6 @@ import androidx.compose.runtime.CompositionLocal
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.PropertyElement
-import org.jetbrains.compose.swing.modifier.RestorePolicy
 import org.jetbrains.compose.swing.modifier.SwingModifier
 
 /**
@@ -75,9 +74,9 @@ public interface NestedStyleProviderScope : ComponentStyleScope {
 }
 
 /**
- * A style: a block over the scope [S], semantically like a lambda executed on [S]. A property the style sets is
- * written onto the component, and a property it stops setting gets back the value the component held before the
- * style wrote it.
+ * A style is a block over the scope [S]. The style writes its property values to the component.
+ * When the final contribution to a property leaves, its
+ * [restore policy][org.jetbrains.compose.swing.modifier.RestorePolicy] determines what the component keeps.
  *
  * A style must not synchronously resolve another component's style.
  * The companion is the empty style, which sets nothing.
@@ -102,55 +101,26 @@ public class SwingStyleProperty<V> internal constructor(
     internal val declaration: (StyleCollector, V) -> Unit,
 )
 
-/**
- * Creates a style property with the restore and rewrite options of
- * [SwingModifier.property][org.jetbrains.compose.swing.modifier.property].
- * A style property and a modifier property with the same descriptor name share the original value to restore.
- *
- * @param descriptor the descriptor of the component property to set.
- * @param restores the restoration policy when the style stops setting the property.
- * @param rewriteOn the rewrite option of [SwingModifier.property][org.jetbrains.compose.swing.modifier.property];
- *   `null` by default.
- * @param alsoOverwrites the other properties affected by this write.
- * @return the style property for [descriptor].
- */
-public fun <V> stylePropertyOf(
-    descriptor: ComponentPropertyDescriptor<*, V>,
-    restores: RestorePolicy = RestorePolicy.EverythingWritten,
-    rewriteOn: String? = null,
-    alsoOverwrites: List<ComponentPropertyDescriptor<*, *>> = emptyList(),
-): SwingStyleProperty<V> =
-    SwingStyleProperty { collector, value ->
-        collector.declare(PropertyElement(descriptor, value, restores, rewriteOn, alsoOverwrites))
-    }
+/** Creates a style property that contributes to [descriptor]. */
+public fun <V> stylePropertyOf(descriptor: ComponentPropertyDescriptor<*, V>): SwingStyleProperty<V> =
+    SwingStyleProperty { collector, value -> collector.declare(PropertyElement(descriptor, value)) }
 
 /**
  * Local style properties inherit their values down the component hierarchy. As [stylePropertyOf], for a property a
  * descendant inherits: a styled descendant that sets no value takes the value of the nearest styled ancestor that
  * set one, where [descriptor] handles the descendant's class. An ancestor that sets `null` stops the inheritance;
  * its descendants keep their own value. This holds for a nullable style local, since a non-null one such as
- * `componentOrientation` cannot be set to `null`. Locals with the same descriptor name share one property; the last
+ * `componentOrientation` cannot be set to `null`. Locals that share a descriptor set the same property; the last
  * declaration wins for the component and its descendants.
  *
  * @param descriptor the descriptor of the inherited component property.
- * @param restores the values restored once the style stops setting the property, as in
- *   [SwingModifier.property][org.jetbrains.compose.swing.modifier.property].
- * @param rewriteOn the rewrite option of [SwingModifier.property][org.jetbrains.compose.swing.modifier.property];
- *   `null` by default.
- * @param alsoOverwrites the other properties written by this declaration, as in
- *   [SwingModifier.property][org.jetbrains.compose.swing.modifier.property].
  * @return the style property that sets the inherited property through [descriptor].
  */
-public fun <V> styleLocalOf(
-    descriptor: ComponentPropertyDescriptor<*, V>,
-    restores: RestorePolicy = RestorePolicy.EverythingWritten,
-    rewriteOn: String? = null,
-    alsoOverwrites: List<ComponentPropertyDescriptor<*, *>> = emptyList(),
-): SwingStyleProperty<V> {
+public fun <V> styleLocalOf(descriptor: ComponentPropertyDescriptor<*, V>): SwingStyleProperty<V> {
     lateinit var property: SwingStyleProperty<V>
     property =
         SwingStyleProperty { collector, value ->
-            val element = PropertyElement(descriptor, value, restores, rewriteOn, alsoOverwrites)
+            val element = PropertyElement(descriptor, value)
             collector.declareLocal(element, ProvidedLocal(property, element.takeIf { value != null }))
         }
     return property
@@ -160,15 +130,13 @@ public fun <V> styleLocalOf(
  * Creates a style property whose value is applied by a custom element.
  * A declaration replaces an earlier one with the same key. An element that disallows redeclaration is refused only
  * against another declaration in the same styleable block; see [SwingModifier.NodeElement.allowsRedeclaration].
- * Against a declaration of another source, the later wins, and `runComposeSwingTest` reports the conflict once the
- * pass settles.
  * The element's equality, target constraints and restoration behavior apply as in a modifier.
- * A style writes its descriptor-backed properties before its custom elements.
- * Each group follows declaration order.
+ * Its contributions follow every descriptor-backed property of the same style, in declaration order among custom
+ * elements.
  *
  * [element] must return a [SwingModifier.NodeElement] or a [ParentLayoutElement] that folds no parent data.
  * Returning any other element causes the style to fail when it runs.
- * Additive elements are rejected; declare listeners in the component's modifier.
+ * Declare listeners in the component's modifier.
  * A layout element takes precedence over a modifier element with the same key.
  * An inheritable layout element is omitted when the parent's protocol refuses it.
  *

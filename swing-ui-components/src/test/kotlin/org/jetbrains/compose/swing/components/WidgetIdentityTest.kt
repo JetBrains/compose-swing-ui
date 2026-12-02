@@ -96,6 +96,7 @@ import java.awt.Dimension
 import java.awt.Insets
 import java.awt.Point
 import java.awt.Rectangle
+import java.awt.event.KeyEvent
 import java.awt.event.MouseAdapter
 import java.awt.image.BufferedImage
 import javax.swing.AbstractButton
@@ -1007,17 +1008,10 @@ class WidgetIdentityTest {
                                 label.toolTipText = value
                                 label.name = "derived from $value"
                             },
+                            restores = RestorePolicy.DeclaredPropertyOnly,
                         )
                     }
-                Label(
-                    "a",
-                    modifier =
-                        if (changed) {
-                            SwingModifier
-                        } else {
-                            SwingModifier.property(descriptor, "tip", restores = RestorePolicy.DeclaredPropertyOnly)
-                        },
-                )
+                Label("a", modifier = if (changed) SwingModifier else SwingModifier.property(descriptor, "tip"))
             },
             case<AbstractButton>(
                 "Unchanged modifier redeclaration",
@@ -1076,7 +1070,8 @@ class WidgetIdentityTest {
                     assertProperty(5) { displayedMnemonicIndex }
                 },
                 applied = {
-                    assertProperty(1) { this.displayedMnemonicIndex }
+                    assertProperty(-1) { displayedMnemonicIndex }
+                    assertProperty(KeyEvent.VK_A) { mnemonic }
                 },
             ) {
                 Button(
@@ -1468,10 +1463,14 @@ class WidgetIdentityTest {
                 val before = ImageIcon(BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB))
                 val after = ImageIcon(BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB))
                 case<AbstractButton>(
-                    "Rollover icon change under standing switch",
+                    "Rollover icon change after the switch",
+                    initial = {
+                        assertProperty(true) { rolloverIcon === before }
+                        assertProperty(true) { isRolloverEnabled }
+                    },
                     applied = {
-                        assertProperty(after, "the replacement icon reaches the button") { this.rolloverIcon }
-                        assertProperty(false, "the standing rollover switch is preserved") { this.isRolloverEnabled }
+                        assertProperty(true, "the replacement icon reaches the button") { rolloverIcon === after }
+                        assertProperty(true, "the later icon declaration enables rollover") { isRolloverEnabled }
                     },
                 ) { changed ->
                     Button(

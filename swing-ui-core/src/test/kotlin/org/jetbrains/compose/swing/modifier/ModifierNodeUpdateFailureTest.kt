@@ -53,8 +53,8 @@ class ModifierNodeUpdateFailureTest {
         assertFailsWith<IllegalStateException> {
             holder.applyModifierDiff(
                 SwingModifier
-                    .then(LifecycleElement("first", events, additive = true))
-                    .then(LifecycleElement("failing", events, additive = true)),
+                    .then(LifecycleElement("first", events))
+                    .then(LifecycleElement("failing", events)),
             )
         }
         events.clear()
@@ -92,9 +92,9 @@ class ModifierNodeUpdateFailureTest {
         events.clear()
 
         assertFailsWith<IllegalStateException> {
-            holder.applyModifierDiff(SwingModifier.then(LifecycleElement("failing", events, additive = true)))
+            holder.applyModifierDiff(SwingModifier.then(LifecycleElement("failing", events)))
         }
-        assertEquals(listOf("onAttach failing", "onDetach other"), events, "the replaced node comes apart")
+        assertEquals(listOf("onDetach other", "onAttach failing"), events, "the replaced node comes apart")
         events.clear()
 
         holder.resetModifierState()
@@ -106,7 +106,7 @@ class ModifierNodeUpdateFailureTest {
     fun aSubscriptionNodeWhoseUpdateThrewIsUpdatedAgainWhenDeclaredAgain() {
         val events = ArrayList<String>()
         val holder = CreatedNodeHolder(JButton("Save")).attachedTo(TestCompositionOwner())
-        val element = FailingOnceElement("once", events, additive = true)
+        val element = FailingOnceElement("once", events)
         assertFailsWith<IllegalStateException> { holder.applyModifierDiff(SwingModifier.then(element)) }
 
         holder.applyModifierDiff(SwingModifier.then(element))
@@ -124,15 +124,15 @@ class ModifierNodeUpdateFailureTest {
     fun anAdditiveNodeWhoseInPlaceUpdateThrewIsUpdatedAgainWhenDeclaredAgain() {
         val events = ArrayList<String>()
         val holder = CreatedNodeHolder(JButton("Save")).attachedTo(TestCompositionOwner())
-        val first = FailingOnceElement("once", events, additive = true)
+        val first = FailingOnceElement("once", events)
         assertFailsWith<IllegalStateException> { holder.applyModifierDiff(SwingModifier.then(first)) }
         holder.applyModifierDiff(SwingModifier.then(first))
         events.clear()
 
-        val second = FailingOnceElement("once", events, additive = true)
-        assertFailsWith<IllegalStateException> { holder.applyDeclaredModifier(SwingModifier.then(second)) }
+        val second = FailingOnceElement("once", events)
+        assertFailsWith<IllegalStateException> { holder.applyModifierDiff(SwingModifier.then(second)) }
 
-        holder.applyDeclaredModifier(SwingModifier.then(second))
+        holder.applyModifierDiff(SwingModifier.then(second))
 
         assertEquals(listOf("update once"), events, "the node whose in-place update threw is updated again")
         assertSame(
@@ -152,7 +152,7 @@ class ModifierNodeUpdateFailureTest {
         val events = ArrayList<String>()
         val holder = CreatedNodeHolder(JButton("Save")).attachedTo(TestCompositionOwner())
         holder.applyModifierDiff(SwingModifier.then(LifecycleElement("key", events)))
-        val element = FailingOnceElement("key", events, additive = false)
+        val element = FailingOnceElement("key", events)
         assertFailsWith<IllegalStateException> { holder.applyModifierDiff(SwingModifier.then(element)) }
         events.clear()
 
@@ -172,13 +172,13 @@ class ModifierNodeUpdateFailureTest {
         val events = ArrayList<String>()
         val holder = CreatedNodeHolder(JButton("Save")).attachedTo(TestCompositionOwner())
         val standing = SwingModifier.then(SlotValueElement("a", events))
-        holder.applyDeclaredModifier(standing)
+        holder.applyModifierDiff(standing)
         assertFailsWith<IllegalStateException> {
-            holder.applyDeclaredModifier(SwingModifier.then(SlotValueElement("failing", events)))
+            holder.applyModifierDiff(SwingModifier.then(SlotValueElement("failing", events)))
         }
         events.clear()
 
-        holder.applyDeclaredModifier(standing)
+        holder.applyModifierDiff(standing)
 
         assertEquals(
             listOf("update a"),
@@ -198,7 +198,7 @@ class ModifierNodeUpdateFailureTest {
         val holder = CreatedNodeHolder(JButton("Save")).attachedTo(TestCompositionOwner())
         val element = LocalConsumerElement(events)
         val modifier = SwingModifier.then(element)
-        holder.applyDeclaredModifier(modifier)
+        holder.applyModifierDiff(modifier)
         element.fails = true
         assertFailsWith<IllegalStateException> {
             checkNotNull(holder.modifierState).refreshLocalConsumer(element.created.single())
@@ -206,7 +206,7 @@ class ModifierNodeUpdateFailureTest {
         element.fails = false
         events.clear()
 
-        holder.applyDeclaredModifier(modifier)
+        holder.applyModifierDiff(modifier)
 
         assertEquals(listOf("update"), events, "the node whose refresh threw is updated again")
     }
@@ -216,9 +216,9 @@ class ModifierNodeUpdateFailureTest {
         val events = ArrayList<String>()
         val holder = CreatedNodeHolder(JButton("Save")).attachedTo(TestCompositionOwner())
         val watched = mutableIntStateOf(0)
-        val first = LifecycleElement("first", events, additive = true)
+        val first = LifecycleElement("first", events)
         val failing = FailingAttachElement(watched)
-        val last = LifecycleElement("last", events, additive = true)
+        val last = LifecycleElement("last", events)
 
         assertFailsWith<IllegalStateException> {
             holder.applyModifierDiff(SwingModifier.then(first).then(failing).then(last))
@@ -258,7 +258,7 @@ class ModifierNodeUpdateFailureTest {
     fun aNodeThatFailsToCreateUnwindsTheNodesMarkedBeforeItInTheSameChainWalk() {
         val events = ArrayList<String>()
         val holder = CreatedNodeHolder(JButton("Save")).attachedTo(TestCompositionOwner())
-        val first = LifecycleElement("first", events, additive = true)
+        val first = LifecycleElement("first", events)
 
         assertFailsWith<IllegalStateException> {
             holder.applyModifierDiff(SwingModifier.then(first).then(FailingCreateElement))
@@ -283,8 +283,6 @@ class ModifierNodeUpdateFailureTest {
 
         override val targetType: Class<JComponent> get() = JComponent::class.java
 
-        override val additive: Boolean get() = true
-
         override fun create(): LocalConsumerNode = LocalConsumerNode().also { created += it }
 
         override fun update(node: LocalConsumerNode) {
@@ -305,13 +303,11 @@ class ModifierNodeUpdateFailureTest {
     private class FailingOnceElement(
         override val key: String,
         private val events: MutableList<String>,
-        override val additive: Boolean,
     ) : SwingModifier.NodeElement<JComponent, LifecycleNode>() {
         override val declaredValues: Map<String, Any?> get() =
             mapOf(
                 "key" to key,
                 "events" to events,
-                "additive" to additive,
             )
 
         val created = ArrayList<LifecycleNode>()
@@ -367,7 +363,6 @@ class ModifierNodeUpdateFailureTest {
     private class LifecycleElement(
         override val name: String,
         private val events: MutableList<String>,
-        override val additive: Boolean = false,
     ) : SwingModifier.NodeElement<JComponent, LifecycleNode>() {
         val created = ArrayList<LifecycleNode>()
 
@@ -382,10 +377,9 @@ class ModifierNodeUpdateFailureTest {
         }
 
         override fun equals(other: Any?): Boolean =
-            other is LifecycleElement && name == other.name && additive == other.additive && events === other.events
+            other is LifecycleElement && name == other.name && events === other.events
 
-        override fun hashCode(): Int =
-            31 * (31 * name.hashCode() + additive.hashCode()) + System.identityHashCode(events)
+        override fun hashCode(): Int = 31 * name.hashCode() + System.identityHashCode(events)
     }
 
     /** A subscription element of another kind than [LifecycleElement], recording its node's lifecycle. */
@@ -395,8 +389,6 @@ class ModifierNodeUpdateFailureTest {
         override val declaredValues: Map<String, Any?> get() = mapOf("events" to events)
 
         override val targetType: Class<JComponent> get() = JComponent::class.java
-
-        override val additive: Boolean get() = true
 
         override fun create(): LifecycleNode = LifecycleNode("other", events)
 
@@ -429,8 +421,6 @@ class ModifierNodeUpdateFailureTest {
         val created = ArrayList<FailingAttachNode>()
 
         override val targetType: Class<JComponent> get() = JComponent::class.java
-
-        override val additive: Boolean get() = true
 
         override fun create(): FailingAttachNode = FailingAttachNode(watched).also { created += it }
 
@@ -473,8 +463,6 @@ class ModifierNodeUpdateFailureTest {
     /** A subscription element whose node cannot be created. */
     private object FailingCreateElement : SwingModifier.NodeElement<JComponent, LifecycleNode>() {
         override val targetType: Class<JComponent> get() = JComponent::class.java
-
-        override val additive: Boolean get() = true
 
         override fun create(): LifecycleNode = error("create fails")
 

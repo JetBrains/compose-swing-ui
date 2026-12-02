@@ -258,17 +258,6 @@ internal class CheckedPlacement(
 )
 
 /**
- * Hands the parent declaration the layout nodes the linear diff wrote in place: each retained element is replaced by
- * its record's, and the parent reads the nodes again where [change] says it does. A written element declaring another
- * key, additiveness, parent protocol or inheritability requires the full modifier diff to resolve and prune its slots.
- */
-internal fun ParentDeclaration.declareWrittenLayoutNodes(change: ModifierChanges): Boolean {
-    if (!own.refreshNodeElements()) return false
-    if (change.parentLayoutUpdated) reapply()
-    return true
-}
-
-/**
  * Whether the measuring parent reads [written] and the updated node requests automatic invalidation.
  *
  * @param written the layout node updated by the modifier.
@@ -290,25 +279,22 @@ private fun ParentDeclaration.checkedHost(): Container? =
     attachedHost?.takeUnless { node.awaitingAttachment || node.deactivated }
 
 /**
- * What a node's own modifier declares to its parent. Its [declarations] are the parent declarations the modifier
- * retains after key resolution.
+ * What a node's own modifier declares to its parent.
  *
+ * @property declarations the parent declarations the modifier retains after key resolution.
  * @property parentData what the retained parent-data declarations fold to.
  * @property parentProtocol the family of [parentData].
  * @property layoutElements the non-data layout declarations, with each [ParentLayoutNodeElement] replaced by its
  *   node.
  */
 internal class OwnDeclaration private constructor(
-    declarations: List<ParentElement>,
+    val declarations: List<ParentElement>,
     val parentData: Any?,
     val parentProtocol: ParentProtocol<*>?,
     val layoutElements: List<ParentLayoutElement>,
     /** The layout records and resolution metadata retained by this declaration. */
     private val retainedNodes: List<RetainedLayoutDeclaration> = emptyList(),
 ) {
-    private val mutableDeclarations = declarations.toMutableList()
-    val declarations: List<ParentElement> get() = mutableDeclarations
-
     /** The retained [ParentRequirementElement]s, which only the parent check sees. */
     private val requirements: List<ParentRequirementElement> = declarations.filterIsInstance<ParentRequirementElement>()
 
@@ -340,13 +326,6 @@ internal class OwnDeclaration private constructor(
             index++
         }
         return stands
-    }
-
-    /** Refreshes all retained declarations together, or requests resolution before changing any of them. */
-    fun refreshNodeElements(): Boolean {
-        if (retainedNodes.any { !it.isCurrent() }) return false
-        retainedNodes.fastForEach { mutableDeclarations[it.index] = it.record.element }
-        return true
     }
 
     /** Removes detached layout nodes and their declarations, keeping the folded parent data. */
@@ -403,22 +382,22 @@ internal class OwnDeclaration private constructor(
 
     companion object {
         /**
-         * Resolves node-backed declarations from the attached modifier chain. Unattached nodes contribute neither
+         * Resolves node-backed declarations from the attached modifier nodes. Unattached nodes contribute neither
          * an element nor a key that could replace a group declaration.
          *
          * @param resolved the incoming retained declarations and folded parent data.
          * @param elements the incoming non-data layout declarations.
-         * @param chain the modifier records after the layout-node update, including a partially failed update.
+         * @param modifierRecords the records remaining after the update, which may have failed.
          */
         fun resolve(
             resolved: ResolvedParentDeclarations,
             elements: List<ParentLayoutElement>,
-            chain: List<NodeRecord<*, *>>,
+            modifierRecords: List<NodeRecord<*, *>>,
         ): OwnDeclaration {
             if (elements.isEmpty()) {
                 return OwnDeclaration(resolved.declarations, resolved.parentData, resolved.parentProtocol, emptyList())
             }
-            val records = buildList { chain.fastForEach { it.contributeParentLayout(this) } }
+            val records = modifierRecords.filterIsInstance<ParentLayoutNodeRecord>()
             val declarations = ArrayList<ParentElement>(resolved.declarations.size)
             val attachedElements = ArrayList<ParentLayoutElement>(elements.size)
             val retainedNodes = ArrayList<RetainedLayoutDeclaration>(records.size)

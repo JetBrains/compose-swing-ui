@@ -15,6 +15,8 @@ import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.jetbrains.compose.swing.underMetal
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.awt.Color
 import java.awt.Insets
 import javax.swing.BorderFactory
@@ -22,7 +24,6 @@ import javax.swing.JButton
 import javax.swing.JTextField
 import javax.swing.SwingUtilities
 import javax.swing.UIManager
-import javax.swing.border.Border
 import javax.swing.plaf.BorderUIResource
 import javax.swing.plaf.metal.DefaultMetalTheme
 import javax.swing.plaf.metal.MetalLookAndFeel
@@ -108,7 +109,7 @@ class SwingComponentStylePropertiesTest {
     }
 
     @Test
-    fun aDeclaredNullBorderSurvivesALookAndFeelChangeWithoutReplayingTheTooltip() = runComposeSwingTest {
+    fun aLookAndFeelUpdateInstallsItsBorderWithoutReplayingTheTooltip() = runComposeSwingTest {
         underMetal {
             setContent {
                 TextField(
@@ -127,13 +128,13 @@ class SwingComponentStylePropertiesTest {
             SwingUtilities.updateComponentTreeUI(root)
             awaitIdle()
 
-            field.assertProperty(null, "the new look and feel should not give the border back") { border }
-            field.assertProperty("host", "replaying the border should preserve the host's tooltip") { toolTipText }
+            field.assertProperty(UIManager.getBorder("TextField.border")) { border }
+            field.assertProperty("host") { toolTipText }
         }
     }
 
     @Test
-    fun aDeclaredNullBorderSurvivesAMetalThemeChangeWithTheSameButtonDelegate() = runComposeSwingTest {
+    fun aMetalThemeChangeInstallsItsBorderWithTheSameButtonDelegate() = runComposeSwingTest {
         underMetal {
             val originalTheme = MetalLookAndFeel.getCurrentTheme()
             try {
@@ -151,26 +152,28 @@ class SwingComponentStylePropertiesTest {
                 awaitIdle()
 
                 button.assertProperty(true, "Metal should reuse the button delegate") { ui === delegate }
-                button.assertProperty(null, "the new theme should not give the border back") { border }
+                button.assertProperty(UIManager.getBorder("Button.border")) { border }
             } finally {
                 MetalLookAndFeel.setCurrentTheme(originalTheme)
             }
         }
     }
 
-    @Test
-    fun aDeclaredLookAndFeelBorderSurvivesALookAndFeelChange() = runComposeSwingTest {
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun aLookAndFeelUpdateRespectsBorderOwnership(lookAndFeelOwned: Boolean) = runComposeSwingTest {
         underMetal {
-            val declared: Border = BorderUIResource.EmptyBorderUIResource(3, 3, 3, 3)
+            val empty = BorderFactory.createEmptyBorder(3, 3, 3, 3)
+            val declared = if (lookAndFeelOwned) BorderUIResource(empty) else empty
             setContent { TextField("", onValueChange = {}, style = { border(declared) }) }
-            onNodeOfType<JTextField>().assertProperty(declared, "the declared border should apply") { border }
+            val field = onNodeOfType<JTextField>()
+            field.assertProperty(declared) { border }
 
             SwingUtilities.updateComponentTreeUI(root)
             awaitIdle()
 
-            onNodeOfType<JTextField>().assertProperty(declared, "the new look and feel should not replace it") {
-                border
-            }
+            val expected = if (lookAndFeelOwned) UIManager.getBorder("TextField.border") else declared
+            field.assertProperty(expected) { border }
         }
     }
 }

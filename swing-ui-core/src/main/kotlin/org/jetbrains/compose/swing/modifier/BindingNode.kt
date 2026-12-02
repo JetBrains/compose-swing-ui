@@ -8,8 +8,8 @@ import java.awt.Component
  * value drives the component at a time; [onDetach] releases whatever is still bound.
  */
 internal class BindingNode<C : Component, B : Any>(
-    private val attach: (value: B, component: C) -> Unit,
-    private val detach: (value: B, component: C) -> Unit,
+    private var attach: (value: B, component: C) -> Unit,
+    private var detach: (value: B, component: C) -> Unit,
 ) : SwingModifier.ComponentNode<C>() {
     /** The bound value; assign from the owning element's `update` with its latest value. */
     var value: B? = null
@@ -19,6 +19,19 @@ internal class BindingNode<C : Component, B : Any>(
             field = next
             next?.let { attach(it, component) }
         }
+
+    fun bind(
+        value: B,
+        attach: (value: B, component: C) -> Unit,
+        detach: (value: B, component: C) -> Unit,
+    ) {
+        if (this.attach !== attach || this.detach !== detach) {
+            this.value = null
+            this.attach = attach
+            this.detach = detach
+        }
+        this.value = value
+    }
 
     override fun onDetach() {
         value = null
@@ -40,20 +53,19 @@ internal class BindingElement<C : Component, B : Any>(
     private val attach: (value: B, component: C) -> Unit,
     private val detach: (value: B, component: C) -> Unit,
 ) : SwingModifier.NodeElement<C, BindingNode<C, B>>() {
-    override val key: Any get() = attach.javaClass
+    internal val bindingKind: Class<*> get() = attach.javaClass
 
     /** A component holds one value of a binding; a second, different one in the same chain is refused. */
     override val allowsRedeclaration: Boolean get() = false
 
     override val declaredValues: Map<String, Any?> get() = mapOf(name to value)
 
-    /** A binding hands the component over to a value; what it leaves behind is what drove it last. */
     override val restores: RestorePolicy get() = RestorePolicy.None
 
     override fun create(): BindingNode<C, B> = BindingNode(attach, detach)
 
     override fun update(node: BindingNode<C, B>) {
-        node.value = value
+        node.bind(value, attach, detach)
     }
 
     override fun equals(other: Any?): Boolean {
@@ -85,11 +97,7 @@ internal class BindingElement<C : Component, B : Any>(
  * component the node is attached to, so a value that has since been bound to another component is
  * left driving that one. A `null` [value] declares no binding at all.
  *
- * One binding builder must declare exactly one [attach] callback (call this exactly once per builder):
- * that callback's class is the binding's last-wins slot, so every application of one builder shares a
- * slot while distinct builders stay independent. Within one modifier chain or one style block, a second,
- * different declaration of the same binding throws [IllegalStateException]; across chains and style
- * blocks, the later declaration still wins.
+ * Within one modifier or style block, a second, different declaration of the same binding fails.
  *
  * [target] is the component type the binding requires; [attach] and [detach] receive it already typed,
  * and a component that is not a [target] is rejected at apply with a clear error.

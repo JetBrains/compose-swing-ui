@@ -3,80 +3,81 @@ package org.jetbrains.compose.swing.modifier
 
 import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
 import org.jetbrains.compose.swing.core.collectFailure
-import org.jetbrains.compose.swing.core.runEveryStep
 import org.jetbrains.compose.swing.node.SwingNodeHolder
+import org.jetbrains.compose.swing.node.finishStyleReconciliation
+import org.jetbrains.compose.swing.node.runReportingUncaught
 import org.jetbrains.compose.swing.util.fastForEach
+import org.jetbrains.compose.swing.util.fastForEachIn
 
 /**
  * Detaches every node of the modifier from its composition, in [SwingModifierState.standingInUnwindOrder]:
  * the nodes run [SwingModifier.Node.onDetach] as [detachAll] does, and only then is any node marked detached. Every
  * record stays standing, for [attachNodes] to attach the same nodes again.
  *
+ * @param holder the component whose property slots are restored.
  * @param diagnostics where a failing callback is reported, or `null` for none.
  */
-internal fun SwingModifierState.detachNodes(diagnostics: SwingCompositionDiagnostics?): Unit =
-    standingInUnwindOrder().detachAll(diagnostics)
+internal fun SwingModifierState.detachNodes(
+    holder: SwingNodeHolder<*>,
+    diagnostics: SwingCompositionDiagnostics?,
+) {
+    updateProperties(holder) { standingInUnwindOrder().detachAll(diagnostics) }
+}
 
-/**
- * Attaches the nodes [detachNodes] detached to the composition [holder] belongs to, as a chain attaching whole
- * does: every node is marked attached, then the parent-layout nodes, the property nodes and the additive
- * component nodes in turn run [SwingModifier.Node.onAttach] and their element's `update`. If `onAttach` throws, the
- * node is detached and the failure propagates. A failure in a step does not skip the cleanup after it: every node
- * that never attached is detached and the chain is put back in order, and the first failure propagates with the
- * later ones suppressed on it.
- *
- * @param holder the holder whose component the nodes target and whose owner supplies the update batch.
- * @param diagnostics where a failing callback is reported, or `null` for none.
- */
+/** Marks the retained nodes attached, then runs their attachment callbacks in declaration order. */
 internal fun SwingModifierState.attachNodes(
     holder: SwingNodeHolder<*>,
     diagnostics: SwingCompositionDiagnostics?,
 ) {
-    val held = startWrite()
-    val keys = ArrayList<ComponentNodeRecord<*, *>>()
-    records?.fastForEach { record ->
-        if (record.isStandingFor(ComponentNodeType, null) && record.key != null) {
-            keys.add(ComponentNodeType.typed(record))
-        }
+    updateProperties(holder) {
+        val held = startWrite()
+        val retained = records?.standingOuter().orEmpty()
+        val batch = holder.owner?.updateBatch
+        val previousState = batch?.diffingState
+        batch?.diffingState = this
+        var started = 0
+        val failure =
+            try {
+                val attachFailure =
+                    collectFailure(null) {
+                        retained.fastForEach {
+                            it.node.attach(holder)
+                            it.withdraw()
+                        }
+                        retained.fastForEach {
+                            started++
+                            it.runAttachLifecycle(this, diagnostics)
+                        }
+                        adopt(held)
+                    }
+                val cleanupFailure = detachOrphaned(retained, started, attachFailure)
+                collectFailure(cleanupFailure) { finishStyleReconciliation() }
+            } finally {
+                batch?.diffingState = previousState
+            }
+        failure?.let { throw it }
     }
-    // A copy: the withdrawals below take these records out of the store while the steps still need them.
-    val positional = ArrayList<NodeRecord<*, *>>(positionalCount)
-    records?.fastForEach { if (it.isStandingFor(null, null) && it.key == null) positional.add(it) }
-    val marked =
-        MarkedChain(
-            keys,
-            positional.filterIsInstance<ComponentNodeRecord<*, *>>(),
-            positional.filterIsInstance<ParentLayoutNodeRecord>(),
-        )
-    keys.fastForEach { records?.withdraw(it) }
-    positional.fastForEach { records?.withdraw(it) }
-    marked.markAttached(holder)
-    val batch = holder.owner?.updateBatch
-    val outerState = batch?.diffingState
-    val outerDeclaration = batch?.diffingDeclaration
-    batch?.diffingState = this
-    batch?.diffingDeclaration =
-        ArrayList<SwingModifier.Element>(positional.size).also { elements ->
-            positional.fastForEach { elements.add(it.element) }
-        }
-    try {
-        runEveryStep(
-            {
-                marked.runLayoutLifecycles(this, diagnostics)
-                marked.runComponentLifecycles(this, diagnostics)
-                adopt(held)
-            },
-            { marked.detachOrphaned(this) },
-            {
-                val ordered = ArrayList<NodeRecord<*, *>>(positional.size)
-                positional.fastForEach { if (it.isStanding) ordered.add(it) }
-                records?.order?.replace(null, null, ordered)
-            },
-        )
-    } finally {
-        batch?.diffingState = outerState
-        batch?.diffingDeclaration = outerDeclaration
+}
+
+/** Releases nodes whose attachment callback never ran, keeping the first failure. */
+internal fun SwingModifierState.detachOrphaned(
+    nodes: List<NodeRecord<*, *>>,
+    started: Int,
+    failure: Throwable?,
+): Throwable? {
+    var first = failure
+    nodes.fastForEachIn(started until nodes.size) { record ->
+        first =
+            collectFailure(first) {
+                records?.withdraw(record)
+                try {
+                    if (record.isAttached) record.node.detach()
+                } finally {
+                    record.clear()
+                }
+            }
     }
+    return first
 }
 
 /**
@@ -89,7 +90,9 @@ internal fun SwingModifierState.attachNodes(
  */
 internal fun List<NodeRecord<*, *>>.detachAll(diagnostics: SwingCompositionDiagnostics?) {
     var first: Throwable? = null
-    fastForEach { record -> first = collectFailure(first) { record.runDetachLifecycle(diagnostics) } }
+    fastForEach { record ->
+        first = collectFailure(first) { record.runDetachLifecycleReportingCallbackFailure(diagnostics) }
+    }
     fastForEach { record -> first = collectFailure(first) { record.node.detach() } }
     first?.let { throw it }
 }
@@ -107,7 +110,7 @@ internal fun NodeRecords.detachAndRemove(
     withdraw(record)
     val node = record.node
     try {
-        if (node.isAttached) record.detach(diagnostics)
+        if (node.isAttached) record.detachReportingCallbackFailure(diagnostics)
     } finally {
         clear(ComponentNodeType, node)
         clear(ParentLayoutNodeType, node)
@@ -115,29 +118,30 @@ internal fun NodeRecords.detachAndRemove(
     }
 }
 
-/**
- * Removes excess positional records before any retained declaration is updated.
- *
- * @param nodeType the family whose excess records are removed.
- * @param declared how many positional records of [nodeType] the modifier declares.
- * @param diagnostics where a failing callback is reported, or `null` for none.
- */
-internal fun NodeRecords.trimPositionalNodes(
-    nodeType: ModifierNodeType<*>,
-    declared: Int,
-    diagnostics: SwingCompositionDiagnostics?,
-): ModifierChanges {
-    var existing = 0
-    fastForEach { if (it.isStandingFor(nodeType, null) && it.key == null) existing++ }
-    if (existing <= declared) return ModifierChanges.None
-    var changes = ModifierChanges.None
-    // A copy: detaching a record takes it, and the records of its node, out of the store being walked.
-    toList().asReversed().fastForEach { record ->
-        if (existing > declared && record.isStandingFor(nodeType, null) && record.key == null) {
-            detachAndRemove(record, diagnostics)
-            changes += ModifierChanges.NodesAddedOrRemoved
-            existing--
-        }
-    }
-    return changes
+/** Runs this node's detach callback; a throw from it propagates. */
+internal fun SwingModifier.Node.runDetachLifecycle() {
+    check(isAttached) { "The modifier node is detached multiple times" }
+    onDetach()
 }
+
+/** As [runDetachLifecycle], but a throw from the detach callback is reported to the uncaught-exception handler. */
+internal fun SwingModifier.Node.runDetachLifecycleReportingCallbackFailure() {
+    check(isAttached) { "The modifier node is detached multiple times" }
+    runReportingUncaught { onDetach() }
+}
+
+/** Runs the detach callback of this record's node; a throw from it propagates. */
+internal fun NodeRecord<*, *>.runDetachLifecycle(diagnostics: SwingCompositionDiagnostics?) =
+    runDetachLifecycleWith(diagnostics, SwingModifier.Node::runDetachLifecycle)
+
+/** As [runDetachLifecycle], but a throw from the detach callback is reported instead of propagating. */
+internal fun NodeRecord<*, *>.runDetachLifecycleReportingCallbackFailure(diagnostics: SwingCompositionDiagnostics?) =
+    runDetachLifecycleWith(diagnostics, SwingModifier.Node::runDetachLifecycleReportingCallbackFailure)
+
+/** Detaches this record's node, even when its detach callback fails; a throw from the callback propagates. */
+internal fun NodeRecord<*, *>.detach(diagnostics: SwingCompositionDiagnostics?) =
+    detachWith(diagnostics, SwingModifier.Node::runDetachLifecycle)
+
+/** As [detach], but a throw from the detach callback is reported instead of propagating. */
+internal fun NodeRecord<*, *>.detachReportingCallbackFailure(diagnostics: SwingCompositionDiagnostics?) =
+    detachWith(diagnostics, SwingModifier.Node::runDetachLifecycleReportingCallbackFailure)

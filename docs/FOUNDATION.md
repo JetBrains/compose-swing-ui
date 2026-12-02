@@ -177,7 +177,7 @@ Call `setContent` and dispose its handle on the Event Dispatch Thread. The examp
 
 `zIndex(value)` places the child at that z-index among its siblings, as `place`'s `zIndex` does; several declarations add up, and add to the z-index the container places the child with.
 
-A layout modifier is a `LayoutModifierNodeElement`, whose `LayoutModifierNode` wraps a child's measurement and placement and keeps its state across passes; a child declares one of your own through `ConstrainedScope`'s `layout` member, as [Scoped modifiers](#scoped-modifiers) shows. Parent-data modifiers such as `weight` and `align` fold in declaration order and reach a policy as `Measurable.parentData`: `weight(2f).weight(1f)` uses `1f`, while `weight(1f).align(Alignment.Bottom)` keeps both. [Parent data and layout modifiers](CUSTOM-CONTAINERS.md#parent-data-and-layout-modifiers) describes these types.
+A `LayoutModifierNodeElement` creates a `LayoutModifierNode` that wraps the child's measurement and placement. Its node keeps state while the declaration [matches on recomposition](MODIFIERS.md#updating-on-recomposition). Declare a custom layout modifier with `ConstrainedScope.layout`, as shown in [Scoped modifiers](#scoped-modifiers). Parent-data modifiers such as `weight` and `align` fold in declaration order and reach a policy as `Measurable.parentData`: `weight(2f).weight(1f)` uses `1f`, while `weight(1f).align(Alignment.Bottom)` keeps both. [Parent data and layout modifiers](CUSTOM-CONTAINERS.md#parent-data-and-layout-modifiers) describes these types.
 
 ### Observing layout
 

@@ -43,7 +43,7 @@ public fun SwingModifier.shadow(
     offsetY: Int = 0,
 ): SwingModifier = decoration(ShadowElement(radius, color, offsetX, offsetY))
 
-/** The additive element behind [SwingModifier.shadow]. */
+/** The element behind [SwingModifier.shadow]. */
 private data class ShadowElement(
     private val radius: Int,
     private val color: Color,
@@ -51,8 +51,6 @@ private data class ShadowElement(
     private val offsetY: Int,
 ) : SwingModifier.NodeElement<Component, ShadowNode>() {
     override val name: String get() = "shadow"
-
-    override val additive: Boolean get() = true
 
     override val targetType: Class<Component> get() = Component::class.java
 

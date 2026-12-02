@@ -6,20 +6,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
+import org.jetbrains.compose.swing.modifier.ComponentPropertyScope
+import org.jetbrains.compose.swing.modifier.PropertyModifierNode
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.modifier.applyDeclaredModifier
-import org.jetbrains.compose.swing.style.PlainProbe
-import org.jetbrains.compose.swing.style.ProbeFirst
-import org.jetbrains.compose.swing.style.ProbeSecond
+import org.jetbrains.compose.swing.modifier.applyModifierDiff
+import org.jetbrains.compose.swing.style.FirstDescriptor
+import org.jetbrains.compose.swing.style.PROBE_OWN_VALUE
+import org.jetbrains.compose.swing.style.SecondDescriptor
 import org.jetbrains.compose.swing.style.StyleProbe
-import org.jetbrains.compose.swing.style.SwingStyle
-import org.jetbrains.compose.swing.style.stylePropertyOf
-import org.jetbrains.compose.swing.style.styleable
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.api.Named
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import java.awt.Component
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import javax.swing.JLabel
@@ -166,10 +166,10 @@ class OwnerSnapshotObserverTest {
     }
 
     @Test
-    fun anIndependentStyleStateInvalidationRestylesOnlyItsConsumer() = runComposeSwingTest {
+    fun anIndependentStateInvalidationResolvesOnlyItsConsumersComponent() = runComposeSwingTest {
         val owner = TestCompositionOwner()
-        val firstState = mutableStateOf("first 0")
-        val secondState = mutableStateOf("second 0")
+        val firstState = mutableStateOf<String?>("first 0")
+        val secondState = mutableStateOf<String?>("second 0")
         val firstComponent = StyleProbe("first")
         val secondComponent = StyleProbe("second")
         val first = CreatedNodeHolder(firstComponent).attachedTo(owner)
@@ -177,23 +177,19 @@ class OwnerSnapshotObserverTest {
         var firstRuns = 0
         var secondRuns = 0
         try {
-            first.applyDeclaredModifier(
-                SwingModifier.styleable(
-                    PlainProbe,
-                    SwingStyle {
+            first.applyModifierDiff(
+                SwingModifier then
+                    StateContributionElement(FirstDescriptor) {
                         firstRuns++
-                        ProbeFirst.provide(firstState.value)
+                        firstState.value
                     },
-                ),
             )
-            second.applyDeclaredModifier(
-                SwingModifier.styleable(
-                    PlainProbe,
-                    SwingStyle {
+            second.applyModifierDiff(
+                SwingModifier then
+                    StateContributionElement(SecondDescriptor) {
                         secondRuns++
-                        ProbeSecond.provide(secondState.value)
+                        secondState.value
                     },
-                ),
             )
             firstState.value = "first 1"
             Snapshot.sendApplyNotifications()
@@ -212,82 +208,77 @@ class OwnerSnapshotObserverTest {
     }
 
     @Test
-    fun aStyleInvalidatedDuringAnUpdateBatchIsAppliedOnceAtBatchEnd() = runComposeSwingTest {
+    fun changesDuringAModifierUpdateWriteOnlyTheFinalValueWhenTheUpdateEnds() = runComposeSwingTest {
         val owner = TestCompositionOwner()
-        val state = mutableStateOf("value 0")
+        val state = mutableStateOf<String?>("value 0")
         val component = StyleProbe("target")
         val holder = CreatedNodeHolder(component).attachedTo(owner)
         var runs = 0
+        val writesDuringUpdate = mutableListOf<String>()
+        val contribution =
+            StateContributionElement(FirstDescriptor) {
+                runs++
+                state.value
+            }
         try {
-            holder.applyDeclaredModifier(
-                SwingModifier.styleable(
-                    PlainProbe,
-                    SwingStyle {
-                        runs++
-                        ProbeFirst.provide(state.value)
+            holder.applyModifierDiff(SwingModifier then contribution then UpdateTriggerElement(0) {})
+            holder.applyModifierDiff(
+                SwingModifier then
+                    contribution then
+                    UpdateTriggerElement(1) {
+                        state.value = "value 1"
+                        Snapshot.sendApplyNotifications()
+                        state.value = "value 2"
+                        Snapshot.sendApplyNotifications()
+                        writesDuringUpdate += component.writes
                     },
-                ),
             )
-            owner.updateBatch.begin()
-            state.value = "value 1"
-            Snapshot.sendApplyNotifications()
-            state.value = "value 2"
-            Snapshot.sendApplyNotifications()
 
-            assertEquals("value 0", component.first)
-            assertEquals(1, runs)
-            owner.updateBatch.end {}
-
+            assertEquals(listOf("first=value 0"), writesDuringUpdate)
             assertEquals("value 2", component.first)
             assertEquals(listOf("first=value 0", "first=value 2"), component.writes)
             assertEquals(2, runs)
         } finally {
-            if (owner.updateBatch.isRunning) owner.updateBatch.end {}
             holder.attachedTo(null)
             owner.dispose()
         }
     }
 
     @Test
-    fun aQueuedStyleDetachedBeforeBatchEndIsNotRestyled() = runComposeSwingTest {
+    fun aDetachedContributionStopsHearingItsStateAndWritesNothingMore() = runComposeSwingTest {
         val owner = TestCompositionOwner()
-        val state = mutableStateOf("value 0")
+        val state = mutableStateOf<String?>("value 0")
         val component = StyleProbe("target")
         val holder = CreatedNodeHolder(component).attachedTo(owner)
         var runs = 0
         try {
-            holder.applyDeclaredModifier(
-                SwingModifier.styleable(
-                    PlainProbe,
-                    SwingStyle {
+            holder.applyModifierDiff(
+                SwingModifier then
+                    StateContributionElement(FirstDescriptor) {
                         runs++
-                        ProbeFirst.provide(state.value)
+                        state.value
                     },
-                ),
             )
-            owner.updateBatch.begin()
-            state.value = "value 1"
-            Snapshot.sendApplyNotifications()
-            assertEquals(1, runs)
-
             holder.attachedTo(null)
             val writesAfterDetach = component.writes.toList()
-            owner.updateBatch.end {}
 
+            state.value = "value 1"
+            Snapshot.sendApplyNotifications()
+
+            assertEquals(listOf("first=value 0", "first=$PROBE_OWN_VALUE"), writesAfterDetach)
             assertEquals(1, runs)
             assertEquals(writesAfterDetach, component.writes)
         } finally {
-            if (owner.updateBatch.isRunning) owner.updateBatch.end {}
             holder.attachedTo(null)
             owner.dispose()
         }
     }
 
     @Test
-    fun nestedSnapshotDeliveryQueuesTheSecondStyleWithoutApplyingEitherTwice() = runComposeSwingTest {
+    fun aNestedSnapshotDeliveryResolvesEachNodeOnceWithItsOwnValue() = runComposeSwingTest {
         val owner = TestCompositionOwner()
-        val firstState = mutableStateOf("first 0")
-        val secondState = mutableStateOf("second 0")
+        val firstState = mutableStateOf<String?>("first 0")
+        val secondState = mutableStateOf<String?>("second 0")
         val firstComponent = StyleProbe("first")
         val secondComponent = StyleProbe("second")
         val first = CreatedNodeHolder(firstComponent).attachedTo(owner)
@@ -295,37 +286,31 @@ class OwnerSnapshotObserverTest {
         var firstRuns = 0
         var secondRuns = 0
         val firstProperty =
-            stylePropertyOf(
-                ComponentPropertyDescriptor<StyleProbe, String?>(
-                    name = "first",
-                    read = { it.first },
-                    write = { component, value ->
-                        component.first = value
-                        if (value == "first 1") {
-                            secondState.value = "second 1"
-                            Snapshot.sendApplyNotifications()
-                        }
-                    },
-                ),
+            ComponentPropertyDescriptor<StyleProbe, String?>(
+                name = "first",
+                read = { it.first },
+                write = { component, value ->
+                    component.first = value
+                    if (value == "first 1") {
+                        secondState.value = "second 1"
+                        Snapshot.sendApplyNotifications()
+                    }
+                },
             )
         try {
-            first.applyDeclaredModifier(
-                SwingModifier.styleable(
-                    PlainProbe,
-                    SwingStyle {
+            first.applyModifierDiff(
+                SwingModifier then
+                    StateContributionElement(firstProperty) {
                         firstRuns++
-                        firstProperty.provide(firstState.value)
+                        firstState.value
                     },
-                ),
             )
-            second.applyDeclaredModifier(
-                SwingModifier.styleable(
-                    PlainProbe,
-                    SwingStyle {
+            second.applyModifierDiff(
+                SwingModifier then
+                    StateContributionElement(SecondDescriptor) {
                         secondRuns++
-                        ProbeSecond.provide(secondState.value)
+                        secondState.value
                     },
-                ),
             )
             firstState.value = "first 1"
             Snapshot.sendApplyNotifications()
@@ -375,3 +360,49 @@ private class RenderingNode :
 
     override fun onObservedReadsChanged() = refresh()
 }
+
+private class StateContributionElement(
+    private val property: ComponentPropertyDescriptor<*, String?>,
+    private val read: () -> String?,
+) : SwingModifier.NodeElement<Component, StateContributionNode>() {
+    override val targetType: Class<Component> get() = Component::class.java
+
+    override val declaredValues: Map<String, String> get() = mapOf("property" to property.name)
+
+    override fun create(): StateContributionNode = StateContributionNode(property, read)
+
+    override fun update(node: StateContributionNode) = Unit
+
+    override fun equals(other: Any?): Boolean =
+        other is StateContributionElement && property === other.property && read === other.read
+
+    override fun hashCode(): Int = 31 * System.identityHashCode(property) + System.identityHashCode(read)
+}
+
+private class StateContributionNode(
+    private val property: ComponentPropertyDescriptor<*, String?>,
+    private val read: () -> String?,
+) : SwingModifier.ComponentNode<Component>(),
+    PropertyModifierNode {
+    override fun ComponentPropertyScope.applyProperties() = set(property, read())
+}
+
+/** Runs [action] each time the modifier update reaches a new [generation]. */
+private class UpdateTriggerElement(
+    private val generation: Int,
+    private val action: () -> Unit,
+) : SwingModifier.NodeElement<Component, UpdateTriggerNode>() {
+    override val targetType: Class<Component> get() = Component::class.java
+
+    override val declaredValues: Map<String, Int> get() = mapOf("generation" to generation)
+
+    override fun create(): UpdateTriggerNode = UpdateTriggerNode()
+
+    override fun update(node: UpdateTriggerNode) = action()
+
+    override fun equals(other: Any?): Boolean = other is UpdateTriggerElement && generation == other.generation
+
+    override fun hashCode(): Int = generation
+}
+
+private class UpdateTriggerNode : SwingModifier.ComponentNode<Component>()

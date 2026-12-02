@@ -11,62 +11,25 @@ import org.jetbrains.compose.swing.layout.ParentSlotElement
 import org.jetbrains.compose.swing.layout.requireInheritableIsNotAdditive
 import org.jetbrains.compose.swing.modifier.layout.SlotElement
 import org.jetbrains.compose.swing.node.SwingNodeHolder
-import org.jetbrains.compose.swing.style.ComponentStyleScope
-import org.jetbrains.compose.swing.style.OrderedStyleElement
 import org.jetbrains.compose.swing.style.StyleElement
 import org.jetbrains.compose.swing.style.collectsNothingUnder
 import org.jetbrains.compose.swing.style.requireKindTarget
+import org.jetbrains.compose.swing.util.fastFirstOrNull
 import org.jetbrains.compose.swing.util.fastForEach
 
-/**
- * One modifier taken apart as the walk over it reaches each entry: the elements the diff has nodes for,
- * split into the keyed ones and the additive ones, and the declarations the node holder reads instead.
- *
- * Built by the walk and dropped after it, so nothing of one pass outlives the pass that made it.
- *
- * @param keyedCapacity how many keyed elements the modifier is expected to declare, which [keyed] is sized for.
- * @param positionalCapacity how many elements the modifier is expected to hold records for, which [positional] is
- *   sized for.
- * @param holder the node the modifier is applied to; a style declaration that can collect nothing under its
- *   ancestors is counted without a slot. `null` takes every style declaration.
- */
+/** Collects node elements in declaration order and resolves declarations interpreted by the parent. */
 internal class ModifierPartition(
-    keyedCapacity: Int = 0,
-    positionalCapacity: Int = 0,
+    capacity: Int = 0,
     private val holder: SwingNodeHolder<*>? = null,
 ) {
-    /** The keyed (last-wins) elements of the modifier being applied, by [SwingModifier.NodeElement.key]. */
-    val keyed: List<SwingModifier.NodeElement<*, *>> get() = keyedElements
+    val positional: List<SwingModifier.Element> get() = elements
+    private val elements = ArrayList<SwingModifier.Element>(capacity)
 
-    /** Keyed declarations mutated only while this partition takes elements. */
-    private val keyedElements = ArrayList<SwingModifier.NodeElement<*, *>>(keyedCapacity)
+    var hasStyle: Boolean = false
+        private set
 
-    /**
-     * The elements whose nodes hold a place in the modifier, in declaration order: every additive (subscription)
-     * [SwingModifier.NodeElement], and every [ParentLayoutNodeElement] among [parentLayoutElements]; see
-     * [isPositionalElement].
-     */
-    val positional: List<SwingModifier.Element> get() = positionalElements
-
-    /** Positional declarations mutated only while this partition takes elements. */
-    private val positionalElements = ArrayList<SwingModifier.Element>(positionalCapacity)
-
-    /** The family of each of [positional], at the same index, stated where the element entered this partition. */
-    val positionalFamilies: List<ModifierNodeType<*>> get() = positionalFamilyList
-
-    /** Families mutated only while this partition takes elements. */
-    private val positionalFamilyList = ArrayList<ModifierNodeType<*>>(positionalCapacity)
-
-    /**
-     * How many of [positional] are declared in [family].
-     *
-     * @param family the family counted.
-     */
-    fun positionalCount(family: ModifierNodeType<*>): Int {
-        var count = 0
-        positionalFamilyList.fastForEach { if (it === family) count++ }
-        return count
-    }
+    var hasMultipleStyles: Boolean = false
+        private set
 
     private val pendingParentDeclarations = ArrayList<ParentElement>()
 
@@ -133,75 +96,36 @@ internal class ModifierPartition(
         }
     }
 
-    /** How many style declarations the walk has counted, taken or not; the next one's ordinal. */
-    var styleCount: Int = 0
-        private set
-
-    /** Counts a style declaration that holds no slot, so the declarations after it keep their ordinals. */
-    fun skipStyle() {
-        styleCount++
-    }
-
-    private fun takeElement(given: SwingModifier.NodeElement<*, *>) {
-        if (given is StyleElement<*, *> && holder != null && given.collectsNothingUnder(holder)) {
-            requireKindTarget(given.kind, holder.component)
-            skipStyle()
+    private fun takeElement(element: SwingModifier.NodeElement<*, *>) {
+        if (element is StyleElement<*, *>) {
+            hasMultipleStyles = hasStyle
+            hasStyle = true
+            if (holder != null && element.collectsNothingUnder(holder)) {
+                requireKindTarget(element.kind, holder.component)
+                return
+            }
+        }
+        val singleton =
+            elements.fastFirstOrNull {
+                it is SwingModifier.NodeElement<*, *> && it.javaClass === element.javaClass &&
+                    (!it.allowsRedeclaration || !element.allowsRedeclaration) &&
+                    it.sameStyleTarget(element)
+            } as? SwingModifier.NodeElement<*, *>
+        if (singleton != null) {
+            element.requireRedeclarationAllowed(singleton)
             return
         }
-        if (given is StyleElement<*, *>) takeStyleAt(given, styleCount++) else takeKeyedOrPositional(given)
+        elements.add(element)
     }
 
-    private fun <S : ComponentStyleScope, T> takeStyleAt(
-        given: StyleElement<S, T>,
-        ordinal: Int,
-    ) = takeKeyedOrPositional(
-        if (ordinal == 0) given else OrderedStyleElement(given.kind, given.style, given.state, ordinal),
-    )
-
-    private fun takeKeyedOrPositional(element: SwingModifier.NodeElement<*, *>) {
-        if (element.isPositionalElement) {
-            positionalElements.add(element)
-            positionalFamilyList.add(ComponentNodeType)
-            return
-        }
-        // Last wins the place as well as the value: the modifier settles two writes of one property by its
-        // own order, so a key declared again later stands where it was declared last.
-        val key = element.key
-        val previous = keyedElements.indexOfFirst { it.key == key }
-        val replaced = if (previous >= 0) keyedElements[previous] else null
-        element.checkPreviousDeclaration(replaced)
-        element.requireRedeclarationAllowed(replaced)
-        if (previous >= 0) {
-            keyedElements.removeAt(previous)
-        }
-        keyedElements.add(element)
-    }
-
-    /**
-     * Records every parent declaration so keyed and additive declarations share one order. A node-backed layout
-     * declaration also takes its place in [positional], which it gives up to a later declaration of its key, as
-     * [retainedParentDeclarations] does. A layout declaration is
-     * [refused where inheritable and additive][requireInheritableIsNotAdditive].
-     */
     private fun takeParentElement(element: ParentElement) {
         if (element is ParentLayoutElement) element.requireInheritableIsNotAdditive()
         resolvedParentDeclarations = null
         pendingParentDeclarations.add(element)
         if (!element.additive) {
-            // A non-additive layout node declaration of one key is never held twice, so at most one is stale.
-            val stale =
-                positionalElements.indexOfLast { previous ->
-                    previous is ParentLayoutNodeElement<*> && !previous.additive && previous.key == element.key
-                }
-            if (stale >= 0) {
-                positionalElements.removeAt(stale)
-                positionalFamilyList.removeAt(stale)
-            }
+            elements.removeAll { it is ParentLayoutNodeElement<*> && !it.additive && it.key == element.key }
         }
-        if (element.isPositionalElement) {
-            positionalElements.add(element)
-            positionalFamilyList.add(ParentLayoutNodeType)
-        }
+        if (element is ParentLayoutNodeElement<*> && element !is ParentDataModifier) elements.add(element)
     }
 
     /** Folds the retained parent data only after key resolution, so replaced declarations cannot contribute. */
@@ -330,18 +254,6 @@ private val NoParentDeclarations =
         elements = emptyList(),
         slot = null,
     )
-
-/**
- * Whether this element is positional, its node matched by position: an additive [SwingModifier.NodeElement], or a
- * [ParentLayoutNodeElement] that folds no parent data.
- */
-internal val SwingModifier.Element.isPositionalElement: Boolean
-    get() =
-        if (this is SwingModifier.NodeElement<*, *>) {
-            additive
-        } else {
-            this is ParentLayoutNodeElement<*> && this !is ParentDataModifier
-        }
 
 /** Rejects an element that declares both component writes and parent layout data. */
 internal fun SwingModifier.Element.requireSingleElementRole() {

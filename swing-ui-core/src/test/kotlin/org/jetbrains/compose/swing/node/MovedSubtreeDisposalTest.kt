@@ -12,6 +12,7 @@ import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
 import org.jetbrains.compose.swing.components.menu.Menu
 import org.jetbrains.compose.swing.composeMenu
@@ -25,6 +26,8 @@ import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.TestFactory
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import java.awt.Component
 import javax.swing.JMenu
 import javax.swing.JMenuItem
@@ -32,7 +35,7 @@ import javax.swing.JPanel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
+import kotlin.test.assertSame
 
 /** What a subtree leaves attached, and what it releases, once the compositions it moved between are disposed. */
 class MovedSubtreeDisposalTest {
@@ -82,43 +85,74 @@ class MovedSubtreeDisposalTest {
         }
     }
 
-    @Test
-    fun aMoveWhoseElementUpdateFailsKeepsThatFailureAndDetachesEveryNodeItNeverAttached() = runComposeSwingTest {
-        val failure = IllegalStateException("update failed")
-        val cancellations = List(2) { IllegalArgumentException("cancel-$it failed") }
-        val never = List(2) { Peer() }
+    @ParameterizedTest
+    @EnumSource(FailurePoint::class)
+    fun aFailedAttachmentPreservesItsFailureAndCancelsEveryMarkedPeer(point: FailurePoint) = runComposeSwingTest {
+        val failure = IllegalStateException("first modifier callback failed")
+        val cancellations =
+            listOf(
+                IllegalArgumentException("first cancellation failed"),
+                IllegalArgumentException("second cancellation failed"),
+            )
+        val peers = listOf(Peer(), Peer())
+        val jobs = mutableListOf<Job>()
+        val visiblePeers = mutableListOf<Peer>()
         var armed = false
+        val fail: Peer.() -> Unit = {
+            if (armed) {
+                visitDeclaredNodes { node ->
+                    val index = peers.indexOf(node as? Peer)
+                    if (index >= 0) {
+                        visiblePeers += peers[index]
+                        jobs += peers[index].failWhenCancelled(cancellations[index])
+                    }
+                }
+                throw failure
+            }
+        }
+        val first = Peer(onAttachment = { if (point.onAttach) fail() })
         val modifier =
             SwingModifier
-                .then(
-                    PeerElement(Peer()) {
-                        if (armed) {
-                            never.zip(cancellations).forEach { (peer, cancelled) -> peer.failWhenCancelled(cancelled) }
-                            throw failure
-                        }
-                    },
-                ).then(PeerElement(never[0]))
-                .then(PeerElement(never[1]))
-        val move = movingIntoANestedComposition { SwingNode(factory = { JPanel() }, modifier = modifier) }
+                .then(PeerElement(first) { if (!point.onAttach) first.fail() })
+                .then(PeerElement(peers[0]))
+                .then(PeerElement(peers[1]))
+
+        val move =
+            if (point.move) {
+                movingIntoANestedComposition { SwingNode(factory = { JPanel() }, modifier = modifier) }
+            } else {
+                null
+            }
+        var showing by mutableStateOf(false)
+        if (move == null) {
+            setContent { SwingNode(factory = { JPanel() }, modifier = if (showing) modifier else SwingModifier) }
+        }
 
         armed = true
-        move.run()
-        val thrown = assertFailsWith<IllegalStateException>("the failure is reported") { awaitIdle() }
-        move.nested.dispose()
+        if (move == null) showing = true else move.run()
+        try {
+            val thrown = assertFailsWith<RuntimeException> { awaitIdle() }
+            val primary = generateSequence<Throwable>(thrown) { it.cause }.last()
+            val reported = if (point.move && primary !== failure) primary.reportedMoveFailure(failure) else primary
+            assertSame(failure, reported)
+            assertEquals(cancellations, failure.suppressed.map { it.cause })
+            assertEquals(peers, visiblePeers, "both peers are visible from the first callback")
+            assertEquals(listOf(true, true), jobs.map { it.isCancelled })
+            assertEquals(listOf(false, false), peers.map { it.isAttached })
+            assertEquals(point.peerAttachments, peers.map { it.attachments })
+        } finally {
+            move?.nested?.dispose()
+        }
+    }
 
-        // The harness's own check of the interrupted insertion is thrown first and carries the update failure.
-        val updateFailures = thrown.reachable().filter { it.message == failure.message }
-        assertTrue(updateFailures.isNotEmpty(), "the update failure is reported: $thrown")
-        assertTrue(thrown.suppressed.none { it.cause in cancellations }, "a cleanup failure does not replace it")
-        assertTrue(
-            updateFailures.any { carrier ->
-                cancellations.all { cancelled ->
-                    carrier.suppressed.any { suppressed -> suppressed.reachable().any { it === cancelled } }
-                }
-            },
-            "each cleanup failure is suppressed on the update failure: $thrown",
-        )
-        assertTrue(never.none { it.isAttached }, "a node whose attach never ran is not left attached")
+    enum class FailurePoint(
+        val move: Boolean,
+        val onAttach: Boolean,
+        val peerAttachments: List<Int>,
+    ) {
+        DirectAttach(false, true, listOf(0, 0)),
+        ReattachAttach(true, true, listOf(1, 1)),
+        ReattachUpdate(true, false, listOf(1, 1)),
     }
 
     @Test
@@ -172,8 +206,11 @@ class MovedSubtreeDisposalTest {
             .assertProperty(emptyList<String?>(), "the item left the first menu") { menuItemTexts() }
     }
 
-    private fun Throwable.reachable(): List<Throwable> =
-        listOf(this) + (suppressed.toList() + listOfNotNull(cause)).flatMap { it.reachable() }
+    /** The harness can report its interrupted insertion check before the callback failure. */
+    private fun Throwable.reportedMoveFailure(expected: Throwable): Throwable? {
+        val reports = suppressed.asSequence().flatMap { generateSequence(it) { cause -> cause.cause } }
+        return reports.firstOrNull { it === expected }
+    }
 
     private fun assertDetachedOncePerAttach(vararg lifecycles: Lifecycle) {
         lifecycles.forEach { lifecycle ->
@@ -343,10 +380,20 @@ class MovedSubtreeDisposalTest {
         }
     }
 
-    private class Peer : SwingModifier.ComponentNode<Component>() {
+    private class Peer(
+        private val onAttachment: Peer.() -> Unit = {},
+    ) : SwingModifier.ComponentNode<Component>() {
+        var attachments = 0
+            private set
+
+        override fun onAttach() {
+            attachments++
+            onAttachment()
+        }
+
         /** Makes the next cancellation of this node's scope throw [failure]. */
-        fun failWhenCancelled(failure: Throwable) {
-            coroutineScope.coroutineContext.job.invokeOnCompletion { throw failure }
+        fun failWhenCancelled(failure: Throwable): Job = coroutineScope.coroutineContext.job.also { job ->
+            job.invokeOnCompletion { throw failure }
         }
     }
 
@@ -357,7 +404,6 @@ class MovedSubtreeDisposalTest {
         override val declaredValues: Map<String, Any?> get() = mapOf("peer" to peer)
 
         override val targetType: Class<Component> get() = Component::class.java
-        override val additive: Boolean get() = true
 
         override fun create(): Peer = peer
 

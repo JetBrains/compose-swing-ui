@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import io.mockk.mockk
 import kotlinx.coroutines.DisposableHandle
 import org.jetbrains.compose.swing.NestedContentHost
 import org.jetbrains.compose.swing.RecordingMeasurementLayout
@@ -19,10 +20,12 @@ import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.menu.Menu
 import org.jetbrains.compose.swing.components.style.Labels
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.RestorePolicy
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
+import org.jetbrains.compose.swing.modifier.listener.mouseListener
 import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.setContent
@@ -40,6 +43,7 @@ import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.awt.Color
 import java.awt.FlowLayout
+import java.awt.event.MouseListener
 import javax.swing.BorderFactory
 import javax.swing.JComponent
 import javax.swing.JLabel
@@ -51,6 +55,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 internal class StyleCompositionMoveTest {
     @Test
@@ -118,6 +123,43 @@ internal class StyleCompositionMoveTest {
         awaitIdle()
 
         assertEquals(listOf(1, 1), listOf(propertyObserved, layoutObserved), "both keep observing in their new place")
+    }
+
+    @Test
+    fun anAttachThatFailsOnMoveInterruptsTheAttachmentAndNothingIsRolledBack() = runComposeSwingTest {
+        var inOuter by mutableStateOf(false)
+        val listener = mockk<MouseListener>(relaxed = true)
+        val attachFailures =
+            AttachFailures { component ->
+                assertEquals(1, component.mouseListeners.count { it === listener }, "the earlier listener reattached")
+            }
+        val failing = stylePropertyOf { value: String -> FailingAttachElement(value, attachFailures) }
+        val moved =
+            movableContentOf {
+                SwingNode(
+                    factory = { StyleProbe("leaf") },
+                    modifier =
+                        SwingModifier
+                            .mouseListener(listener)
+                            .styleable(PlainProbe) { failing.provide("v0") },
+                )
+            }
+        nestedContent({ inOuter }, moved)
+        awaitIdle()
+
+        val leaf = onProbe("leaf")
+        leaf.assertProperty(1) { mouseListeners.count { it === listener } }
+        val movingComponent = leaf.fetch()
+
+        attachFailures.armed = true
+        inOuter = true
+        val failure = assertFailsWith<IllegalStateException> { awaitIdle() }
+
+        // Recorded rule (parked-nodes-and-the-applier-index-space.md, "Rejected alternatives", line 231): the throw
+        // interrupts the attachment and nothing is rolled back, so the deferred index-space check reports the child
+        // still awaiting attachment.
+        assertTrue("still awaiting attachment" in failure.message.orEmpty(), failure.message)
+        assertEquals(1, movingComponent.mouseListeners.count { it === listener }, "the failed move is not rolled back")
     }
 
     @Test
@@ -231,19 +273,19 @@ internal class StyleCompositionMoveTest {
     }
 
     @Test
-    fun droppingATooltipAfterMovingToAnotherCompositionRestoresTheTextItWasAttachedOver() = runComposeSwingTest {
+    fun droppingTooltipDeclarationsAfterMovingShowsTheEarlierValueThenTheOriginal() = runComposeSwingTest {
         var inOuter by mutableStateOf(false)
-        var overridden by mutableStateOf(true)
-        val tooltipFromText = stylePropertyOf(::TooltipFromTextElement)
+        var earlier by mutableStateOf(true)
+        var later by mutableStateOf(true)
+        val tooltip = stylePropertyOf(ComponentProperties.toolTipText)
         val moved =
             movableContentOf {
-                Label(
-                    "original",
+                SwingNode(
+                    factory = { JLabel("original").apply { toolTipText = "own tooltip" } },
                     modifier =
-                        SwingModifier.styleable(PlainProbe) {
-                            LabelText.provide("earlier")
-                            if (overridden) tooltipFromText.provide("later")
-                        },
+                        SwingModifier
+                            .styleable(PlainProbe) { if (earlier) tooltip.provide("earlier") }
+                            .styleable(PlainProbe) { if (later) tooltip.provide("later") },
                 )
             }
         nestedContent({ inOuter }, moved)
@@ -254,9 +296,13 @@ internal class StyleCompositionMoveTest {
         awaitIdle()
         onNodeOfType<JLabel>().assertProperty("later") { toolTipText }
 
-        overridden = false
+        later = false
         awaitIdle()
         onNodeOfType<JLabel>().assertProperty("earlier") { toolTipText }
+
+        earlier = false
+        awaitIdle()
+        onNodeOfType<JLabel>().assertProperty("own tooltip") { toolTipText }
     }
 
     @ParameterizedTest
@@ -486,8 +532,6 @@ private data class TooltipFromTextElement(
 
     override val name: String get() = "toolTipText"
 
-    override val restores: RestorePolicy get() = RestorePolicy.None
-
     override fun create(): Node = Node()
 
     override fun update(node: Node) {
@@ -598,8 +642,6 @@ private data class LifecycleTooltipElement(
 
     override val name: String get() = "toolTipText"
 
-    override val restores: RestorePolicy get() = RestorePolicy.None
-
     override fun create(): Node = Node(events)
 
     override fun update(node: Node) {
@@ -631,8 +673,6 @@ private data class FailingAttachElement(
 
     override val name: String get() = "failingReattach"
 
-    override val restores: RestorePolicy get() = RestorePolicy.None
-
     override fun create(): Node = Node(failures)
 
     override fun update(node: Node) = Unit
@@ -641,12 +681,17 @@ private data class FailingAttachElement(
         private val failures: AttachFailures,
     ) : SwingModifier.ComponentNode<StyleProbe>() {
         override fun onAttach() {
-            if (failures.armed) error("boom on attach #${++failures.count}")
+            if (failures.armed) {
+                failures.beforeFailure(component)
+                error("boom on attach #${++failures.count}")
+            }
         }
     }
 }
 
-private class AttachFailures {
+private class AttachFailures(
+    val beforeFailure: (StyleProbe) -> Unit = {},
+) {
     var armed = false
     var count = 0
 }

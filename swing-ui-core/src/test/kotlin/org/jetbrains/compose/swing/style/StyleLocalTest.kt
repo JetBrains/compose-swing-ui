@@ -6,11 +6,13 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.mockk.mockk
+import io.mockk.verify
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.text.TextField
-import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.modifier.property
@@ -227,12 +229,13 @@ class StyleLocalTest {
     @MethodSource("localRefreshes")
     fun tooltipRefreshKeepsTheLastDeclaration(case: LocalRefreshCase) = runComposeSwingTest {
         var value by mutableStateOf("first")
-        val style = SwingStyle<ProbeScope> { LabelToolTip.provide(LocalProbe.currentValue) }
+        val toolTip = stylePropertyOf(ComponentProperties.toolTipText)
+        val style = SwingStyle<ProbeScope> { toolTip.provide(LocalProbe.currentValue) }
         setContent {
             CompositionLocalProvider(LocalProbe provides value) {
                 Label(
                     "target",
-                    modifier = case.declare(SwingModifier.styleable(PlainProbe, style), directTip),
+                    modifier = case.declare(SwingModifier.styleable(PlainProbe, style)),
                 )
             }
         }
@@ -246,15 +249,15 @@ class StyleLocalTest {
     sealed class LocalRefreshCase(
         val initialTooltip: String,
         val updatedTooltip: String,
-        val declare: (SwingModifier, ComponentPropertyDescriptor<JLabel, String?>) -> SwingModifier,
+        val declare: (SwingModifier) -> SwingModifier,
     ) {
         data object WithDirectDeclaration : LocalRefreshCase(
             "direct",
             "direct",
-            { modifier, descriptor -> modifier.property(descriptor, "direct") },
+            { modifier -> modifier.property(ComponentProperties.toolTipText, "direct") },
         )
 
-        data object StyleOnly : LocalRefreshCase("first", "second", { modifier, _ -> modifier })
+        data object StyleOnly : LocalRefreshCase("first", "second", { modifier -> modifier })
     }
 
     companion object {
@@ -264,13 +267,6 @@ class StyleLocalTest {
             LocalRefreshCase.StyleOnly,
         )
     }
-
-    private val directTip =
-        ComponentPropertyDescriptor<JLabel, String?>(
-            name = "toolTipText",
-            read = { it.toolTipText },
-            write = { label, value -> label.toolTipText = value },
-        )
 
     @Test
     fun foregroundFontAndOrientationSetOnAContainerReachLabelsButtonsAndTextFieldsBelowIt() = runComposeSwingTest {
@@ -309,6 +305,31 @@ class StyleLocalTest {
                 "a container that stops setting them gives each descendant back its own",
             ) { locals() }
         }
+    }
+
+    @Test
+    fun anUnrelatedProviderEditKeepsInheritedValuesAndDoesNotRerunDescendantStyles() = runComposeSwingTest {
+        var panelBackground by mutableStateOf(Color.WHITE)
+        val descendantRuns = mockk<Runnable>(relaxUnitFun = true)
+        setContent {
+            Panel(
+                style = {
+                    foreground(Color.RED)
+                    background(panelBackground)
+                },
+                modifier = SwingModifier.testTag("provider"),
+            ) {
+                Label("label", style = { descendantRuns.run() })
+            }
+        }
+        onNodeWithText("label").assertProperty(Color.RED) { foreground }
+        verify(exactly = 1) { descendantRuns.run() }
+
+        panelBackground = Color.BLUE
+        awaitIdle()
+        onNodeWithTag("provider").assertProperty(Color.BLUE) { background }
+        onNodeWithText("label").assertProperty(Color.RED) { foreground }
+        verify(exactly = 1) { descendantRuns.run() }
     }
 
     @ParameterizedTest

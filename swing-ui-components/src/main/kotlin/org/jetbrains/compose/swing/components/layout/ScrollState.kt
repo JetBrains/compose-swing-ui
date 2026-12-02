@@ -535,7 +535,7 @@ public fun rememberScrollState(
  * driving afterwards.
  */
 internal fun SwingModifier.scrollStateBinding(state: ScrollState): SwingModifier =
-    binding(JScrollPane::class.java, "scrollState", state, ScrollState::bind, ScrollState::unbind)
+    binding("scrollState", state, ScrollState::bind, ScrollState::unbind)
 
 /**
  * Names every [ScrollState] whose block the caller is inside, carried on the running block's coroutine

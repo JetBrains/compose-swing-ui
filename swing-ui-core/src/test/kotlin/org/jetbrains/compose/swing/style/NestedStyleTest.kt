@@ -496,18 +496,24 @@ class NestedStyleTest {
     }
 
     @Test
-    fun aProvidedPropertyWithARewriteOnIsWrittenAgainWhenTheComponentOverwritesIt() = runComposeSwingTest {
+    fun anExternalWriteToAProvidedPropertyStaysUntilTheProvidedValueChanges() = runComposeSwingTest {
+        var provided by mutableStateOf(true)
         setContent {
-            Panel(style = { provideNestedStyle(Labels) { OpaqueProperty.provide(true) } }) { Label("opaque") }
+            Panel(style = { provideNestedStyle(Labels) { OpaqueProperty.provide(provided) } }) { Label("opaque") }
         }
         onNodeWithText("opaque").assertProperty(true) { isOpaque }
 
         onNodeWithText("opaque").fetch<JLabel>().isOpaque = false
         awaitIdle()
         onNodeWithText("opaque")
-            .assertProperty(true, "the property announces the overwrite, so the provided value is written again") {
-                isOpaque
-            }
+            .assertProperty(false, "the external write stands, nothing replays the provided value") { isOpaque }
+
+        provided = false
+        awaitIdle()
+        onNodeWithText("opaque").assertProperty(false) { isOpaque }
+        provided = true
+        awaitIdle()
+        onNodeWithText("opaque").assertProperty(true, "a changed provided value is written again") { isOpaque }
     }
 
     @Test
@@ -651,5 +657,4 @@ private val OpaqueProperty =
             read = { it.isOpaque },
             write = { component, value -> component.isOpaque = value },
         ),
-        rewriteOn = "opaque",
     )

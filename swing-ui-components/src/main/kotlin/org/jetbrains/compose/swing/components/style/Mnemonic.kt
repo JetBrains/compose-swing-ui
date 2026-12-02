@@ -6,8 +6,11 @@ package org.jetbrains.compose.swing.components.style
 
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor.Companion.accessor
+import org.jetbrains.compose.swing.modifier.ComponentPropertyScope
+import org.jetbrains.compose.swing.modifier.PropertyModifierNode
 import org.jetbrains.compose.swing.modifier.RestorePolicy
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.node.runReportingUncaught
 import org.jetbrains.compose.swing.style.stylePropertyOf
 import java.awt.event.KeyEvent
 import javax.swing.AbstractButton
@@ -71,11 +74,11 @@ public fun ButtonStyleScope.mnemonic(mnemonic: Char): Unit =
  * text; `-1` underlines none of them. Use it when the letter appears more than once and the first one is not the
  * one to decorate - `displayedMnemonicIndex(5)` underlines the `A` of `Save As`.
  *
- * The index is applied after the [mnemonic], wherever it appears in the style. Once the style stops setting it,
- * the label keeps the index it derives for the text and mnemonic that stand.
+ * Declare the index after the [mnemonic] to override the index the mnemonic derives. When its last contributor
+ * leaves, the original index is restored if it still fits. Otherwise, Swing derives the index from the
+ * current text and mnemonic. A later direct text or mnemonic write can change the index.
  *
- * Swing refuses an index below `-1` or past the end of the text: setting one throws, and where a later text no
- * longer reaches it, the label keeps the index it derives.
+ * Setting an index below `-1` or past the end of the text throws [IllegalArgumentException].
  *
  * @param index the zero-based index into the text of the character to underline, or `-1` to underline none of them.
  * @see javax.swing.JLabel.setDisplayedMnemonicIndex
@@ -87,16 +90,43 @@ public fun LabelStyleScope.displayedMnemonicIndex(index: Int): Unit = LabelMnemo
  * text; `-1` underlines none of them. Use it when the letter appears more than once and the first one is not the
  * one to decorate - `displayedMnemonicIndex(5)` underlines the `A` of `Save As`.
  *
- * The index is applied after the [mnemonic], wherever it appears in the style. Once the style stops setting it,
- * the button keeps the index it derives for the text and mnemonic that stand.
+ * Declare the index after the [mnemonic] to override the index the mnemonic derives. When its last contributor
+ * leaves, the original index is restored if it still fits. Otherwise, Swing derives the index from the
+ * current text and mnemonic. A later direct text or mnemonic write can change the index.
  *
- * Swing refuses an index below `-1` or past the end of the text: setting one throws, and where a later text no
- * longer reaches it, the button keeps the index it derives.
+ * Setting an index below `-1` or past the end of the text throws [IllegalArgumentException].
  *
  * @param index the zero-based index into the text of the character to underline, or `-1` to underline none of them.
  * @see javax.swing.AbstractButton.setDisplayedMnemonicIndex
  */
 public fun ButtonStyleScope.displayedMnemonicIndex(index: Int): Unit = ButtonMnemonicIndexProperty.provide(index)
+
+/**
+ * The index slot, written after the mnemonic's so a mnemonic write that derives another index is written over. It
+ * skips an index the text no longer reaches, which Swing would refuse, and is never restored by the slot: the node
+ * puts the index back when it leaves.
+ */
+private val MnemonicIndexDescriptor =
+    ComponentPropertyDescriptor(
+        "displayedMnemonicIndex",
+        accessor<AbstractButton, Int>(
+            read = { it.displayedMnemonicIndex },
+            write = { component, index ->
+                if (index < (component.text?.length ?: 0)) {
+                    runReportingUncaught { component.displayedMnemonicIndex = index }
+                }
+            },
+        ),
+        accessor<JLabel, Int>(
+            read = { it.displayedMnemonicIndex },
+            write = { component, index ->
+                if (index < (component.text?.length ?: 0)) {
+                    runReportingUncaught { component.displayedMnemonicIndex = index }
+                }
+            },
+        ),
+        restores = RestorePolicy.None,
+    )
 
 /**
  * `AbstractButton` and `JLabel` each declare the mnemonic for themselves and under different names, so the
@@ -113,6 +143,7 @@ internal val MnemonicDescriptor =
             read = { it.displayedMnemonic },
             write = { component, value -> component.displayedMnemonic = value },
         ),
+        alsoOverwrites = listOf(MnemonicIndexDescriptor),
     )
 
 private val MnemonicProperty = stylePropertyOf(MnemonicDescriptor)
@@ -124,6 +155,7 @@ private val LabelMnemonicIndexProperty =
             JLabel::class.java,
             JLabel::getText,
             JLabel::setText,
+            JLabel::getDisplayedMnemonicIndex,
             JLabel::setDisplayedMnemonicIndex,
         )
     }
@@ -135,84 +167,74 @@ private val ButtonMnemonicIndexProperty =
             AbstractButton::class.java,
             AbstractButton::getText,
             AbstractButton::setText,
+            AbstractButton::getDisplayedMnemonicIndex,
             AbstractButton::setDisplayedMnemonicIndex,
         )
     }
 
 /**
- * The live state behind a displayed mnemonic index: the index the modifier declared and its writes to the
- * component. It exists so the declared index survives the widget deriving its own from a text or mnemonic
- * change, and is released when the modifier leaves the component.
+ * The live state behind a displayed mnemonic index: the index the modifier declared and the index the component
+ * held when the node attached. The declared index is written through [MnemonicIndexDescriptor]; the node puts the
+ * attached index back where the text still reaches it, and otherwise has the widget derive one, when the modifier
+ * leaves the component.
  */
 internal class DisplayedMnemonicIndexNode<C : JComponent>(
     private val getText: (C) -> String?,
     private val setText: (C, String?) -> Unit,
+    private val getIndex: (C) -> Int,
     private val setIndex: (C, Int) -> Unit,
-) : SwingModifier.ComponentNode<C>() {
-    var index: Int = -1
-        private set
+) : SwingModifier.ComponentNode<C>(),
+    PropertyModifierNode {
+    private var index: Int = -1
+    private var original: Int = -1
+
+    override fun onAttach() {
+        original = getIndex(component)
+    }
 
     fun apply(newIndex: Int) {
-        val unchanged = newIndex == index
+        if (newIndex != index) {
+            // Swing refuses an index its text does not carry; that refusal belongs to the caller.
+            require(newIndex in -1 until (getText(component)?.length ?: 0)) {
+                "displayedMnemonicIndex $newIndex lies outside the text"
+            }
+        }
         index = newIndex
-        if (!unchanged || reachedByText()) write(newIndex)
+    }
+
+    override fun ComponentPropertyScope.applyProperties() {
+        set(MnemonicIndexDescriptor, index)
     }
 
     override fun onDetach() {
-        write(null)
-    }
-
-    private fun reachedByText(): Boolean = index < (getText(component)?.length ?: 0)
-
-    private fun write(value: Int?) {
-        if (value == null) {
+        if (original < (getText(component)?.length ?: 0)) {
+            report { setIndex(component, original) }
+        } else {
             // The read refuses a widget without text, and that refusal stays the caller's; only the write's
             // listeners are reported.
             val text = getText(component)
             report { setText(component, text) }
-        } else {
-            // Swing refuses an index its text does not carry; that refusal belongs to the caller, while a
-            // listener's throw from the write is reported.
-            require(value in -1 until (getText(component)?.length ?: 0)) {
-                "displayedMnemonicIndex $value lies outside the text"
-            }
-            report { setIndex(component, value) }
         }
     }
 }
 
-/**
- * The element a displayed mnemonic index is written through. It writes the index back over each one the widget
- * derives. A pass that rewrites an unchanged index the text no longer reaches skips the write, which would throw,
- * and the widget keeps the index it derives.
- *
- * A text or mnemonic write announces its own change before the widget derives the index again, so the element
- * also replays on the index's own announcement, which comes after the derived index is in. It writes back only an
- * index the text reaches: a replay runs inside `setText`, where a shorter text may no longer reach it, and Swing
- * throws for such an index.
- *
- * A derived index equal to the one standing announces nothing, so a text that reaches the declared index again
- * after a shorter one derived the same index is announced too: the index is written ahead of the derivation,
- * which then changes it and brings the index's own announcement.
- */
+/** The element a displayed mnemonic index is written through; see [DisplayedMnemonicIndexNode]. */
 internal class DisplayedMnemonicIndexElement<C : JComponent>(
     private val index: Int,
     override val targetType: Class<C>,
     private val getText: (C) -> String?,
     private val setText: (C, String?) -> Unit,
+    private val getIndex: (C) -> Int,
     private val setIndex: (C, Int) -> Unit,
 ) : SwingModifier.NodeElement<C, DisplayedMnemonicIndexNode<C>>() {
     override val name: String get() = "displayedMnemonicIndex"
 
-    override val key: Any get() = "displayedMnemonicIndex"
-
     override val restores: RestorePolicy get() = RestorePolicy.None
-
-    override val rewriteOn: List<String> get() = listOf("text", "displayedMnemonicIndex")
 
     override val declaredValues: Map<String, Any?> get() = mapOf(name to index)
 
-    override fun create(): DisplayedMnemonicIndexNode<C> = DisplayedMnemonicIndexNode(getText, setText, setIndex)
+    override fun create(): DisplayedMnemonicIndexNode<C> =
+        DisplayedMnemonicIndexNode(getText, setText, getIndex, setIndex)
 
     override fun update(node: DisplayedMnemonicIndexNode<C>) {
         node.apply(index)

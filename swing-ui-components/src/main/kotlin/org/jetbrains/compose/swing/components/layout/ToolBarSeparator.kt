@@ -6,8 +6,7 @@ package org.jetbrains.compose.swing.components.layout
 
 import androidx.compose.runtime.Composable
 import org.jetbrains.compose.swing.components.style.Separators
-import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
-import org.jetbrains.compose.swing.modifier.RestorePolicy
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.node.SwingNode
@@ -52,31 +51,11 @@ public fun ToolBarSeparator(
     )
 }
 
-/**
- * The element restores nothing: the only way to ask a separator for no size is
- * `setSeparatorSize(null)`, and that rebuilds the separator's UI rather than clearing the size.
- * Rebuilding a UI part-way through a change pass is not this wrapper's to do.
- *
- * Sizing only invalidates the separator, so the write asks for the layout pass that applies it. The
- * restore writes through this same lambda and needs that pass too.
- */
-private val SeparatorSizeProperty =
-    ComponentPropertyDescriptor<JToolBar.Separator, Dimension?>(
-        name = "separatorSize",
-        read = { it.separatorSize },
-        write = { separator, value ->
-            if (value != null) {
-                separator.separatorSize = value
-                separator.revalidate()
-            }
-        },
-    )
-
 private fun SwingModifier.declaredSeparatorSize(size: Dimension?): SwingModifier =
     if (size == null) {
         this
     } else {
-        property(SeparatorSizeProperty, size, restores = RestorePolicy.None)
+        property(ComponentProperties.separatorSize, size)
     }
 
 /** [SwingComponentStyleScope] for ToolBarSeparator styles. No component state is supplied. */

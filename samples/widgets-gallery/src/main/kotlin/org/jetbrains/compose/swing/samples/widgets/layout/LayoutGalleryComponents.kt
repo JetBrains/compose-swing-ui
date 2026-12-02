@@ -84,8 +84,8 @@ internal fun InteractiveLayoutSwatch(
         onClick = onClick,
         modifier = modifier,
         style = {
-            layoutSampleSurface(color)
             contentAreaFilled(false)
+            layoutSampleSurface(color)
             horizontalAlignment(SwingConstants.CENTER)
             cursor(cursor)
             apply(style)

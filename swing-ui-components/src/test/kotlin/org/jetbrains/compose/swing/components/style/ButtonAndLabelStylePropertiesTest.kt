@@ -213,7 +213,6 @@ class ButtonAndLabelStylePropertiesTest {
                     { (it as JLabel).displayedMnemonicIndex },
                 ) { declared ->
                     Label("Save As", SwingModifier.testTag(TAG), style = {
-                        mnemonic('A')
                         declared()?.let { displayedMnemonicIndex(it) }
                     })
                 },
@@ -224,7 +223,6 @@ class ButtonAndLabelStylePropertiesTest {
                     { (it as AbstractButton).displayedMnemonicIndex },
                 ) { declared ->
                     Button("Save As", {}, SwingModifier.testTag(TAG), style = {
-                        mnemonic('A')
                         declared()?.let { displayedMnemonicIndex(it) }
                     })
                 },
