@@ -22,7 +22,6 @@ import org.jetbrains.compose.swing.modifier.detachNodes
 import org.jetbrains.compose.swing.modifier.layout.SlotElement
 import org.jetbrains.compose.swing.modifier.resetModifierState
 import org.jetbrains.compose.swing.modifier.visibleDeclarations
-import org.jetbrains.compose.swing.style.StyleNode
 import org.jetbrains.compose.swing.tooling.NODE_KEY
 import org.jetbrains.compose.swing.tooling.isDebugInspectorInfoEnabled
 import org.jetbrains.compose.swing.util.fastFirstOrNull
@@ -338,20 +337,6 @@ internal sealed class SwingNodeHolder<T : Component> :
     override val children: MutableList<NodeHolder> = ArrayList()
 
     /**
-     * The nearest node above this one in its composition whose style provides a key or a local. A group between them
-     * has no style and is passed through.
-     */
-    internal val publisherAbove: SwingNodeHolder<*>?
-        get() {
-            var ancestor = parent
-            while (ancestor != null) {
-                if (ancestor is SwingNodeHolder<*> && ancestor.providesStyles) return ancestor
-                ancestor = ancestor.parent
-            }
-            return null
-        }
-
-    /**
      * Whether the host holding this node in its [children] has yet to attach the component.
      *
      * A node the composition relocates reaches its new host before its own modifier chain has run
@@ -405,9 +390,6 @@ internal sealed class SwingNodeHolder<T : Component> :
         private set
 
     override var parent: NodeHolder? = null
-
-    internal val styleNode: StyleNode?
-        get() = modifierState?.styleNode
 
     final override val componentHost: SwingNodeHolder<*> get() = this
 

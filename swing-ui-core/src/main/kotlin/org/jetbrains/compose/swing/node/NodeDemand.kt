@@ -9,8 +9,35 @@ import androidx.compose.runtime.snapshots.Snapshot
 import org.jetbrains.compose.swing.core.checkEventDispatchThread
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.style.StyleElement
+import org.jetbrains.compose.swing.style.hasStylePublisher
 import org.jetbrains.compose.swing.util.fastForEach
 import java.awt.Component
+
+/**
+ * What a [SwingModifier.NodeElement] reads to decide whether a node is attached for it at this position. Core asks
+ * before attach and again after [invalidateBelow]. Snapshot reads are not observed.
+ */
+public sealed interface NodeAttachScope {
+    /**
+     * Returns the nearest node with [key] on an ancestor component, or `null` if none matches. The search
+     * starts at the parent of the component the element is asked about, in the composition tree.
+     *
+     * @throws IllegalStateException if the call is off the Event Dispatch Thread.
+     */
+    public fun findNearestAncestor(key: Any?): TraversableNode?
+
+    /**
+     * Visits the nodes with [key] on ancestor components as [traverseAncestors] does, starting at the nearest ancestor
+     * component and skipping the nodes of the component the element is asked about. Return `false` from [block] to
+     * stop.
+     *
+     * @throws IllegalStateException if the call is off the Event Dispatch Thread.
+     */
+    public fun traverseAncestors(
+        key: Any?,
+        block: (TraversableNode) -> Boolean,
+    )
+}
 
 /**
  * Asks again whether the elements on components below this node are attached. Call when a provider appears, leaves,
@@ -29,15 +56,33 @@ public fun SwingModifier.Node.invalidateBelow() {
 /** Asks a holder's elements whether they need a node, without observing snapshot reads. */
 internal class DemandScope(
     val holder: SwingNodeHolder<*>,
-) {
+) : NodeAttachScope {
     val component: Component get() = holder.component
 
     // A style element needs no node of its own where nothing above provides it styles to pass on, and what a
     // publisher above provides is the holder's to say.
     fun ask(element: SwingModifier.NodeElement<*, *>): Boolean =
         Snapshot.withoutReadObservation {
-            element.needsNode() || (element is StyleElement<*, *> && holder.publisherAbove != null)
+            with(element) { needsNode() } || (element is StyleElement<*, *> && holder.hasStylePublisher())
         }
+
+    override fun findNearestAncestor(key: Any?): TraversableNode? {
+        var nearest: TraversableNode? = null
+        traverseAncestors(key) {
+            nearest = it
+            false
+        }
+        return nearest
+    }
+
+    override fun traverseAncestors(
+        key: Any?,
+        block: (TraversableNode) -> Boolean,
+    ) {
+        checkEventDispatchThread()
+        if (key == null) return
+        holder.visitAncestorNodes(key, block)
+    }
 }
 
 internal fun SwingNodeHolder<*>.invalidateDemandBelow() {

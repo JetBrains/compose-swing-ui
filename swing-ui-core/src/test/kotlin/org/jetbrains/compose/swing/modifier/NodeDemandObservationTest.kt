@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import org.jetbrains.compose.swing.modifier.listener.propertyChangeListener
+import org.jetbrains.compose.swing.node.NodeAttachScope
 import org.jetbrains.compose.swing.node.SwingComponentNode
 import org.jetbrains.compose.swing.node.SwingComponentNodeListener
 import org.jetbrains.compose.swing.node.SwingNode
@@ -318,7 +319,7 @@ private data class ObservedDemand(
 ) : SwingModifier.NodeElement<ObservingLabel, ObservedDemand.Node>() {
     override val targetType: Class<ObservingLabel> get() = ObservingLabel::class.java
 
-    override fun needsNode(): Boolean = demand()
+    override fun NodeAttachScope.needsNode(): Boolean = demand()
 
     override fun create(): Node = Node()
 

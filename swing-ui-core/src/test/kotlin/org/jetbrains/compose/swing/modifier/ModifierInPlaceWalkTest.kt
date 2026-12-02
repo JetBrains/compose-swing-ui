@@ -10,6 +10,7 @@ import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.modifier.appearance.testTagOrNull
 import org.jetbrains.compose.swing.node.MeasuringHost
+import org.jetbrains.compose.swing.node.NodeAttachScope
 import org.jetbrains.compose.swing.node.NodeMark
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.TestCompositionOwner
@@ -202,7 +203,7 @@ private data class Unneeded(
 
     override fun update(node: SwingModifier.ComponentNode<Component>): Unit = Unit
 
-    override fun needsNode(): Boolean = wanted
+    override fun NodeAttachScope.needsNode(): Boolean = wanted
 }
 
 /** A node element that is also a layout declaration, which the partition refuses. */

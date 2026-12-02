@@ -358,6 +358,34 @@ internal class StyleResolutionTest {
     }
 
     @Test
+    fun twoStylesOnAFreshComponentApplyAllComponentsOnceAndTheNearestLocalWins() = runComposeSwingTest {
+        var allComponentsRuns = 0
+        setContent {
+            ProbeContainer(null, {
+                provideNestedStyle(AllComponents) { allComponentsRuns++ }
+                InheritedFirst.provide("farther")
+            }) {
+                ProbeContainer(null, { InheritedFirst.provide("nearer") }) {
+                    SwingNode(
+                        factory = { StyleProbe("leaf") },
+                        modifier =
+                            SwingModifier
+                                .styleable(PlainProbe) { ProbeSecond.provide("second") }
+                                .styleable(PlainProbe) { ProbeThird.provide("third") },
+                    )
+                }
+            }
+        }
+
+        onProbe("leaf").assertProperty("nearer") { first }.assertProperty("second") { second }
+        assertEquals(
+            2,
+            allComponentsRuns,
+            "once for the nearer container and once for the leaf, which declares two styles",
+        )
+    }
+
+    @Test
     fun nearerProviderFallsBackPerProperty() = runComposeSwingTest {
         var nearerProvides by mutableStateOf(true)
         val farther =

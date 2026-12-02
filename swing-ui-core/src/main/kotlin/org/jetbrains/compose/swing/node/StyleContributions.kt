@@ -6,6 +6,7 @@ import org.jetbrains.compose.swing.modifier.ComponentNodeType
 import org.jetbrains.compose.swing.modifier.SwingModifierState
 import org.jetbrains.compose.swing.style.StyleElement
 import org.jetbrains.compose.swing.style.StyleNode
+import org.jetbrains.compose.swing.style.hasStylePublisher
 import org.jetbrains.compose.swing.util.fastForEach
 
 internal fun SwingModifierState.finishStyleReconciliation() {
@@ -24,15 +25,12 @@ internal fun SwingModifierState.finishStyleReconciliation() {
     }
 }
 
-/** The first standing style declaration. */
-internal val SwingModifierState.styleNode: StyleNode? get() = firstStyle
-
 /** Visits style declarations in order without walking their property records. */
 internal inline fun SwingModifierState.forEachStyle(
-    holder: SwingNodeHolder<*>? = null,
+    holder: SwingNodeHolder<*>,
     block: (StyleNode) -> Unit,
 ) {
-    if (holder?.owner?.updateBatch?.diffingState === this) {
+    if (holder.owner?.updateBatch?.diffingState === this) {
         records?.fastForEach { record ->
             if (record.isStandingFor(ComponentNodeType, null)) {
                 val style = record.node as? StyleNode
@@ -49,52 +47,29 @@ internal inline fun SwingModifierState.forEachStyle(
     }
 }
 
-internal inline fun SwingModifierState.forEachStyleReversed(
-    holder: SwingNodeHolder<*>? = null,
-    block: (StyleNode) -> Unit,
-) {
-    if (holder?.owner?.updateBatch?.diffingState === this) {
-        records?.asReversed()?.fastForEach { record ->
-            if (record.isStandingFor(ComponentNodeType, null)) {
-                val style = record.node as? StyleNode
-                if (style != null) block(style)
-            }
-        }
-    } else {
-        var style = firstStyle
-        while (true) {
-            val next = style?.nextStyle ?: break
-            style = next
-        }
-        while (style != null) {
-            val previous = style.previousStyle
-            block(style)
-            style = previous
-        }
-    }
+internal fun NodeHolder.invalidateMovedStyles(batch: ComponentUpdateBatch) {
+    if (deactivated || owner?.updateBatch !== batch) return
+    if (this is SwingNodeHolder<*>) invalidateOwnStylesAfterMove()
+    children.fastForEach { it.invalidateMovedStyles(batch) }
 }
 
-internal val SwingNodeHolder<*>.providesStyles: Boolean
-    get() {
-        var provides = false
-        modifierState?.forEachStyle(this) { if (it.providesStyles) provides = true }
-        return provides
+private fun SwingNodeHolder<*>.invalidateOwnStylesAfterMove() {
+    val state = modifierState ?: return
+    val hasDormantStyle = state.hasDormantStyle
+    var hasStyle = false
+    var mayLoseDemand = false
+    state.forEachStyle(this) {
+        hasStyle = true
+        it.markDirty()
+        if (it.canBecomeDormant) mayLoseDemand = true
     }
-
-internal fun NodeHolder.invalidateMovedStyles(batch: ComponentUpdateBatch) {
-    if (this is SwingNodeHolder<*> && !deactivated) {
-        val state = modifierState
-        if (state != null && (publisherAbove != null || state.styleNode != null)) {
-            val publisher = publisherAbove
-            var shouldAsk = publisher != null && state.hasDormantStyle
-            state.forEachStyle(this) {
-                if (publisher == null && it.canBecomeDormant) shouldAsk = true
-                it.markDirty()
-            }
-            if (shouldAsk) requestDemandUpdate() else owner?.onRequestPropertyUpdate(this)
-        }
+    val hasPublisher = (hasDormantStyle || mayLoseDemand) && hasStylePublisher()
+    val needsDemandUpdate = if (hasPublisher) hasDormantStyle else mayLoseDemand
+    if (needsDemandUpdate) {
+        requestDemandUpdate()
+    } else if (hasStyle) {
+        owner?.onRequestPropertyUpdate(this)
     }
-    children.fastForEach { it.invalidateMovedStyles(batch) }
 }
 
 /** Resolves each dirty style before reading the property nodes it contributes. */

@@ -183,6 +183,32 @@ class StyleLocalTest {
     }
 
     @Test
+    fun aLaterPropertyWriterDoesNotChangeThePublishedLocal() = runComposeSwingTest {
+        var local by mutableStateOf<String?>("provided")
+        setContent {
+            ProbeContainer(null, { InheritedFirst.provide("ancestor") }) {
+                SwingNode(
+                    factory = { StyleProbe("provider") },
+                    modifier =
+                        SwingModifier
+                            .styleable(PlainProbeContainer) { InheritedFirst.provide(local) }
+                            .property(FirstDescriptor, "modifier"),
+                ) {
+                    ProbeLeaf("leaf", SwingStyle, PlainProbe)
+                }
+            }
+        }
+        onProbe("provider").assertProperty("modifier") { first }
+        onProbe("leaf").assertProperty("provided") { first }
+
+        local = null
+        awaitIdle()
+
+        onProbe("provider").assertProperty("modifier") { first }
+        onProbe("leaf").assertProperty(PROBE_OWN_VALUE) { first }
+    }
+
+    @Test
     fun aLocalIsNotAppliedToAComponentItsDescriptorDoesNotHandle() = runComposeSwingTest {
         setContent {
             ProbeContainer(null, { InheritedFirst.provide("inherited") }) {

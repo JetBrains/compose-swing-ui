@@ -341,7 +341,7 @@ public abstract class org/jetbrains/compose/swing/modifier/SwingModifier$NodeEle
 	public fun getRestores-sp8GJzU ()I
 	public abstract fun getTargetType ()Ljava/lang/Class;
 	public abstract fun hashCode ()I
-	public fun needsNode ()Z
+	public fun needsNode (Lorg/jetbrains/compose/swing/node/NodeAttachScope;)Z
 	public abstract fun update (Lorg/jetbrains/compose/swing/modifier/SwingModifier$ComponentNode;)V
 }
 
@@ -545,6 +545,11 @@ public final class org/jetbrains/compose/swing/node/MovableComponent {
 	public final fun invoke (Lorg/jetbrains/compose/swing/modifier/SwingModifier;Landroidx/compose/runtime/Composer;II)V
 }
 
+public abstract interface class org/jetbrains/compose/swing/node/NodeAttachScope {
+	public abstract fun findNearestAncestor (Ljava/lang/Object;)Lorg/jetbrains/compose/swing/node/TraversableNode;
+	public abstract fun traverseAncestors (Ljava/lang/Object;Lkotlin/jvm/functions/Function1;)V
+}
+
 public final class org/jetbrains/compose/swing/node/NodeKt {
 	public static final fun GroupDeclarationEffect (Landroidx/compose/runtime/Composer;I)V
 	public static final fun VirtualSwingNode (Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
@@ -554,6 +559,7 @@ public final class org/jetbrains/compose/swing/node/NodeKt {
 	public static final fun declare-aOxawFc (Landroidx/compose/runtime/Composer;Ljava/lang/Object;Lorg/jetbrains/compose/swing/node/MirrorState;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;)V
 	public static synthetic fun declare-aOxawFc$default (Landroidx/compose/runtime/Composer;Ljava/lang/Object;Lorg/jetbrains/compose/swing/node/MirrorState;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
 	public static synthetic fun declare-aOxawFc$default (Landroidx/compose/runtime/Composer;Ljava/lang/Object;Lorg/jetbrains/compose/swing/node/MirrorState;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
+	public static final fun findNearestAncestor (Lorg/jetbrains/compose/swing/modifier/SwingModifier$Node;Ljava/lang/Object;)Lorg/jetbrains/compose/swing/node/TraversableNode;
 	public static final fun groupDeclarationsOf (Lorg/jetbrains/compose/swing/modifier/SwingModifier;)Ljava/util/List;
 	public static final fun invalidateBelow (Lorg/jetbrains/compose/swing/modifier/SwingModifier$Node;)V
 	public static final fun invalidateLayout (Lorg/jetbrains/compose/swing/node/SwingComponentNode;)V
@@ -567,6 +573,7 @@ public final class org/jetbrains/compose/swing/node/NodeKt {
 	public static final fun reportUncaught (Ljava/lang/Throwable;)V
 	public static final fun requestAfterValidation (Lorg/jetbrains/compose/swing/modifier/SwingModifier$Node;Lkotlin/jvm/functions/Function1;)V
 	public static final fun requestAfterValidation (Lorg/jetbrains/compose/swing/node/SwingComponentNode;Lkotlin/jvm/functions/Function1;)V
+	public static final fun traverseAncestors (Lorg/jetbrains/compose/swing/modifier/SwingModifier$Node;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;)V
 }
 
 public abstract interface class org/jetbrains/compose/swing/node/ObserverModifierNode {
@@ -656,6 +663,10 @@ public final class org/jetbrains/compose/swing/node/SwingNodeUpdater {
 	public static fun toString-impl (Landroidx/compose/runtime/Composer;)Ljava/lang/String;
 	public final synthetic fun unbox-impl ()Landroidx/compose/runtime/Composer;
 	public static final fun update-impl (Landroidx/compose/runtime/Composer;Ljava/lang/Object;Lkotlin/jvm/functions/Function2;)V
+}
+
+public abstract interface class org/jetbrains/compose/swing/node/TraversableNode {
+	public abstract fun getTraverseKey ()Ljava/lang/Object;
 }
 
 public final class org/jetbrains/compose/swing/node/VirtualNodeHolder : org/jetbrains/compose/swing/node/NodeHolder {

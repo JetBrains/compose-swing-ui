@@ -287,7 +287,11 @@ private class ModifierNodeUpdate(
         val moved = state.records?.order?.replace(declaringNode, nodeType, ordered) == true
         if (moved) {
             state.invalidatePropertyOrder()
-            if (ordered.fastAny { it.node.implicitKeys.isNotEmpty() }) holder.invalidateDemandBelow()
+            if (
+                ordered.fastAny { it.node.implicitKeys.isNotEmpty() || (it.node as? StyleNode)?.providesStyles == true }
+            ) {
+                holder.invalidateDemandBelow()
+            }
         }
         if (declaringNode == null) state.finishStyleReconciliation()
         return if (moved) ModifierChanges.NodesAddedOrRemoved else ModifierChanges.None

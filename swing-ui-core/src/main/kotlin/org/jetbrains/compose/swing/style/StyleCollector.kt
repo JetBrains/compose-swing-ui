@@ -9,12 +9,11 @@ import org.jetbrains.compose.swing.modifier.PropertySlotKey
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.requireSingleElementRole
 import org.jetbrains.compose.swing.modifier.sameStyleTarget
-import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.node.currentValueOf
-import org.jetbrains.compose.swing.node.forEachStyle
-import org.jetbrains.compose.swing.node.forEachStyleReversed
+import org.jetbrains.compose.swing.node.traverseAncestors
 import org.jetbrains.compose.swing.util.fastFirstOrNull
 import org.jetbrains.compose.swing.util.fastForEach
+import org.jetbrains.compose.swing.util.fastForEachReversed
 
 /**
  * Collects one resolve of a style node's style into a [StyleCollection], one element per property, the last write of
@@ -38,14 +37,7 @@ internal class StyleCollector : NestedStyleProviderScope {
     /** A cleared collection a collect takes, so one owner allocates one for the collects that do not overlap. */
     private var spare: Collected? = null
 
-    /** The nearest publisher above the component, where the walk for nested styles and locals starts. */
-    private var publisher: SwingNodeHolder<*>? = null
-
-    /** The nested keys running, innermost last. */
-    private val blockKeys = ArrayList<NestedStyleKey<*>>()
-
-    /** The provider whose composition locals the running nested style reads; otherwise `null`. */
-    private var localProvider: StyleNode? = null
+    private val inherited = InheritedStyles()
 
     /** Whether the collected node is the component's first style declaration, so [AllComponents] styles apply. */
     private var isFirstOfComponent = true
@@ -54,17 +46,15 @@ internal class StyleCollector : NestedStyleProviderScope {
     private var defaultKind: SwingStyleKind<*, *>? = null
 
     /**
-     * Collects [node]'s [element] with the publishers from [publisher] up, and returns what it wrote. The caller
+     * Collects [node]'s [element] with its inherited styles, and returns what it wrote. The caller
      * [releases][StyleCollection.release] the result once it has read it, which may run other collects.
      *
      * @param node the consumer whose style is resolved.
      * @param element the declaration to collect for this resolve.
-     * @param publisher the nearest ancestor providing styles, or `null` at a style root.
      */
     fun collect(
         node: StyleNode,
         element: StyleElement<*, *>,
-        publisher: SwingNodeHolder<*>?,
     ): StyleCollection {
         check(this.node == null) {
             "A style collect started while the collect of another style node is running. " +
@@ -73,25 +63,24 @@ internal class StyleCollector : NestedStyleProviderScope {
         val result = spare ?: Collected()
         spare = null
         this.node = node
-        this.publisher = publisher
         collected = result
-        isFirstOfComponent = node.previousStyle == null
         try {
+            isFirstOfComponent = inherited.collect(node)
             val scope =
                 element.execute(
                     node.reusableScope(element),
                     this,
                 ) { scopeFor(node) }
             // A component that declares no style keeps inheriting through Swing; it takes only AllComponents.
-            if (element !== UnstyledComponent.element) inheritLocals(checkNotNull(node.holder).component.javaClass)
+            if (element !== UnstyledComponent.element) {
+                inherited.applyLocals(checkNotNull(node.holder).component.javaClass, result, result::write)
+            }
             result.scope = scope
             return result
         } finally {
             this.node = null
-            this.publisher = null
             collected = null
-            blockKeys.clear()
-            localProvider = null
+            inherited.clear()
         }
     }
 
@@ -108,36 +97,6 @@ internal class StyleCollector : NestedStyleProviderScope {
         }
 
     /**
-     * Writes each local the nearest styled ancestor that set it provided, where the component's own style did not
-     * set its property. A local set to `null` stops the walk for that property.
-     */
-    private fun inheritLocals(componentClass: Class<*>) {
-        var stopped: Set<PropertySlotKey>? = null
-        var node = publisher
-        while (node != null) {
-            val ancestor = node
-            ancestor.modifierState?.forEachStyleReversed(ancestor) { style ->
-                val locals = style.providedStyles.locals
-                for ((key, local) in locals) {
-                    if (
-                        checkNotNull(collected).properties.any {
-                            it is PropertyElement<*> && it.slotKey == key
-                        } || stopped?.contains(key) == true
-                    ) {
-                        continue
-                    }
-                    if (local.element == null) {
-                        stopped = stopped.orEmpty() + key
-                    } else if (local.element.handlesComponent(componentClass)) {
-                        declare(local.element)
-                    }
-                }
-            }
-            node = ancestor.publisherAbove
-        }
-    }
-
-    /**
      * Applies the styles provided for [AllComponents] where the collected node is the component's first style
      * declaration, then the kind's default with its write restriction, restoring the running kind on failure too.
      */
@@ -145,7 +104,7 @@ internal class StyleCollector : NestedStyleProviderScope {
         kind: SwingStyleKind<S, *>,
         scope: S,
     ) {
-        if (isFirstOfComponent) applyProvidedFrom(publisher, scope, AllComponents)
+        if (isFirstOfComponent) inherited.applyBlocks(scope, AllComponents)
         val previous = defaultKind
         defaultKind = kind
         try {
@@ -156,7 +115,7 @@ internal class StyleCollector : NestedStyleProviderScope {
     }
 
     override fun <V> SwingStyleProperty<V>.provide(value: V) {
-        check(defaultKind?.defaultAppliesOnlyNestedStyles != true || blockKeys.isNotEmpty()) {
+        check(defaultKind?.defaultAppliesOnlyNestedStyles != true || inherited.applyingBlock) {
             "The default of a nesting kind may only apply nested styles, but it provides a property outside one. " +
                 "Build the kind with the SwingStyleKind constructor instead of nestingStyleKind."
         }
@@ -184,50 +143,21 @@ internal class StyleCollector : NestedStyleProviderScope {
     override val <T> CompositionLocal<T>.currentValue: T
         get() {
             val reading = checkNotNull(node) { "A composition local was read outside a collect" }
-            val provider = localProvider ?: return reading.currentValueOf(this)
+            val provider = inherited.localProvider ?: return reading.currentValueOf(this)
             val holder = checkNotNull(provider.holder) { "Node is not attached" }
             return holder.observedCompositionLocals.read(this)
         }
 
     /** Runs the styles the ancestors provide for [key] against this scope, farthest first. */
     override fun <S : ComponentStyleScope> S.applyNestedStyle(key: NestedStyleKey<in S>) {
-        // The block would run the providers of key again, and so itself, without end.
-        check(key !in this@StyleCollector.blockKeys) {
-            "applyNestedStyle($key) runs inside a provideNestedStyle block for $key, which it would run again " +
-                "without end. Remove applyNestedStyle($key) from that block."
-        }
-        this@StyleCollector.applyProvidedFrom(this@StyleCollector.publisher, this, key)
-    }
-
-    /** Runs the styles [node] and the publishers above it provide for [key] against [consumer], farthest first. */
-    private fun applyProvidedFrom(
-        node: SwingNodeHolder<*>?,
-        consumer: ComponentStyleScope,
-        key: NestedStyleKey<*>,
-    ) {
-        if (node == null) return
-        applyProvidedFrom(node.publisherAbove, consumer, key)
-        node.modifierState?.forEachStyle(node) { style ->
-            val styles = style.providedStyles.nested[key]?.value
-            if (styles != null) {
-                val outerProvider = localProvider
-                blockKeys.add(key)
-                localProvider = style
-                try {
-                    styles.fastForEach { provided -> with(provided) { consumer.applyStyle() } }
-                } finally {
-                    localProvider = outerProvider
-                    blockKeys.removeAt(blockKeys.lastIndex)
-                }
-            }
-        }
+        this@StyleCollector.inherited.applyBlocks(this, key)
     }
 
     override fun <S : ComponentStyleScope> provideNestedStyle(
         key: NestedStyleKey<S>,
         style: SwingStyle<S>,
     ) {
-        check(blockKeys.isEmpty()) {
+        check(!inherited.applyingBlock) {
             "provideNestedStyle($key) cannot run inside a provideNestedStyle block. " +
                 "Provide the inner key from the component's own style instead."
         }
@@ -311,6 +241,90 @@ internal class StyleCollector : NestedStyleProviderScope {
             scope = null
             spare = this
         }
+    }
+}
+
+/** The ancestor inputs and the nested blocks currently being applied during one style resolution. */
+private class InheritedStyles {
+    private val publishers = ArrayList<StyleNode>()
+    private val blockKeys = ArrayList<NestedStyleKey<*>>()
+
+    val applyingBlock: Boolean get() = blockKeys.isNotEmpty()
+
+    var localProvider: StyleNode? = null
+        private set
+
+    fun collect(node: StyleNode): Boolean {
+        var isFirstOfComponent = true
+        node.traverseAncestors(StyleNode::class.java) { ancestor ->
+            if (ancestor is StyleNode) {
+                if (ancestor.holder === node.holder) {
+                    isFirstOfComponent = false
+                } else if (ancestor.providedStyles !== ProvidedStyles.Empty) {
+                    publishers.add(ancestor)
+                }
+            }
+            true
+        }
+        return isFirstOfComponent
+    }
+
+    /**
+     * Writes each local the nearest styled ancestor that set it provided, where the component's own style did not
+     * set its property. A local set to `null` stops the walk for that property.
+     */
+    inline fun applyLocals(
+        componentClass: Class<*>,
+        collected: StyleCollection,
+        declare: (PropertyElement<*>) -> Unit,
+    ) {
+        var stopped: Set<PropertySlotKey>? = null
+        publishers.fastForEach { style ->
+            for ((key, local) in style.providedStyles.locals) {
+                if (
+                    collected.properties.any {
+                        it is PropertyElement<*> && it.slotKey == key
+                    } || stopped?.contains(key) == true
+                ) {
+                    continue
+                }
+                if (local.element == null) {
+                    stopped = stopped.orEmpty() + key
+                } else if (local.element.handlesComponent(componentClass)) {
+                    declare(local.element)
+                }
+            }
+        }
+    }
+
+    fun applyBlocks(
+        consumer: ComponentStyleScope,
+        key: NestedStyleKey<*>,
+    ) {
+        check(key !in blockKeys) {
+            "applyNestedStyle($key) runs inside a provideNestedStyle block for $key, which it would run again " +
+                "without end. Remove applyNestedStyle($key) from that block."
+        }
+        publishers.fastForEachReversed { style ->
+            val blocks = style.providedStyles.nested[key]?.value
+            if (blocks != null) {
+                val outerProvider = localProvider
+                blockKeys.add(key)
+                localProvider = style
+                try {
+                    blocks.fastForEach { provided -> with(provided) { consumer.applyStyle() } }
+                } finally {
+                    localProvider = outerProvider
+                    blockKeys.removeAt(blockKeys.lastIndex)
+                }
+            }
+        }
+    }
+
+    fun clear() {
+        publishers.clear()
+        blockKeys.clear()
+        localProvider = null
     }
 }
 

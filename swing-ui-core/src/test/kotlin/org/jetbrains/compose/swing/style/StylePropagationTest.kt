@@ -212,25 +212,25 @@ class StylePropagationTest {
     }
 
     @Test
-    fun aKeyedWriteDeclaredBeforeTheStyleDoesNotStopAProvidedBlockFromRestylingOnItsStateRead() = runComposeSwingTest {
-        var pass by mutableIntStateOf(0)
+    fun anUnrelatedPropertyChangeKeepsTheProvidedStyleObserving() = runComposeSwingTest {
+        var updates by mutableIntStateOf(0)
         var shade by mutableStateOf(Color.RED)
         val nameDescriptor =
             ComponentPropertyDescriptor<JLabel, String?>("name", { it.name }, { label, name -> label.name = name })
         setContent {
             Panel(style = { provideNestedStyle(Labels) { background(shade) } }) {
-                Label("label", modifier = SwingModifier.property(nameDescriptor, "chain $pass"))
+                Label("label", modifier = SwingModifier.property(nameDescriptor, "label $updates"))
             }
         }
         onNodeOfType<JLabel>().assertProperty(Color.RED, "the provided background reaches the label") { background }
 
         repeat(3) {
-            pass++
+            updates++
             awaitIdle()
         }
         onNodeOfType<JLabel>().apply {
-            assertProperty("chain 3", "the keyed write ran on every pass") { name }
-            assertProperty(Color.RED, "the label keeps the provided background across the passes") { background }
+            assertProperty("label 3") { name }
+            assertProperty(Color.RED) { background }
         }
 
         shade = Color.BLUE
@@ -314,11 +314,12 @@ class StylePropagationTest {
         lateinit var parentContext: CompositionContext
         val local = staticCompositionLocalOf { "default" }
         var provided by mutableStateOf("initial")
+        var inherited by mutableStateOf("inherited")
         val leaf = SwingStyle<ProbeScope> { ProbeSecond.provide(local.currentValue) }
         setContent {
             CompositionLocalProvider(local provides provided) {
                 ProbeContainer(null, {
-                    InheritedFirst.provide("inherited")
+                    InheritedFirst.provide(inherited)
                     provideNestedStyle(Probes) { ProbeThird.provide("provided") }
                 }) {
                     parentContext = rememberCompositionContext()
@@ -345,10 +346,15 @@ class StylePropagationTest {
                 .assertProperty(PROBE_OWN_VALUE) { third }
 
             provided = "updated"
+            inherited = "updated inherited"
             awaitIdle()
 
-            onProbe("same composition").assertProperty("updated") { second }
-            onProbe("nested composition").assertProperty("initial") { second }
+            onProbe("same composition")
+                .assertProperty("updated inherited") { first }
+                .assertProperty("updated") { second }
+            onProbe("nested composition")
+                .assertProperty(PROBE_OWN_VALUE) { first }
+                .assertProperty("initial") { second }
         } finally {
             handle.dispose()
         }

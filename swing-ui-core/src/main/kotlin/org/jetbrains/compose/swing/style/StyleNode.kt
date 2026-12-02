@@ -22,10 +22,13 @@ import org.jetbrains.compose.swing.modifier.handDeclaredNodes
 import org.jetbrains.compose.swing.modifier.runDetachLifecycleReportingCallbackFailure
 import org.jetbrains.compose.swing.modifier.updateModifierNodes
 import org.jetbrains.compose.swing.node.CompositionLocalConsumerModifierNode
+import org.jetbrains.compose.swing.node.NodeAttachScope
 import org.jetbrains.compose.swing.node.SwingNodeHolder
+import org.jetbrains.compose.swing.node.TraversableNode
 import org.jetbrains.compose.swing.node.checkParentElementsAccepted
 import org.jetbrains.compose.swing.node.invalidateBelow
 import org.jetbrains.compose.swing.node.invalidateDemandBelow
+import org.jetbrains.compose.swing.node.visitAncestorNodes
 import org.jetbrains.compose.swing.util.fastFirstOrNull
 import org.jetbrains.compose.swing.util.fastForEach
 import org.jetbrains.compose.swing.util.fastForEachReversed
@@ -51,8 +54,8 @@ internal class StyleElement<S : ComponentStyleScope, T>(
 
     override val declaredValues: Map<String, Any?> get() = mapOf("style" to style, "kind" to kind, "state" to state)
 
-    override fun needsNode(): Boolean =
-        this === UnstyledComponent.element || style !== SwingStyle || !kind.defaultAppliesOnlyNestedStyles
+    override fun NodeAttachScope.needsNode(): Boolean =
+        this@StyleElement === UnstyledComponent.element || style !== SwingStyle || !kind.defaultAppliesOnlyNestedStyles
 
     override fun create(): StyleNode = StyleNode()
 
@@ -99,7 +102,10 @@ internal class StyleElement<S : ComponentStyleScope, T>(
 /** Resolves styles and provides their declarations to the component and its descendants. */
 internal class StyleNode :
     SwingModifier.ComponentNode<Component>(),
-    CompositionLocalConsumerModifierNode {
+    CompositionLocalConsumerModifierNode,
+    TraversableNode {
+    override val traverseKey: Class<StyleNode> get() = StyleNode::class.java
+
     internal var previousStyle: StyleNode? = null
         set(value) {
             if ((field == null) != (value == null)) markDirty()
@@ -208,7 +214,7 @@ internal class StyleNode :
         needsResolution = false
         val failure =
             collectFailure(null) {
-                val collected = collectObserved(owner.styleCollector, element, holder)
+                val collected = collectObserved(owner.styleCollector, element)
                 try {
                     Snapshot.withoutReadObservation {
                         val previous = publication?.value ?: ProvidedStyles.Empty
@@ -377,13 +383,12 @@ private fun List<NodeRecord<*, *>>.attachedLayoutNodes(style: StyleNode): List<N
 private fun StyleNode.collectObserved(
     collector: StyleCollector,
     element: StyleElement<*, *>,
-    holder: SwingNodeHolder<*>,
 ): StyleCollection {
     var result: StyleCollection? = null
     requireOwner().snapshotObserver.observeReadsIgnoringLocalMap(
         this,
         OnStyleReadChanged,
-        { result = collector.collect(this, element, holder.publisherAbove) },
+        { result = collector.collect(this, element) },
     )
     return checkNotNull(result)
 }
@@ -476,4 +481,13 @@ private fun StyleNode.applyCollected(
         }
     updateProvidedStyles(element, collected.scope, provides)
     return invalidates
+}
+
+internal fun SwingNodeHolder<*>.hasStylePublisher(): Boolean {
+    var found = false
+    visitAncestorNodes(StyleNode::class.java) {
+        found = it is StyleNode && it.providesStyles
+        !found
+    }
+    return found
 }

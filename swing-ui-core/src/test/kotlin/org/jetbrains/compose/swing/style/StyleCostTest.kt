@@ -28,6 +28,7 @@ import org.jetbrains.compose.swing.modifier.PropertyModifierNode
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.node.SwingNode
+import org.jetbrains.compose.swing.node.isCollected
 import org.jetbrains.compose.swing.test.interaction.assertIsOfType
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
@@ -36,6 +37,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.awt.Color
+import java.lang.ref.WeakReference
 import javax.swing.JCheckBox
 import javax.swing.JComponent
 import javax.swing.JLabel
@@ -488,7 +490,8 @@ internal class StyleCostTest {
 
     @Test
     fun aThrowingStyleBlockLeavesTheLastPublishedStyleInEffect() = runComposeSwingTest {
-        var phase by mutableStateOf(0)
+        var phase by mutableIntStateOf(0)
+        var failedKey: WeakReference<NestedStyleKey<ComponentStyleScope>>? = null
         val failure = IllegalStateException("Provider style failed")
         setContent {
             SwingNode(
@@ -502,6 +505,9 @@ internal class StyleCostTest {
 
                             1 -> {
                                 provideNestedStyle(Labels) { foreground(Color.RED) }
+                                val key = NestedStyleKey<ComponentStyleScope>("Unpublished")
+                                failedKey = WeakReference(key)
+                                provideNestedStyle(key) { foreground(Color.RED) }
                                 throw failure
                             }
 
@@ -519,6 +525,7 @@ internal class StyleCostTest {
         phase = 1
         assertSame(failure, assertFailsWith<IllegalStateException> { awaitIdle() })
         onNodeOfType<JLabel>().assertProperty(Color.BLUE) { foreground }
+        assertTrue(isCollected(checkNotNull(failedKey)), "the failed resolve releases its unpublished key")
 
         phase = 2
         awaitIdle()

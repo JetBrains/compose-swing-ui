@@ -20,9 +20,11 @@ import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.swing.NestedContentHost
+import org.jetbrains.compose.swing.RecordingMeasurementLayout
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.menu.MenuItem
 import org.jetbrains.compose.swing.composeMenu
+import org.jetbrains.compose.swing.modifier.Layout
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.modifier.applyModifier
@@ -355,6 +357,32 @@ class ModifierNodeTest {
         awaitIdle()
 
         assertEquals(listOf("onReset", "onDetach"), events, "deactivation resets a node before detaching it")
+    }
+
+    @Test
+    fun aFreshComponentAttachesItsNeededNodesInOrderAndCreatesNoNodeForAnUnneededOne() = runComposeSwingTest {
+        val nodes = mutableListOf<ChainNode>()
+        val sightings = mutableListOf<String>()
+        val layout = RecordingMeasurementLayout()
+        val parentLayout = Layout("parent")
+        setContent {
+            SwingNode(factory = { JPanel(layout) }) {
+                SwingNode(
+                    factory = { JPanel() },
+                    modifier =
+                        LifecycleElement("first", nodes, sightings) then
+                            parentLayout then
+                            LifecycleElement("absent", nodes, sightings, needed = false) then
+                            LifecycleElement("last", nodes, sightings),
+                )
+            }
+        }
+
+        assertEquals(listOf("onAttach first: 2 of 2", "onAttach last: 2 of 2"), sightings)
+        assertEquals(2, nodes.size)
+        assertEquals(1, parentLayout.created.single().attaches)
+        val child = layout.declarations.single().component
+        assertEquals(1, layout.elementsOf(child).size)
     }
 
     @Test
@@ -829,17 +857,19 @@ private class LifecycleElement(
     private val label: String,
     private val chain: MutableList<ChainNode>,
     private val sightings: MutableList<String>,
+    private val needed: Boolean = true,
 ) : SwingModifier.NodeElement<Component, ChainNode>() {
     override val declaredValues: Map<String, Any?> get() =
         mapOf(
             "label" to label,
             "chain" to chain,
             "sightings" to sightings,
+            "needed" to needed,
         )
 
-    override val targetType: Class<Component> get() = Component::class.java
+    override fun NodeAttachScope.needsNode(): Boolean = needed
 
-    override val key: Any get() = label
+    override val targetType: Class<Component> get() = Component::class.java
 
     override fun create(): ChainNode {
         // A node of the chain this one replaces has detached by the time a new chain is created.

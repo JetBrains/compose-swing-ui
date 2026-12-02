@@ -28,6 +28,7 @@ import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.modifier.listener.mouseListener
 import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.node.SwingNode
+import org.jetbrains.compose.swing.node.VirtualSwingNode
 import org.jetbrains.compose.swing.setContent
 import org.jetbrains.compose.swing.test.ComposeSwingTest
 import org.jetbrains.compose.swing.test.SwingMatcher.Companion.hasTestTag
@@ -401,20 +402,25 @@ internal class StyleCompositionMoveTest {
                         ProbeFirst.provide("first parent")
                         ProbeSecond.provide("first parent")
                     }
-                }) { if (underFirst) moved() }
+                }) { if (underFirst) VirtualSwingNode { moved() } }
                 ProbeContainer(null, { provideNestedStyle(Probes) { ProbeFirst.provide("second parent") } }) {
-                    if (!underFirst) moved()
+                    if (!underFirst) VirtualSwingNode { moved() }
                 }
             }
         }
-        onProbe("leaf")
-            .assertProperty("first parent") { first }
-            .assertProperty("first parent") { second }
+        lateinit var original: StyleProbe
+        val leaf = onProbe("leaf")
+        leaf.assertProperty("first parent") {
+            original = this
+            first
+        }
+        leaf.assertProperty("first parent") { second }
 
         underFirst = false
         awaitIdle()
 
         onProbe("leaf")
+            .assertProperty(true) { this === original }
             .assertProperty("second parent") { first }
             .assertProperty(PROBE_OWN_VALUE) { second }
     }

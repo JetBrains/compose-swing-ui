@@ -44,6 +44,7 @@ import org.jetbrains.compose.swing.layout.requireInheritableIsNotAdditive
 import org.jetbrains.compose.swing.modifier.layout.checkOnePlacement
 import org.jetbrains.compose.swing.node.ImplicitDeclaration
 import org.jetbrains.compose.swing.node.ImplicitElementKey
+import org.jetbrains.compose.swing.node.NodeAttachScope
 import org.jetbrains.compose.swing.node.SwingCompositionOwner
 import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.node.SwingNodeUpdater
@@ -464,14 +465,15 @@ public interface SwingModifier {
         override val declaredValues: Map<String, Any?> get() = emptyMap()
 
         /**
-         * Whether this declaration needs a node. Core asks during modifier updates, without observing snapshot reads.
-         * Equal elements must give the same answer when their providers are unchanged. Include every other input
-         * in equality and declare a new element when an input changes.
+         * Whether this declaration needs a node. Core asks during modifier updates, without observing snapshot reads,
+         * and reads ancestor nodes through the [NodeAttachScope] receiver. Equal elements must give the same answer
+         * when their providers are unchanged. Include every other input in
+         * equality and declare a new element when an input changes.
          *
          * A node whose declaration stops needing it detaches at once, as it does when the declaration is removed.
          * Core has already checked the component against [targetType] when it asks.
          */
-        public open fun needsNode(): Boolean = true
+        public open fun NodeAttachScope.needsNode(): Boolean = true
 
         /** Creates the stateful node when this declaration first needs one. */
         public abstract fun create(): N

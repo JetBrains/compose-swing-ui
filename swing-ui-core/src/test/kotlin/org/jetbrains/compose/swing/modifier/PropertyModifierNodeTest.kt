@@ -13,6 +13,9 @@ import org.jetbrains.compose.swing.modifier.listener.propertyChangeListener
 import org.jetbrains.compose.swing.node.SwingComponentNode
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.runSwingTest
+import org.jetbrains.compose.swing.style.AllComponents
+import org.jetbrains.compose.swing.style.foreground
+import org.jetbrains.compose.swing.style.styleable
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
@@ -244,6 +247,28 @@ class PropertyModifierNodeTest {
         awaitIdle()
         onNodeOfType<JLabel>().assertProperty("original name") { name }
         onNodeOfType<JLabel>().assertProperty("original text") { text }
+    }
+
+    @Test
+    fun aPropertyReaderSeesTheEarlierWriterAfterAPublishingStyle() = runComposeSwingTest {
+        val styleResolved =
+            ComponentPropertyDescriptor<JLabel, String?>(
+                "styleResolved",
+                { it.name },
+                { label, name -> label.name = name },
+            )
+        val reader = SettableContribution { set(LabelText, get(styleResolved)) }
+        setContent {
+            SwingNode(
+                factory = ::JLabel,
+                modifier =
+                    SwingModifier
+                        .property(styleResolved, "ready")
+                        .styleable { provideNestedStyle(AllComponents) { foreground(Color.BLUE) } }
+                        .then(reader),
+            )
+        }
+        onNodeOfType<JLabel>().assertProperty("ready") { text }
     }
 
     @Test

@@ -373,7 +373,7 @@ private data class DemandLocalElement(
 
     override val targetType: Class<Component> get() = Component::class.java
 
-    override fun needsNode(): Boolean = needed
+    override fun NodeAttachScope.needsNode(): Boolean = needed
 
     override fun create(): Node = Node().also(onCreate)
 

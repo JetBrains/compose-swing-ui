@@ -287,7 +287,7 @@ private data class ImplicitName(
 
     override val declaredValues get() = mapOf("value" to value, "needed" to needed)
 
-    override fun needsNode(): Boolean = needed
+    override fun NodeAttachScope.needsNode(): Boolean = needed
 
     override fun create(): Node = Node(onLabel)
 

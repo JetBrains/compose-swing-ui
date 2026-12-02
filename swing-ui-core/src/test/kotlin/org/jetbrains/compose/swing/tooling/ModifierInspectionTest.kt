@@ -41,10 +41,12 @@ import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
 import org.jetbrains.compose.swing.modifier.listener.mouseListener
 import org.jetbrains.compose.swing.modifier.listener.propertyChangeListener
 import org.jetbrains.compose.swing.modifier.property
+import org.jetbrains.compose.swing.modifier.visitDeclaredNodes
 import org.jetbrains.compose.swing.node.SwingComponentNode
 import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.setContent
+import org.jetbrains.compose.swing.style.StyleNode
 import org.jetbrains.compose.swing.style.SwingStyle
 import org.jetbrains.compose.swing.style.background
 import org.jetbrains.compose.swing.style.stylePropertyOf
@@ -662,7 +664,11 @@ private fun ComposeSwingTest.declaredBy(
 private fun Component.declaredChain(): List<Pair<String, Map<String, Any?>>> =
     elementsOf(declaringNode().modifier).map { it.name to it.declaredValues }
 
-private fun Component.holdsStyleNode(): Boolean = (declaringNode() as SwingNodeHolder<*>).styleNode != null
+private fun Component.holdsStyleNode(): Boolean {
+    var found = false
+    (declaringNode() as SwingNodeHolder<*>).visitDeclaredNodes { if (it is StyleNode) found = true }
+    return found
+}
 
 private fun Component.declaringNode(): SwingComponentNode<*> =
     assertNotNull(findDeclaringGroup()?.node as? SwingComponentNode<*>, "no composition declared $this")

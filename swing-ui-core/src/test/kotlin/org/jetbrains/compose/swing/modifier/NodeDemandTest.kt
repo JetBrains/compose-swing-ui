@@ -6,8 +6,11 @@ import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.modifier.appearance.name
+import org.jetbrains.compose.swing.node.NodeAttachScope
 import org.jetbrains.compose.swing.node.SwingNode
+import org.jetbrains.compose.swing.node.TraversableNode
 import org.jetbrains.compose.swing.node.isCollected
+import org.jetbrains.compose.swing.node.traverseAncestors
 import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.style.stylePropertyOf
 import org.jetbrains.compose.swing.style.styleable
@@ -127,8 +130,19 @@ class NodeDemandTest {
     @ValueSource(booleans = [true, false])
     fun removedAndDormantNodesDetachTogetherInReverseDeclarationOrder(removedIsOuter: Boolean) = runComposeSwingTest {
         val detached = mutableListOf<Pair<String, List<Boolean>>>()
+        val visited = mutableListOf<TraversableNode>()
         lateinit var events: DemandEvents
-        events = DemandEvents { node -> detached += node.updates.last() to events.nodes.map { it.isAttached } }
+        events =
+            DemandEvents { node ->
+                val value = node.updates.last()
+                detached += value to events.nodes.map { it.isAttached }
+                if (value == "removed") {
+                    node.traverseAncestors(node.traverseKey) {
+                        visited += it
+                        true
+                    }
+                }
+            }
         var active by mutableStateOf(true)
         setContent {
             val removed = if (active) AlwaysNeededListener("removed", events) else SwingModifier
@@ -144,6 +158,7 @@ class NodeDemandTest {
 
         val expectedOrder = if (removedIsOuter) listOf("retained", "removed") else listOf("removed", "retained")
         assertEquals(expectedOrder.map { it to listOf(true, true) }, detached)
+        assertEquals(if (removedIsOuter) emptyList() else listOf(retained), visited)
         assertEquals(listOf("removed"), removed.updates)
         assertEquals(listOf("retained"), retained.updates)
         assertFalse(removed.isAttached)
@@ -311,6 +326,23 @@ class NodeDemandTest {
         assertSame(node, events.nodes.single())
         assertEquals(listOf("moved"), node.updates)
     }
+
+    @Test
+    fun aMoveToAnAncestorThatProvidesTheAskedKeyAttachesTheDormantDeclaration() = runComposeSwingTest {
+        var inside by mutableStateOf(false)
+        val attached = mutableListOf<AncestorDemand.Node>()
+        val moved = movableContentOf { SwingNode(factory = ::JButton, modifier = AncestorDemand("ctx", attached)) }
+        setContent {
+            SwingNode(factory = ::JPanel) { if (!inside) moved() }
+            SwingNode(factory = ::JPanel, modifier = KeyProvider("ctx")) { if (inside) moved() }
+        }
+        assertTrue(attached.isEmpty())
+
+        inside = true
+        awaitIdle()
+
+        assertTrue(attached.single().isAttached)
+    }
 }
 
 private class DemandEvents(
@@ -345,7 +377,7 @@ private data class DemandListener(
 
     override val declaredValues get() = mapOf("needed" to needed, "value" to value)
 
-    override fun needsNode(): Boolean {
+    override fun NodeAttachScope.needsNode(): Boolean {
         probe?.invoke()
         return needed
     }
@@ -358,9 +390,12 @@ private data class DemandListener(
 
     class Node(
         private val detached: (Node) -> Unit,
-    ) : SwingModifier.ComponentNode<JButton>() {
+    ) : SwingModifier.ComponentNode<JButton>(),
+        TraversableNode {
         val updates = mutableListOf<String>()
         private val listener = ActionListener { component.text = updates.last() }
+
+        override val traverseKey: String get() = "demand-listener"
 
         override fun onAttach() = component.addActionListener(listener)
 
@@ -380,7 +415,7 @@ private data class StyleDemand(
 
     override val targetType: Class<JButton> get() = JButton::class.java
 
-    override fun needsNode(): Boolean = needed
+    override fun NodeAttachScope.needsNode(): Boolean = needed
 
     override fun create(): Node = Node().also { nodes += it }
 
@@ -396,9 +431,45 @@ private data class StyleDemand(
 private data object DormantPanelElement : SwingModifier.NodeElement<JPanel, SwingModifier.ComponentNode<JPanel>>() {
     override val targetType: Class<JPanel> get() = JPanel::class.java
 
-    override fun needsNode(): Boolean = false
+    override fun NodeAttachScope.needsNode(): Boolean = false
 
     override fun create(): SwingModifier.ComponentNode<JPanel> = error("A dormant declaration cannot create a node")
 
     override fun update(node: SwingModifier.ComponentNode<JPanel>) = Unit
+}
+
+private data class KeyProvider(
+    val ancestorKey: String,
+) : SwingModifier.NodeElement<JPanel, KeyProvider.Node>() {
+    override val targetType: Class<JPanel> get() = JPanel::class.java
+
+    override val declaredValues get() = mapOf("ancestorKey" to ancestorKey)
+
+    override fun NodeAttachScope.needsNode(): Boolean = true
+
+    override fun create(): Node = Node(ancestorKey)
+
+    override fun update(node: Node) = Unit
+
+    class Node(
+        override val traverseKey: String,
+    ) : SwingModifier.ComponentNode<JPanel>(),
+        TraversableNode
+}
+
+private data class AncestorDemand(
+    val ancestorKey: String,
+    val nodes: MutableList<Node>,
+) : SwingModifier.NodeElement<JButton, AncestorDemand.Node>() {
+    override val targetType: Class<JButton> get() = JButton::class.java
+
+    override val declaredValues get() = mapOf("ancestorKey" to ancestorKey)
+
+    override fun NodeAttachScope.needsNode(): Boolean = findNearestAncestor(ancestorKey) != null
+
+    override fun create(): Node = Node().also { nodes += it }
+
+    override fun update(node: Node) = Unit
+
+    class Node : SwingModifier.ComponentNode<JButton>()
 }
