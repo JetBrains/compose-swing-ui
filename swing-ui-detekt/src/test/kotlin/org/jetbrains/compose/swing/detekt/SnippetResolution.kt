@@ -9,6 +9,7 @@ import com.intellij.psi.PsiErrorElement
 import dev.detekt.api.Finding
 import dev.detekt.api.RequiresAnalysisApi
 import dev.detekt.api.Rule
+import dev.detekt.api.RuleName
 import dev.detekt.test.FakeLanguageVersionSettings
 import dev.detekt.test.utils.KotlinAnalysisApiEngine
 import dev.detekt.test.utils.KotlinEnvironmentContainer
@@ -19,11 +20,14 @@ import org.jetbrains.kotlin.analysis.api.components.KaDiagnosticCheckerFilter
 import org.jetbrains.kotlin.analysis.api.diagnostics.KaSeverity
 import org.jetbrains.kotlin.config.LanguageVersionSettings
 import org.jetbrains.kotlin.config.LanguageVersionSettingsImpl
+import org.jetbrains.kotlin.psi.KtAnnotated
+import org.jetbrains.kotlin.psi.KtAnnotationEntry
+import org.jetbrains.kotlin.psi.KtElement
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
+import org.jetbrains.kotlin.psi.psiUtil.getStrictParentOfType
 import java.nio.file.Path
 import dev.detekt.test.lint as detektLint
-import dev.detekt.test.lintWithContext as detektLintWithContext
 
 /** Fails with each syntax error and each resolution error of the file, without generating code. */
 internal fun KtFile.requireResolves() = requireResolves("Snippet")
@@ -128,8 +132,9 @@ internal fun Rule.lint(
 }
 
 /**
- * Lints with detekt's `lintWithContext` after failing unless the snippet and each of [dependencyContents] resolve, or
- * unless [allowCompilationErrors].
+ * Lints the snippet with [dependencyContents] in scope and filters suppressed findings.
+ * The rule visits the same file used to check resolution. Unless [allowCompilationErrors] is set, the snippet and
+ * every dependency must resolve.
  */
 internal fun <T> T.lintWithContext(
     environment: KotlinEnvironmentContainer,
@@ -137,23 +142,53 @@ internal fun <T> T.lintWithContext(
     @Language("kotlin") vararg dependencyContents: String,
     allowCompilationErrors: Boolean = false,
     languageVersionSettings: LanguageVersionSettings = LanguageVersionSettingsImpl.DEFAULT,
-): List<Finding> where T : Rule, T : RequiresAnalysisApi {
-    if (!allowCompilationErrors) {
-        KotlinAnalysisApiEngine().use { engine ->
-            engine.compileChecked(
-                code = content,
-                dependencyCodes = dependencyContents.toList(),
-                javaSourceRoots = environment.javaSourceRoots,
-                jvmClasspathRoots = environment.jvmClasspathRoots,
-                languageVersionSettings = languageVersionSettings,
-            )
+): List<Finding> where T : Rule, T : RequiresAnalysisApi =
+    KotlinAnalysisApiEngine().use { engine ->
+        val dependencyCodes = dependencyContents.toList()
+        val ktFile =
+            if (allowCompilationErrors) {
+                engine.compile(
+                    code = content,
+                    dependencyCodes = dependencyCodes,
+                    javaSourceRoots = environment.javaSourceRoots,
+                    jvmClasspathRoots = environment.jvmClasspathRoots,
+                    languageVersionSettings = languageVersionSettings,
+                    allowCompilationErrors = true,
+                )
+            } else {
+                engine.compileChecked(
+                    code = content,
+                    dependencyCodes = dependencyCodes,
+                    javaSourceRoots = environment.javaSourceRoots,
+                    jvmClasspathRoots = environment.jvmClasspathRoots,
+                    languageVersionSettings = languageVersionSettings,
+                )
+            }
+        visitFile(ktFile, languageVersionSettings).filterSuppressed(this)
+    }
+
+// Mirrors detekt-test's private filter for lintWithContext so the findings match.
+private fun List<Finding>.filterSuppressed(rule: Rule): List<Finding> =
+    filterNot { it.entity.ktElement.isSuppressedBy(rule.ruleName) }
+
+private fun KtElement.isSuppressedBy(id: RuleName): Boolean {
+    if (id.value == "ForbiddenSuppress") return false
+
+    fun KtElement.allAnnotationEntries(): Sequence<KtAnnotationEntry> {
+        val element = this
+        return sequence {
+            if (element is KtAnnotated) {
+                yieldAll(element.annotationEntries)
+            }
+
+            element.getStrictParentOfType<KtAnnotated>()?.let { yieldAll(it.allAnnotationEntries()) }
         }
     }
-    return detektLintWithContext(
-        environment,
-        content,
-        *dependencyContents,
-        allowCompilationErrors = true,
-        languageVersionSettings = languageVersionSettings,
-    )
+
+    return allAnnotationEntries()
+        .filter { it.typeReference?.text == "Suppress" }
+        .flatMap { it.valueArguments }
+        .mapNotNull { it.getArgumentExpression()?.text }
+        .map { it.replace("\"", "") }
+        .any { it == id.value }
 }
