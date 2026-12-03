@@ -7,7 +7,11 @@ package org.jetbrains.compose.swing.components.style
 import org.jetbrains.compose.swing.style.NestedStyleKey
 import org.jetbrains.compose.swing.style.SwingComponentStyleScope
 
-/** What a style can set on a component backed by a `javax.swing.AbstractButton`: any button or menu item. */
+/**
+ * What a style can set on a component backed by a `javax.swing.AbstractButton`: any button or menu item.
+ *
+ * Animated changes to [iconTextGap] and [margin] interpolate between present values.
+ */
 public interface ButtonStyleScope : SwingComponentStyleScope
 
 /** What a style can set on a button that has a checked state. */

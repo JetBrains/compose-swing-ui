@@ -19,6 +19,8 @@ import javax.swing.JComponent
  * [SwingStyleKind] for those components.
  *
  * Multiple styles apply in modifier order.
+ * Changing a style that only supplies styles to descendants can make later modifiers on the same component
+ * write their properties again.
  *
  * The styleable API is subject to change while the AndroidX Styles API it follows
  * is experimental.
@@ -44,8 +46,7 @@ internal object UnstyledStyleElement :
 
     override val repeats: Boolean get() = false
 
-    override fun needsNode(scope: NodeDemandScope): Boolean =
-        hasPublisher(scope, scope.findNearestAncestor(StyleTraversalKey) as? StyleNode, AllComponents)
+    override fun needsNode(scope: NodeDemandScope): Boolean = scope.hasStylePublisher(AllComponents)
 }
 
 internal val ContainerKind =
@@ -73,6 +74,8 @@ internal fun requireKindTarget(
  * The style runs during component application and when an observed input changes.
  * Put this declaration after modifiers whose properties the style should override.
  * Multiple styles apply in modifier order.
+ * Changing a style that only supplies styles to descendants can make later modifiers on the same component
+ * write their properties again.
  *
  * The styleable API is subject to change while the AndroidX Styles API it follows
  * is experimental.
@@ -92,6 +95,8 @@ public fun <S : ComponentStyleScope> SwingModifier.styleable(
  * The style runs during component application and when an observed input changes.
  * Put this declaration after modifiers whose properties the style should override.
  * Multiple styles apply in modifier order.
+ * Changing a style that only supplies styles to descendants can make later modifiers on the same component
+ * write their properties again.
  *
  * The styleable API is subject to change while the AndroidX Styles API it follows
  * is experimental.

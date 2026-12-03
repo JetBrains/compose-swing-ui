@@ -6,6 +6,7 @@ package org.jetbrains.compose.swing.components.style
 
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor.Companion.accessor
+import org.jetbrains.compose.swing.style.lerp
 import org.jetbrains.compose.swing.style.stylePropertyOf
 import java.awt.Insets
 import javax.swing.AbstractButton
@@ -63,4 +64,4 @@ internal val MarginDescriptor =
         ),
     )
 
-private val MarginProperty = stylePropertyOf(MarginDescriptor)
+private val MarginProperty = stylePropertyOf(MarginDescriptor, interpolate = ::lerp)

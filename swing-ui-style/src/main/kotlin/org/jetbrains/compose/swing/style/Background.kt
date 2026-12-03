@@ -16,4 +16,4 @@ import java.awt.Color
  */
 public fun ComponentStyleScope.background(color: Color?): Unit = BackgroundProperty.provide(color)
 
-private val BackgroundProperty = stylePropertyOf(ComponentProperties.background)
+private val BackgroundProperty = stylePropertyOf(ComponentProperties.background, interpolate = ::lerp)

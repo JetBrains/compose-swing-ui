@@ -19,4 +19,4 @@ import java.awt.Color
  */
 public fun ComponentStyleScope.foreground(color: Color?): Unit = ForegroundProperty.provide(color)
 
-private val ForegroundProperty = styleLocalOf(ComponentProperties.foreground)
+private val ForegroundProperty = styleLocalOf(ComponentProperties.foreground, interpolate = ::lerp)

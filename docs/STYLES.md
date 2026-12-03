@@ -553,6 +553,12 @@ A style runs again, and only then, when:
 
 A recomposition that declares an equal style does not run it, and neither does a frame. Two styles are equal when the same `kind` and the same state instance come with an equal `style`. A style that is not equal runs again. A property whose value did not change can still be written again, so that the declaration order keeps holding; a setter must accept being called again with the value it already wrote. To keep a style equal across recompositions, keep it in a top-level `val` or `remember` it. Read snapshot state inside the style to update it without recomposition or a new style instance. The `Player` example instead takes a plain Boolean input: changing it recomposes the caller and runs the style again, even when the style instance is unchanged and does not read `isPlaying`.
 
+## Animating a style
+
+Inside a style block, `animate` wraps the writes that should change over time.
+
+The first accepted style after a refused declaration sets its values immediately. When a running animation changes target, a tween with a delay and a nonzero duration holds the current value during its delay.
+
 ## Restore
 
 The first time a style sets a property, the component's value for it is captured. A property that leaves the style is set back to that captured value, and so is every property of the style when the component is released, reused or deactivated. The captured value is the one the component showed before the style wrote it.

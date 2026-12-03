@@ -447,7 +447,7 @@ public interface SwingModifier {
             val holder = checkNotNull(holder) { "Node is not attached" }
             val state = checkNotNull(holder.modifierState)
             val table = propertyDeclarations ?: StyleableProperties(this).also { propertyDeclarations = it }
-            val elements = properties.toElements(component)
+            val elements = properties.toElements(component, table.entries)
             DeclaredPropertyUpdate.withTable(table) { update ->
                 val declarations = delegatingNode?.declarations
                 if (declarations?.collecting == true) {

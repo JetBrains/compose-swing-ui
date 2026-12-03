@@ -5,6 +5,7 @@
 package org.jetbrains.compose.swing.style
 
 import androidx.compose.runtime.CompositionLocal
+import org.jetbrains.compose.swing.animation.core.AnimationSpec
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
 import org.jetbrains.compose.swing.modifier.ComponentProperty
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
@@ -20,11 +21,55 @@ public annotation class SwingStyleMarker
 
 /** The base interface for all style scopes, and the receiver of every style. */
 @SwingStyleMarker
-public interface SwingStyleScope
+public interface SwingStyleScope {
+    /**
+     * Animates a change of the properties that [block] writes, as `animate` does in androidx. The first style
+     * resolution of a component writes them at once. After that, a descriptor-backed property animates from the
+     * component's current value to the new one under [toSpec]. The spec receives the previous run's velocity
+     * when it starts.
+     * Changing [toSpec] alone restarts it. When [block] stops writing a property, it animates under [fromSpec] to
+     * the value the style still gives it, or, when the style no longer writes it, to the value the component shows
+     * without the style, which the exit follows if that value changes meanwhile; unless the new style supplies a
+     * spec of its own for the property.
+     *
+     * The spec of a property is the `toSpec` of the block that writes it, else the `fromSpec` of the previous style
+     * resolution, else this resolution's `fromSpec`, else a
+     * [spring][org.jetbrains.compose.swing.animation.core.spring]; a default spring `toSpec` gives way to the previous
+     * `fromSpec`. A block nested in another one applies its own specs to its writes. A later plain write of a property
+     * keeps the spec of its most recent animated write.
+     * An incoming non-default [fromSpec] takes precedence over an outgoing default spring [fromSpec] when the
+     * incoming [toSpec] is absent or uses the default spring.
+     *
+     * Only a property that declares an `interpolate` passes through values between two present values. Any other
+     * property, a property built from an element, and a change from or to `null` or to a property with no value
+     * below the style, keep the old value and switch to the new one once, when the animation ends. The animation
+     * does not track a value set from outside on a property it holds: that property follows the style's
+     * declarations as it would without an animation. Built-in fonts interpolate only changes of size.
+     * Look-and-feel color ownership changes at the end. A scope whose motion duration scale is 0 writes the end
+     * value at once.
+     *
+     * A frame write failure other than cancellation stops the style's running animations, attempts to apply the
+     * style's final values if any animations were still running, and reports the failure to the thread's uncaught
+     * exception handler. Cancellation stops the running animations at their displayed values.
+     *
+     * @param toSpec the spec of the animation to the values [block] writes.
+     * @param fromSpec the spec of the animation from the values [block] wrote once it stops writing them.
+     * @param block writes the properties to animate.
+     */
+    public fun animate(
+        toSpec: AnimationSpec<Float>,
+        fromSpec: AnimationSpec<Float>,
+        block: () -> Unit,
+    )
+}
 
 /**
  * The scope of a style for any component; every component's own style scope extends it. A style runs when the
  * component is applied, never in composition. A snapshot state it reads runs it again when that state changes.
+ *
+ * Animated changes to [bounds], [location], [size], [x], [y], [width], [height], [minimumSize], [maximumSize], and
+ * [preferredSize] interpolate between present values.
+ * Animated changes to [background] and [foreground] interpolate between different colors in Oklab.
  */
 public interface ComponentStyleScope : SwingStyleScope {
     /**
@@ -65,6 +110,8 @@ public interface NestedStyleProviderScope : ComponentStyleScope {
      * A provided nested block cannot publish another nested block. Every composition root starts a separate style
      * chain, including hosted compositions.
      *
+     * A descendant may already have applied [style] when the provider's initial parent-layout declaration is refused.
+     *
      * @param key the key that selects the descendants the style applies to.
      * @param style the style each matching descendant runs.
      */
@@ -99,8 +146,13 @@ public fun interface SwingStyle<in S : SwingStyleScope> {
  * Build one with [stylePropertyOf] or [styleLocalOf], once, as a top-level `val`.
  */
 public class SwingStyleProperty<V> internal constructor(
+    interpolate: ((start: V & Any, stop: V & Any, fraction: Float) -> V & Any)?,
     internal val declaration: (StyleCollector, V) -> Unit,
-)
+) {
+    // The animation invokes this callback only on present values of its descriptor's declared type.
+    @Suppress("UNCHECKED_CAST")
+    internal val interpolate: ErasedInterpolation? = interpolate as ErasedInterpolation?
+}
 
 /**
  * Creates a style property with the restore and rewrite options of
@@ -112,6 +164,10 @@ public class SwingStyleProperty<V> internal constructor(
  * @param rewriteOn the rewrite option of [SwingModifier.property][org.jetbrains.compose.swing.modifier.property];
  *   `null` by default.
  * @param alsoOverwrites the other properties affected by this write.
+ * @param interpolate how an animated change of the value passes from one value to another, given two present values and
+ *   the fraction of the way between them, which a spring may take outside 0..1. `null` by default: the property holds
+ *   its value and switches to the new one at the end of the animation. A change from or to `null` always switches at
+ *   the end.
  * @return the style property for [descriptor].
  */
 public fun <V> stylePropertyOf(
@@ -119,8 +175,9 @@ public fun <V> stylePropertyOf(
     restores: RestorePolicy = RestorePolicy.EverythingWritten,
     rewriteOn: String? = null,
     alsoOverwrites: List<ComponentPropertyDescriptor<*, *>> = emptyList(),
+    interpolate: ((start: V & Any, stop: V & Any, fraction: Float) -> V & Any)? = null,
 ): SwingStyleProperty<V> =
-    SwingStyleProperty { collector, value ->
+    SwingStyleProperty(interpolate) { collector, value ->
         collector.declare(ComponentProperty(descriptor, value, restores, rewriteOn, alsoOverwrites))
     }
 
@@ -139,6 +196,10 @@ public fun <V> stylePropertyOf(
  *   `null` by default.
  * @param alsoOverwrites the other properties written by this declaration, as in
  *   [SwingModifier.property][org.jetbrains.compose.swing.modifier.property].
+ * @param interpolate how an animated change of the value passes from one value to another, given two present values and
+ *   the fraction of the way between them, which a spring may take outside 0..1. `null` by default: the property holds
+ *   its value and switches to the new one at the end of the animation. A change from or to `null` always switches at
+ *   the end.
  * @return the style property that sets the inherited property through [descriptor].
  */
 public fun <V> styleLocalOf(
@@ -146,12 +207,13 @@ public fun <V> styleLocalOf(
     restores: RestorePolicy = RestorePolicy.EverythingWritten,
     rewriteOn: String? = null,
     alsoOverwrites: List<ComponentPropertyDescriptor<*, *>> = emptyList(),
+    interpolate: ((start: V & Any, stop: V & Any, fraction: Float) -> V & Any)? = null,
 ): SwingStyleProperty<V> {
     lateinit var property: SwingStyleProperty<V>
     property =
-        SwingStyleProperty { collector, value ->
+        SwingStyleProperty(interpolate) { collector, value ->
             val element = ComponentProperty(descriptor, value, restores, rewriteOn, alsoOverwrites)
-            collector.declareLocal(element, ProvidedLocal(property, element.takeIf { value != null }))
+            collector.declareLocal(element, ProvidedLocal(property, element))
         }
     return property
 }
@@ -176,7 +238,7 @@ public fun <V> styleLocalOf(
  * @return the style property for [element].
  */
 public fun <V> stylePropertyOf(element: (V) -> SwingModifier.Element): SwingStyleProperty<V> =
-    SwingStyleProperty { collector, value -> collector.writeElement(element(value)) }
+    SwingStyleProperty(interpolate = null) { collector, value -> collector.writeElement(element(value)) }
 
 /**
  * Identifies the styles an ancestor provides for descendants of one kind. Identity is the instance.

@@ -5,6 +5,7 @@
 package org.jetbrains.compose.swing.style
 
 import org.jetbrains.compose.swing.modifier.ComponentProperties
+import org.jetbrains.compose.swing.util.lerp
 import java.awt.Point
 import java.awt.Rectangle
 
@@ -86,14 +87,16 @@ private val BoundsProperty =
         ComponentProperties.bounds,
         alsoOverwrites =
             listOf(ComponentProperties.x, ComponentProperties.y, ComponentProperties.width, ComponentProperties.height),
+        interpolate = RectangleInterpolation,
     )
 
 private val LocationProperty =
     stylePropertyOf(
         ComponentProperties.location,
         alsoOverwrites = listOf(ComponentProperties.x, ComponentProperties.y),
+        interpolate = PointInterpolation,
     )
 
-private val XProperty = stylePropertyOf(ComponentProperties.x)
+private val XProperty = stylePropertyOf(ComponentProperties.x, interpolate = ::lerp)
 
-private val YProperty = stylePropertyOf(ComponentProperties.y)
+private val YProperty = stylePropertyOf(ComponentProperties.y, interpolate = ::lerp)

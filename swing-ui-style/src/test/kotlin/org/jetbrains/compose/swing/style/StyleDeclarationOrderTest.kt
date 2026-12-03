@@ -10,11 +10,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import org.jetbrains.compose.swing.animation.core.LinearEasing
+import org.jetbrains.compose.swing.animation.core.tween
 import org.jetbrains.compose.swing.modifier.ComponentProperties
+import org.jetbrains.compose.swing.modifier.ComponentProperty
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.RestorePolicy
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.CompositionLocalConsumerModifierNode
+import org.jetbrains.compose.swing.node.DeclaredLayoutLabel
+import org.jetbrains.compose.swing.node.InsetLayout
+import org.jetbrains.compose.swing.node.InsetNode
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.currentValueOf
 import org.jetbrains.compose.swing.setContent
@@ -26,8 +32,30 @@ import javax.swing.JLabel
 import javax.swing.JPanel
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
+import kotlin.time.Duration.Companion.milliseconds
 
 class StyleDeclarationOrderTest {
+    @Test
+    fun declarationReadsReuseTheSnapshotUntilTheNextWrite() {
+        val collector = StyleCollector(StyleNode(SwatchKind))
+        val foreground = ComponentProperty(ComponentProperties.foreground, Color.RED)
+        val background = ComponentProperty(ComponentProperties.background, Color.WHITE)
+        val replacement = ComponentProperty(ComponentProperties.foreground, Color.BLUE)
+        collector.declare(foreground)
+        collector.declare(background)
+
+        val before = collector.collection.declarations
+        assertSame(before, collector.collection.declarations)
+
+        collector.declare(replacement)
+
+        val after = collector.collection.declarations
+        assertEquals(listOf(foreground, background), before)
+        assertEquals(listOf(background, replacement), after)
+        assertSame(after, collector.collection.declarations)
+    }
+
     @Test
     fun removingALaterOverrideReplaysTheCustomStyleNameBeforeItsChangedForeground() = runComposeSwingTest {
         var changed by mutableStateOf(false)
@@ -313,6 +341,40 @@ class StyleDeclarationOrderTest {
         awaitIdle()
 
         label.assertProperty("two") { name }
+    }
+
+    @Test
+    fun aCustomElementLeavingAfterItsExitKeepsTheLayoutDeclaration() = runComposeSwingTest {
+        var withFirst by mutableStateOf(true)
+        val events = mutableListOf<String>()
+        val first = stylePropertyOf<String> { TaggedElement("first", it, events) }
+        val second = stylePropertyOf<String> { TaggedElement("second", it, events) }
+        setContent {
+            SwingNode(factory = { JPanel(InsetLayout()) }) {
+                SwingNode(
+                    factory = { DeclaredLayoutLabel() },
+                    modifier =
+                        SwingModifier.styleable(PlainProbe) {
+                            animate(tween(RAMP_MILLIS, easing = LinearEasing)) {
+                                if (withFirst) first.provide("first")
+                            }
+                            second.provide("second")
+                            InsetProperty.provide(1)
+                        },
+                )
+            }
+        }
+        val label = onNodeOfType<DeclaredLayoutLabel>().fetch()
+        awaitIdle()
+        val layout = label.declared.single()
+
+        mainClock.autoAdvance = false
+        withFirst = false
+        awaitIdle()
+        mainClock.advanceTimeBy((RAMP_MILLIS * 2).milliseconds)
+
+        assertEquals(listOf(layout), label.declared)
+        assertEquals(1, (layout as InsetNode).amount)
     }
 }
 

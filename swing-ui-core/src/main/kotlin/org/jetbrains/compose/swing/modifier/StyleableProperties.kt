@@ -45,8 +45,9 @@ internal class StyleableProperties(
         var written = released.isNotEmpty()
         var rewriting = mode.rewritesEqual
         incoming.fastForEachIndexed { i, element ->
+            val previousEntry = previous?.getOrNull(i)
             val entry = placeEntry(i, element)
-            if (i == replayFrom || previous?.getOrNull(i) !== entry) rewriting = true
+            if (i == replayFrom || previousEntry !== entry) rewriting = true
             val writes = rewriting || entry.mustWrite(element, mode)
             val replays = within?.overlaps(element.heldProperties) == true
             val registrationChanged = entry.rebind(element)
@@ -115,14 +116,15 @@ internal class StyleableProperties(
         index: Int,
         element: PropertyElement<*, *>,
     ): PropertyEntry {
+        if (index == size) return PropertyEntry(owner, element).also(held::append)
         val found = findEntry(index, element)
         val appended = found == size
         val entry = if (appended) PropertyEntry(owner, element) else held[found]
         if (appended || found != index) {
             val standing = entries.orEmpty()
             held.store(
-                buildList(standing.size + 1) {
-                    addAll(standing)
+                ArrayList<PropertyEntry>(standing.size + 1).apply {
+                    standing.fastForEach { add(it) }
                     if (!appended) removeAt(found)
                     add(index, entry)
                 },
@@ -202,17 +204,35 @@ internal class StyleableProperties(
 /** Holds a single entry bare; a list exists only for two or more. */
 private class HeldEntries {
     private var sole: PropertyEntry? = null
-    private var several: List<PropertyEntry>? = null
+    private var several: EntryList? = null
 
-    val list: List<PropertyEntry>? get() = several ?: sole?.let(::listOf)
-    val size: Int get() = several?.size ?: if (sole != null) 1 else 0
+    val list: List<PropertyEntry>? get() = several?.entries ?: sole?.let(::listOf)
+    val size: Int get() = several?.entries?.size ?: if (sole != null) 1 else 0
 
-    operator fun get(index: Int): PropertyEntry = several?.get(index) ?: checkNotNull(sole)
+    operator fun get(index: Int): PropertyEntry = several?.entries?.get(index) ?: checkNotNull(sole)
 
-    fun store(list: List<PropertyEntry>) {
-        sole = list.singleOrNull()
-        several = list.takeIf { it.size > 1 }
+    fun append(entry: PropertyEntry) {
+        val list = several?.entries
+        val first = sole
+        if (list != null) {
+            list.add(entry)
+        } else if (first == null) {
+            sole = entry
+        } else {
+            several = EntryList(arrayListOf(first, entry))
+            sole = null
+        }
     }
+
+    fun store(list: MutableList<PropertyEntry>) {
+        sole = list.singleOrNull()
+        several = if (list.size > 1) EntryList(list) else null
+    }
+
+    @JvmInline
+    private value class EntryList(
+        val entries: MutableList<PropertyEntry>,
+    )
 }
 
 /** Carries replay requirements through a node's update or a standalone declaration. */
@@ -358,19 +378,51 @@ internal class StagedProperties(
 }
 
 /**
- * Builds the elements [incoming] declares, refusing a repeated name, and an unsupported [component] where one is
+ * Builds the elements this list declares, refusing a repeated name, and an unsupported [component] where one is
  * given.
  */
-internal fun List<ComponentProperty<*>>.toElements(component: Component?): List<PropertyElement<*, *>> {
-    val names = HashSet<String>(size)
+internal fun List<ComponentProperty<*>>.toElements(
+    component: Component?,
+    standing: List<PropertyEntry>? = null,
+): List<PropertyElement<*, *>> {
     val elements = ArrayList<PropertyElement<*, *>>(size)
-    fastForEach { property ->
+    if (standing != null) elements.addStandingPrefix(this, standing, component)
+    if (elements.isEmpty() && isNotEmpty()) elements.addElementOf(first(), component)
+    if (elements.size == size) return elements
+
+    val names = HashSet<String>(size)
+    elements.fastForEach { names.add(it.name) }
+    fastForEachIn(elements.size until size) { property ->
         require(names.add(property.descriptor.name)) {
             "Property ${property.descriptor.name} is declared more than once. Declare each property once."
         }
         elements.addElementOf(property, component)
     }
     return elements
+}
+
+/** Standing names are unique, so a prefix that keeps the standing order needs no name check. */
+private fun MutableList<PropertyElement<*, *>>.addStandingPrefix(
+    incoming: List<ComponentProperty<*>>,
+    standing: List<PropertyEntry>,
+    component: Component?,
+) {
+    incoming.fastForEachIndexed { index, property ->
+        val previous = standing.getOrNull(index)?.element
+        if (previous == null || previous.name != property.descriptor.name) return
+        if (previous.matches(property)) {
+            if (component != null) previous.checkTarget(component)
+            add(previous)
+        } else {
+            addElementOf(property, component)
+        }
+    }
+}
+
+private fun PropertyElement<*, *>.matches(property: ComponentProperty<*>): Boolean {
+    val sameWriter = descriptor === property.descriptor && rewriteEvent == property.rewriteOn
+    val sameRestores = restores == property.restores && alsoOverwrites == property.alsoOverwrites
+    return sameWriter && sameRestores && value === property.value
 }
 
 private fun <V> MutableList<PropertyElement<*, *>>.addElementOf(

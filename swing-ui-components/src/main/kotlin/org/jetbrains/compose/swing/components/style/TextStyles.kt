@@ -10,6 +10,10 @@ import org.jetbrains.compose.swing.style.SwingComponentStyleScope
 /**
  * TextField, PasswordField, FormattedTextField, TextArea, EditorPane and TextPane: the properties of a
  * `JTextComponent`.
+ *
+ * Animated changes to [margin] interpolate between present values.
+ * Animated changes to [caretColor], [selectionColor], [selectedTextColor], and [disabledTextColor] interpolate between
+ * different colors in Oklab.
  */
 public interface TextStyleScope : SwingComponentStyleScope
 

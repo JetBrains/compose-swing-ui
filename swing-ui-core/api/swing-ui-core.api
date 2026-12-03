@@ -777,6 +777,11 @@ public final class org/jetbrains/compose/swing/util/ListUtilsKt {
 	public static final fun fastZipWithNext (Ljava/util/List;Lkotlin/jvm/functions/Function2;)Ljava/util/List;
 }
 
+public final class org/jetbrains/compose/swing/util/UtilsKt {
+	public static final fun lerp (FFF)F
+	public static final fun lerp (IIF)I
+}
+
 public abstract interface class org/jetbrains/compose/swing/window/ApplicationScope {
 	public abstract fun exitApplication ()V
 	public abstract fun getRecomposer ()Landroidx/compose/runtime/Recomposer;

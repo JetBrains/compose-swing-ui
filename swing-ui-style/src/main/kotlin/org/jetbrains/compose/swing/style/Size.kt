@@ -121,18 +121,20 @@ public fun ComponentStyleScope.width(width: Int): Unit = WidthProperty.provide(w
  */
 public fun ComponentStyleScope.height(height: Int): Unit = HeightProperty.provide(height)
 
-private val PreferredSizeProperty = stylePropertyOf(ComponentProperties.preferredSize)
+private val PreferredSizeProperty =
+    stylePropertyOf(ComponentProperties.preferredSize, interpolate = DimensionInterpolation)
 
-private val MinimumSizeProperty = stylePropertyOf(ComponentProperties.minimumSize)
+private val MinimumSizeProperty = stylePropertyOf(ComponentProperties.minimumSize, interpolate = DimensionInterpolation)
 
-private val MaximumSizeProperty = stylePropertyOf(ComponentProperties.maximumSize)
+private val MaximumSizeProperty = stylePropertyOf(ComponentProperties.maximumSize, interpolate = DimensionInterpolation)
 
 private val SizeProperty =
     stylePropertyOf(
         ComponentProperties.size,
         alsoOverwrites = listOf(ComponentProperties.width, ComponentProperties.height),
+        interpolate = DimensionInterpolation,
     )
 
-private val WidthProperty = stylePropertyOf(ComponentProperties.width)
+private val WidthProperty = stylePropertyOf(ComponentProperties.width, interpolate = SizeInterpolation)
 
-private val HeightProperty = stylePropertyOf(ComponentProperties.height)
+private val HeightProperty = stylePropertyOf(ComponentProperties.height, interpolate = SizeInterpolation)

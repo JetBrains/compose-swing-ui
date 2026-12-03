@@ -30,12 +30,12 @@ class StyleRestyleBatchingTest {
         var firstRuns = 0
         var secondRuns = 0
         val firstStyle =
-            SwingStyle<ContainerStyleScope> {
+            SwingStyle<ComponentStyleScope> {
                 firstRuns++
                 FirstComponentName.provide(firstState.value)
             }
         val secondStyle =
-            SwingStyle<ContainerStyleScope> {
+            SwingStyle<ComponentStyleScope> {
                 secondRuns++
                 SecondComponentName.provide(secondState.value)
             }
@@ -46,6 +46,7 @@ class StyleRestyleBatchingTest {
         awaitIdle()
         assertEquals(1, firstRuns)
         assertEquals(1, secondRuns)
+
         firstState.value = "first 1"
         Snapshot.sendApplyNotifications()
         awaitIdle()
@@ -178,12 +179,12 @@ class StyleRestyleBatchingTest {
             }
         }
         val firstStyle =
-            SwingStyle<ContainerStyleScope> {
+            SwingStyle<ComponentStyleScope> {
                 firstRuns++
                 FirstComponentName.provide(firstState.value)
             }
         val secondStyle =
-            SwingStyle<ContainerStyleScope> {
+            SwingStyle<ComponentStyleScope> {
                 secondRuns++
                 SecondComponentName.provide(secondState.value)
             }
@@ -194,6 +195,7 @@ class StyleRestyleBatchingTest {
         awaitIdle()
         assertEquals(1, firstRuns)
         assertEquals(1, secondRuns)
+
         firstState.value = "first 1"
         Snapshot.sendApplyNotifications()
         awaitIdle()

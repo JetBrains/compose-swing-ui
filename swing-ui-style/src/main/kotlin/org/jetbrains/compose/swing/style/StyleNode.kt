@@ -1,10 +1,12 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.style
 
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import org.jetbrains.compose.swing.core.MotionDurationScale
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
+import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.RestorePolicy
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.CompositionLocalConsumerModifierNode
@@ -13,7 +15,6 @@ import org.jetbrains.compose.swing.node.NodeDemandScope
 import org.jetbrains.compose.swing.node.TraversableNode
 import org.jetbrains.compose.swing.node.invalidateBelow
 import java.awt.Component
-import java.util.WeakHashMap
 
 /**
  * One component style declaration: [kind]'s default style and then [style], run against [kind]'s scope built over
@@ -45,10 +46,7 @@ internal open class StyleElement<S : ComponentStyleScope, T>(
 
     override fun needsNode(scope: NodeDemandScope): Boolean {
         requireKindTarget(kind, scope.component)
-        // Asked through the scope whatever the answer, so a provider appearing above asks again and updates the node.
-        val nearest = scope.findNearestAncestor(StyleTraversalKey) as? StyleNode
-        val needed = style !== SwingStyle || !kind.defaultAppliesOnlyNestedStyles
-        return needed || hasPublisher(scope, nearest)
+        return style !== SwingStyle || !kind.defaultAppliesOnlyNestedStyles || scope.hasStylePublisher()
     }
 
     override fun update(node: StyleNode) {
@@ -88,9 +86,6 @@ internal open class StyleElement<S : ComponentStyleScope, T>(
         31 * (31 * System.identityHashCode(kind) + style.hashCode()) + System.identityHashCode(state)
 }
 
-/** Identifies style nodes during ancestor lookup. */
-internal data object StyleTraversalKey
-
 /**
  * Resolves a component's style, declares the properties it sets through [declareProperties] and delegates its custom
  * elements and parent-layout elements at its position in the modifier.
@@ -103,10 +98,10 @@ internal data object StyleTraversalKey
  */
 internal class StyleNode(
     private var kind: SwingStyleKind<*, *>,
-) : DelegatingNode<Component>(),
+) : AnimatedStyleNode(),
     TraversableNode,
     CompositionLocalConsumerModifierNode {
-    override val traverseKey: StyleTraversalKey get() = StyleTraversalKey
+    override val traverseKey: Class<StyleNode> get() = StyleNode::class.java
 
     override fun onAttach() {
         requireKindTarget(kind, component)
@@ -118,11 +113,13 @@ internal class StyleNode(
     /** The adopted scope of [ownStyle]'s kind and state. */
     private var kindScope: ComponentStyleScope? = null
 
-    /** Whether the last declaration that staged its delegates included descriptor properties. */
-    private var declaresProperties = false
+    private var hasDeclaredElements = false
 
-    /** Whether the last declaration included custom elements or a publisher. */
-    private var declaresElements = false
+    /** A resolve that a later one replaced before its delegates applied must not publish. */
+    private var resolveGeneration = 0
+
+    /** The applied targets while frames still need them. */
+    private var resolved: StyleCollection? = null
 
     /** The scope of the last resolve where [element] has its kind and state; `null` where one must be built. */
     fun reusableScope(element: StyleElement<*, *>): ComponentStyleScope? {
@@ -130,8 +127,8 @@ internal class StyleNode(
         return if (own.kind === element.kind && own.state === element.state) kindScope else null
     }
 
-    /** The publication descendants observe, allocated once this node has provided a style; read observed. */
-    internal var publication: StylePublication? = null
+    /** This node joins the publication chain while it supplies a block or a local. */
+    var publication: StylePublication? = null
         private set
 
     /** The collector of the resolve running now; `null` between resolves. */
@@ -146,10 +143,12 @@ internal class StyleNode(
      */
     fun resolve(element: StyleElement<*, *>) {
         // The node is reused across kinds, so the requirement is that of the element last applied, not of the first.
+        resolveGeneration++
         kind = element.kind
         requireKindTarget(kind, component)
         val resolving = StyleCollector(this)
         collector = resolving
+        resolved = null
         try {
             resolving.collect(element)
         } finally {
@@ -158,76 +157,122 @@ internal class StyleNode(
         }
         // Only the style's own reads run it again; what a write reads while it lands on the component does not.
         Snapshot.withoutReadObservation {
-            declareCollected(element, resolving)
+            recordAnimations(resolving.collection)
+            val collected = resolving.collection
+            val slots = animationSlots
+            declareProperties(slots?.properties(collected.declarations) ?: collected.declarations)
+            val layout = slots?.layout(collected.layoutElements) ?: collected.layoutElements
+            val publishes = delegateShown(element, resolving, layout)
+            // Without a publisher nothing reaches descendants, so the scope is kept here.
+            if (!publishes) rememberResolve(element, resolving)
         }
     }
 
-    /** Declares the properties, custom elements and layout for this resolve. */
-    private fun declareCollected(
-        element: StyleElement<*, *>,
-        resolving: StyleCollector,
-    ) {
-        val collected = resolving.collection
-        val declarations = collected.declarations
-        val hasProperties = declarations.isNotEmpty()
-        // Set before the later steps can throw: the next restyle then releases what this one declared.
-        if (hasProperties) declaresProperties = true
-        declareProperties(declarations)
-        val publishes = delegateElements(element, resolving, collected.layoutElements)
-        declaresProperties = hasProperties
-        // Without a publisher nothing reaches descendants, so the scope is kept here.
-        if (!publishes) rememberResolve(element, resolving)
-    }
-
-    /** Delegates the custom elements and the publication last, which returns whether one. */
-    private fun delegateElements(
+    private fun delegateShown(
         element: StyleElement<*, *>,
         resolving: StyleCollector,
         layout: List<ParentLayoutElement>,
     ): Boolean {
         val collected = resolving.collection
-        val custom = collected.properties
-        val provides = resolving.nested.isNotEmpty() || collected.locals.isNotEmpty()
-        val publishes = custom.isNotEmpty() || provides || publication != null
-        val published = if (publishes) PublishElement(this, element, resolving) else null
-        // Elements, layout, then the publisher, in the order a fresh resolve gives them.
-        if (published != null || declaresElements) {
-            declareElements(custom)
-            declareLayoutElements(layout)
-            if (published != null) declareElements(custom + published)
-        } else {
-            declareLayoutElements(layout)
+        val custom = animationSlots?.elements(collected.properties) ?: collected.properties
+        val publishes =
+            custom.isNotEmpty() || resolving.nested.isNotEmpty() || collected.locals.isNotEmpty() ||
+                publication != null || animationSlots?.hasLocalSlots == true
+        if (custom.isNotEmpty()) hasDeclaredElements = true
+        if (hasDeclaredElements) declareElements(custom)
+        declareLayoutElements(layout)
+        val generation = resolveGeneration
+        if (publishes) {
+            afterDeclarationsApply { if (generation == resolveGeneration) publishResolved(element, resolving) }
         }
-        declaresElements = custom.isNotEmpty() || published != null
         return publishes
+    }
+
+    /** Updates the animated values together and applies element and layout declarations when they settle. */
+    override fun frame(
+        settled: Boolean,
+        refreshElements: Boolean,
+        refreshLayout: Boolean,
+    ) {
+        val collected = resolved ?: return
+        try {
+            Snapshot.withoutReadObservation {
+                val slots = animationSlots ?: return@withoutReadObservation
+                val shown = if (settled) slots.properties(collected.declarations) else slots.frameProperties()
+                if (shown != null) declareProperties(shown)
+                if (refreshElements) {
+                    val custom = slots.elements(collected.properties)
+                    if (custom.isNotEmpty()) hasDeclaredElements = true
+                    if (hasDeclaredElements) declareElements(custom)
+                }
+                if (refreshLayout) {
+                    declareLayoutElements(slots.layout(collected.layoutElements))
+                }
+                publishFrameLocals(slots, collected, settled)
+            }
+        } catch (cancelled: CancellationException) {
+            if (resolved === collected) resolved = null
+            throw cancelled
+        } finally {
+            if (resolved === collected && isIdle) resolved = null
+        }
+    }
+
+    private fun publishFrameLocals(
+        slots: AnimationSlots,
+        collected: StyleCollection,
+        settled: Boolean,
+    ) {
+        val current = publication
+        val published = current?.ownLocals.orEmpty()
+        val locals = slots.locals(if (settled) collected.locals else published, published, settled)
+        if (locals === published) return
+        if (updatePublication(current?.hasOwnBlocks == true || locals.isNotEmpty()) { it.publishLocals(locals) }) {
+            invalidateBelow()
+        }
     }
 
     /**
      * Hands the nested styles and locals [resolving] holds to the descendants, which observe them, and keeps [element]
      * and its scope for the next resolve once that succeeded. Runs after the style's other delegates applied.
      */
-    internal fun publishResolved(
+    private fun publishResolved(
         element: StyleElement<*, *>,
         resolving: StyleCollector,
     ) = Snapshot.withoutReadObservation {
         val collected = resolving.collection
         val nested = resolving.nested
-        val state = publication
-        val locals = collected.locals
-        val providedAll = state?.provides(AllComponents) ?: false
-        val published =
-            state ?: if (nested.isNotEmpty() || locals.isNotEmpty()) {
-                StylePublication().also { publication = it }
-            } else {
-                null
-            }
-        val presenceChanged = published?.publish(nested, locals) == true
-        val providesAll = published?.provides(AllComponents) ?: false
+        val current = publication
+        val locals = animationSlots?.locals(collected.locals, current?.ownLocals.orEmpty()) ?: collected.locals
+        val providedAll = current?.owns(AllComponents) == true
+        if (current != null) reconcilePublication()
+        val presenceChanged =
+            updatePublication(nested.isNotEmpty() || locals.isNotEmpty()) { it.publish(this, nested, locals) }
+        val providesAll = AllComponents in nested
         if (providedAll != providesAll) {
             if (providesAll) provideImplicitElement(UnstyledKey) else withdrawImplicitElement(UnstyledKey)
         }
         if (presenceChanged) invalidateBelow()
         rememberResolve(element, resolving)
+    }
+
+    private inline fun updatePublication(
+        provides: Boolean,
+        update: (StylePublication) -> Unit,
+    ): Boolean {
+        val current = publication
+        if (provides) {
+            val state =
+                current ?: StylePublication().also {
+                    it.reparent(nearestPublisher(includeComponent = true)?.reconcilePublication())
+                    publication = it
+                }
+            update(state)
+        } else if (current != null) {
+            publication = null
+            current.withdraw()
+        }
+        return (current != null) != provides
     }
 
     private fun rememberResolve(
@@ -236,135 +281,85 @@ internal class StyleNode(
     ) {
         ownStyle = element
         kindScope = resolving.scope
+        resolved = resolving.collection.takeUnless { isIdle }
+    }
+
+    override fun onDeclarationsRefused() {
+        resolved = null
+        stopAnimations()
     }
 
     override fun onDetach() {
         // Core detaches the delegates, which attach again with this node, and releases the declared properties.
+        super.onDetach()
+        resolved = null
         ownStyle = null
         kindScope = null
-        declaresProperties = false
-        if (publication?.clear() == true) invalidateBelow()
+        if (updatePublication(false) {}) invalidateBelow()
     }
 }
 
-/** Commits a resolve after its component and layout declarations apply. */
-internal class PublishElement(
-    private val owner: StyleNode,
-    private val element: StyleElement<*, *>,
-    private var resolution: StyleCollector?,
-) : SwingModifier.NodeElement<Component, PublishElement.Node>() {
-    override val targetType: Class<Component> get() = Component::class.java
+/** Owns animation runs and the targets a later transition can start from. */
+internal abstract class AnimatedStyleNode :
+    DelegatingNode<Component>(),
+    AnimationHost {
+    final override var animations: StyleAnimations? = null
+    private var previous: StyleCollection? = null
 
-    override val key: Any get() = owner
+    protected val animationSlots: AnimationSlots? get() = animations?.slots
 
-    override val name: String get() = "styleResolved"
+    final override val isIdle: Boolean get() = animations?.isEmpty() != false
 
-    override val restores: RestorePolicy get() = RestorePolicy.None
+    final override val scope: CoroutineScope get() = coroutineScope
 
-    override val heldProperties: Set<String> get() = emptySet()
+    final override fun <V> valueBelow(descriptor: ComponentPropertyDescriptor<*, V>): V? =
+        propertyValueBelow(descriptor)
 
-    override fun create(): Node = Node()
-
-    // Equal only to itself: every resolve declares a new one, so its update runs on each.
-    override fun equals(other: Any?): Boolean = this === other
-
-    override fun hashCode(): Int = System.identityHashCode(this)
-
-    override fun update(node: Node) {
-        val pending = resolution ?: return
-        owner.publishResolved(element, pending)
-        resolution = null
-    }
-
-    class Node : SwingModifier.ComponentNode<Component>()
-}
-
-/** Whether an ancestor style node provides blocks for [key], or anything where [key] is `null`; observed. */
-internal fun hasPublisher(
-    scope: NodeDemandScope,
-    nearest: StyleNode?,
-    key: NestedStyleKey<*>? = null,
-): Boolean {
-    if (nearest == null) return false
-    var found = nearest.publication.publishes(key)
-    if (!found) {
-        scope.traverseAncestors(StyleTraversalKey) {
-            if (it !== nearest) {
-                check(it is StyleNode) { "Style traversal key belongs to a style node" }
-                found = it.publication.publishes(key)
+    protected fun recordAnimations(collected: StyleCollection) {
+        val before = previous
+        previous = collected.animationTargets()
+        if (before == null) return
+        val active = animations
+        val canAnimate =
+            active?.isEmpty() == false ||
+                !collected.animation?.animating.isNullOrEmpty() ||
+                !before.animation?.animating.isNullOrEmpty()
+        if (!canAnimate) return
+        if (coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f) {
+            active?.let {
+                it.close()
+                animationsSettled(it)
             }
-            !found
+        } else {
+            StyleAnimations.record(this, component, before, collected)
         }
+    }
+
+    final override fun animationsSettled(animations: StyleAnimations) {
+        if (this.animations === animations) {
+            this.animations = null
+            idle()
+        }
+    }
+
+    override fun onDetach() {
+        stopAnimations()
+    }
+
+    protected fun stopAnimations() {
+        animations?.close()
+        animations = null
+        previous = null
+    }
+}
+
+internal fun NodeDemandScope.hasStylePublisher(key: NestedStyleKey<*>? = null): Boolean {
+    var found = false
+    traverseAncestors(StyleNode::class.java) { candidate ->
+        val publication = if (candidate is StyleNode) candidate.publication else null
+        // A move can leave inherited publication links stale until styles resolve.
+        found = publication != null && (key == null || publication.owns(key))
+        !found
     }
     return found
-}
-
-private fun StylePublication?.publishes(key: NestedStyleKey<*>?): Boolean =
-    if (key == null) this?.publishesAnything() == true else this?.blocks(key).orEmpty().isNotEmpty()
-
-/**
- * The nested blocks and style locals one node provides, observed through values this publication owns: whether
- * anything is provided, the locals, and the blocks of each key, so a reader wakes only for what it read.
- */
-internal class StylePublication {
-    private var present: MutableState<Boolean>? = null
-    private val provided = mutableStateOf<Map<String, ProvidedLocal>>(emptyMap())
-
-    /**
-     * A value for each key a reader asked about or a publish provided; empty where no block is provided. A key
-     * nothing else references is dropped with its value.
-     */
-    private var blocks: WeakHashMap<NestedStyleKey<*>, MutableState<List<SwingStyle<ComponentStyleScope>>>>? = null
-
-    private var keys: Set<NestedStyleKey<*>> = emptySet()
-
-    fun publishesAnything(): Boolean {
-        val state = present ?: mutableStateOf(hasPublication()).also { present = it }
-        return state.value
-    }
-
-    private fun hasPublication(): Boolean =
-        keys.isNotEmpty() || Snapshot.withoutReadObservation { provided.value.isNotEmpty() }
-
-    fun locals(): Map<String, ProvidedLocal> = provided.value
-
-    fun blocks(key: NestedStyleKey<*>): List<SwingStyle<ComponentStyleScope>> = blockState(key).value
-
-    /** Whether the last publish provided blocks for [key]; not observed. */
-    fun provides(key: NestedStyleKey<*>): Boolean = key in keys
-
-    private fun blockState(key: NestedStyleKey<*>): MutableState<List<SwingStyle<ComponentStyleScope>>> {
-        val states =
-            blocks ?: WeakHashMap<NestedStyleKey<*>, MutableState<List<SwingStyle<ComponentStyleScope>>>>().also {
-                blocks = it
-            }
-        return states.getOrPut(key) { mutableStateOf(emptyList()) }
-    }
-
-    /** Returns whether the publication became empty or gained its first value. */
-    fun publish(
-        nested: Map<NestedStyleKey<*>, List<SwingStyle<ComponentStyleScope>>>,
-        locals: Map<String, ProvidedLocal>,
-    ): Boolean {
-        val wasPresent = hasPublication()
-        val hasNested = nested.isNotEmpty()
-        if (hasNested) {
-            for ((key, styles) in nested) blockState(key).value = styles
-        }
-        blocks?.let { states ->
-            for ((key, state) in states) if (key !in nested) state.value = emptyList()
-        }
-        keys = if (hasNested) nested.keys.toSet() else emptySet()
-        return wasPresent != updateLocals(locals)
-    }
-
-    private fun updateLocals(locals: Map<String, ProvidedLocal>): Boolean {
-        val next = keys.isNotEmpty() || locals.isNotEmpty()
-        provided.value = locals
-        present?.value = next
-        return next
-    }
-
-    /** Withdraws everything provided and returns whether anything was. */
-    fun clear(): Boolean = publish(emptyMap(), emptyMap())
 }

@@ -73,6 +73,39 @@ class ComponentPropertyTest {
     }
 
     @Test
+    fun appendingPropertiesKeepsOneMultiEntryList() = runComposeSwingTest {
+        lateinit var declare: PropertyNode
+        setContent {
+            SwingNode(factory = { JLabel() }, modifier = SwingModifier then Declare(emptyList()) { declare = it })
+        }
+        awaitIdle()
+
+        val values = IntArray(64) { -1 }
+        val writes = ArrayList<Int>()
+        val entryListChanges = mutableListOf<List<PropertyEntry>?>()
+        val properties =
+            List(values.size) { index ->
+                val descriptor =
+                    ComponentPropertyDescriptor<JLabel, Int>(
+                        name = "test-$index",
+                        read = { values[index] },
+                        write = { _, value ->
+                            values[index] = value
+                            writes.add(value)
+                            val entries = declare.propertyDeclarations?.entries
+                            if (entries !== entryListChanges.lastOrNull()) entryListChanges.add(entries)
+                        },
+                    )
+                ComponentProperty(descriptor, index)
+            }
+
+        declare.replace(properties)
+
+        assertEquals(properties.indices.toList(), writes)
+        assertEquals(2, entryListChanges.size, "one singleton and one growing list")
+    }
+
+    @Test
     fun twoHandlesOfOneNameAreRefusedInAList() = runComposeSwingTest {
         lateinit var declare: PropertyNode
         setContent {

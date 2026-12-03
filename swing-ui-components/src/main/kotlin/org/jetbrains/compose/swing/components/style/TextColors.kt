@@ -5,6 +5,7 @@
 package org.jetbrains.compose.swing.components.style
 
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
+import org.jetbrains.compose.swing.style.lerp
 import org.jetbrains.compose.swing.style.stylePropertyOf
 import java.awt.Color
 import javax.swing.text.JTextComponent
@@ -47,7 +48,7 @@ public fun TextStyleScope.selectedTextColor(color: Color): Unit = SelectedTextCo
 public fun TextStyleScope.disabledTextColor(color: Color): Unit = DisabledTextColorProperty.provide(color)
 
 internal val CaretColorDescriptor =
-    ComponentPropertyDescriptor<JTextComponent, Color>(
+    ComponentPropertyDescriptor<JTextComponent, Color?>(
         name = "caretColor",
         read = { it.caretColor },
         write = { component, value ->
@@ -60,7 +61,7 @@ internal val CaretColorDescriptor =
     )
 
 internal val SelectionColorDescriptor =
-    ComponentPropertyDescriptor<JTextComponent, Color>(
+    ComponentPropertyDescriptor<JTextComponent, Color?>(
         name = "selectionColor",
         read = { it.selectionColor },
         write = { component, value ->
@@ -70,7 +71,7 @@ internal val SelectionColorDescriptor =
     )
 
 internal val SelectedTextColorDescriptor =
-    ComponentPropertyDescriptor<JTextComponent, Color>(
+    ComponentPropertyDescriptor<JTextComponent, Color?>(
         name = "selectedTextColor",
         read = { it.selectedTextColor },
         write = { component, value ->
@@ -80,7 +81,7 @@ internal val SelectedTextColorDescriptor =
     )
 
 internal val DisabledTextColorDescriptor =
-    ComponentPropertyDescriptor<JTextComponent, Color>(
+    ComponentPropertyDescriptor<JTextComponent, Color?>(
         name = "disabledTextColor",
         read = { it.disabledTextColor },
         write = { component, value ->
@@ -89,7 +90,7 @@ internal val DisabledTextColorDescriptor =
         },
     )
 
-private val CaretColorProperty = stylePropertyOf(CaretColorDescriptor)
-private val SelectionColorProperty = stylePropertyOf(SelectionColorDescriptor)
-private val SelectedTextColorProperty = stylePropertyOf(SelectedTextColorDescriptor)
-private val DisabledTextColorProperty = stylePropertyOf(DisabledTextColorDescriptor)
+private val CaretColorProperty = stylePropertyOf<Color?>(CaretColorDescriptor, interpolate = ::lerp)
+private val SelectionColorProperty = stylePropertyOf<Color?>(SelectionColorDescriptor, interpolate = ::lerp)
+private val SelectedTextColorProperty = stylePropertyOf<Color?>(SelectedTextColorDescriptor, interpolate = ::lerp)
+private val DisabledTextColorProperty = stylePropertyOf<Color?>(DisabledTextColorDescriptor, interpolate = ::lerp)

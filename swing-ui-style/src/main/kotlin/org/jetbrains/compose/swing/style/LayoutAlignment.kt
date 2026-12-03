@@ -6,6 +6,7 @@ package org.jetbrains.compose.swing.style
 
 import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.RestorePolicy
+import org.jetbrains.compose.swing.util.lerp
 
 /**
  * Sets the horizontal alignment along the x axis, where `0.0` aligns to the left, `0.5` centers, and `1.0` aligns
@@ -38,7 +39,7 @@ public fun SwingComponentStyleScope.alignmentX(value: Float): Unit = AlignmentXP
 public fun SwingComponentStyleScope.alignmentY(value: Float): Unit = AlignmentYProperty.provide(value)
 
 private val AlignmentXProperty =
-    stylePropertyOf(ComponentProperties.alignmentX, restores = RestorePolicy.None)
+    stylePropertyOf(ComponentProperties.alignmentX, restores = RestorePolicy.None, interpolate = ::lerp)
 
 private val AlignmentYProperty =
-    stylePropertyOf(ComponentProperties.alignmentY, restores = RestorePolicy.None)
+    stylePropertyOf(ComponentProperties.alignmentY, restores = RestorePolicy.None, interpolate = ::lerp)
