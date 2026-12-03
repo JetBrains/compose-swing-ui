@@ -35,10 +35,12 @@ dependencies {
     // ScrollState.animateScrollTo and animateScrollBy take the engine's AnimationSpec.
     api(project(":swing-ui-animation-core"))
     api(project(":swing-ui-core"))
+    api(project(":swing-ui-style"))
     compileOnly(libs.jetbrainsAnnotations)
     fixturesImplementation(project(":swing-ui-core")) {
         capabilities { requireFeature("fixtures") }
     }
+    fixturesImplementation(project(":swing-ui-style"))
     testFixturesApi(project(":swing-ui-components")) {
         capabilities { requireFeature("fixtures") }
     }
@@ -58,7 +60,9 @@ dependencies {
     testImplementation(project(":swing-ui-core")) {
         capabilities { requireFeature("fixtures") }
     }
+    testImplementation(project(":swing-ui-style"))
     testImplementation(testFixtures(project(":swing-ui-core")))
+    testImplementation(testFixtures(project(":swing-ui-style")))
     testImplementation(project(":swing-ui-test"))
 }
 

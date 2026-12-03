@@ -12,8 +12,6 @@ import org.jetbrains.compose.swing.RecordingMeasurementLayout
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.layout.Panel
-import org.jetbrains.compose.swing.countTests
-import org.jetbrains.compose.swing.fixtures.style.StyleableFixture
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.layout.parentProtocolOf
@@ -28,14 +26,12 @@ import org.jetbrains.compose.swing.node.CreatedNodeHolder
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.TestCompositionOwner
 import org.jetbrains.compose.swing.node.attachedTo
-import org.jetbrains.compose.swing.rawSwingTests
 import org.jetbrains.compose.swing.test.interaction.assertIsOfType
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.interaction.onChild
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.api.Named
-import org.junit.jupiter.api.TestFactory
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
@@ -368,7 +364,7 @@ internal class StyleNodeTest {
         setContent {
             ProbeContainer(
                 null,
-                {
+                style = {
                     provideNestedStyle(AllComponents) {
                         ProbeThird.provide("all")
                         ProbeFourth.provide("all")
@@ -403,7 +399,7 @@ internal class StyleNodeTest {
     fun aStyleInsertedBeforeTheFirstOneTakesOverAllComponents() = runComposeSwingTest {
         var inserted by mutableStateOf(false)
         setContent {
-            ProbeContainer(null, { provideNestedStyle(AllComponents) { ProbeThird.provide("all") } }) {
+            ProbeContainer(null, style = { provideNestedStyle(AllComponents) { ProbeThird.provide("all") } }) {
                 SwingNode(
                     factory = { StyleProbe("leaf") },
                     modifier =
@@ -681,12 +677,6 @@ internal class StyleNodeTest {
             .assertProperty("later") { second }
         probe.assertWrites(emptyList(), "a state change outside the slots rewrites none of them")
     }
-
-    @TestFactory
-    fun styleableRawSwing() = StyleableFixture.rawSwingTests()
-
-    @TestFactory
-    fun styleableCounts() = StyleableFixture.countTests()
 }
 
 private object DualRoleElement :

@@ -28,6 +28,7 @@ dependencies {
     api(libs.composeRuntime)
     api(libs.jsvg)
     api(project(":swing-ui-core"))
+    api(project(":swing-ui-style"))
     implementation(libs.kotlinxCoroutinesCore)
 
     fixturesImplementation(project(":swing-ui-core")) {
@@ -41,6 +42,7 @@ dependencies {
     testImplementation(libs.mockk)
     testImplementation(kotlin("test"))
     testImplementation(project(":swing-ui-components"))
+    testImplementation(project(":swing-ui-style"))
     testImplementation(project(":swing-ui-test"))
     testImplementation(testFixtures(project(":swing-ui-core")))
 }

@@ -18,8 +18,6 @@ import org.jetbrains.compose.swing.modifier.datatransfer.dropTarget
 import org.jetbrains.compose.swing.modifier.datatransfer.onExportDone
 import org.jetbrains.compose.swing.modifier.interaction.inputVerifier
 import org.jetbrains.compose.swing.modifier.interaction.orderedFocusTraversal
-import org.jetbrains.compose.swing.style.BorderDescriptor
-import org.jetbrains.compose.swing.style.BorderSpec
 import org.jetbrains.compose.swing.style.TestNodeKind
 import org.jetbrains.compose.swing.style.emptyBorder
 import org.jetbrains.compose.swing.style.styleable
@@ -36,6 +34,7 @@ import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.TransferHandler
+import javax.swing.border.EmptyBorder
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -85,11 +84,11 @@ class DirectWriteListenerTest {
             mount = { Label("", modifier = it) },
             writes =
                 listOf(
-                    SwingModifier.property(BorderDescriptor, BorderSpec.Empty(1, 1, 1, 1)) to
+                    SwingModifier.property(TestBorderDescriptor, EmptyBorder(1, 1, 1, 1)) to
                         { assertEquals(Insets(1, 1, 1, 1), it.insets) },
-                    SwingModifier.property(BorderDescriptor, BorderSpec.Empty(2, 2, 2, 2)) to
+                    SwingModifier.property(TestBorderDescriptor, EmptyBorder(2, 2, 2, 2)) to
                         { assertEquals(Insets(2, 2, 2, 2), it.insets) },
-                    SwingModifier.property(BorderDescriptor, BorderSpec.Empty(3, 3, 3, 3)) to
+                    SwingModifier.property(TestBorderDescriptor, EmptyBorder(3, 3, 3, 3)) to
                         { assertEquals(Insets(3, 3, 3, 3), it.insets) },
                 ),
             restoration =

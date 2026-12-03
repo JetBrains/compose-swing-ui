@@ -7,9 +7,6 @@ import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.modifier.appearance.clientProperty
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.style.AllComponents
-import org.jetbrains.compose.swing.style.BorderDescriptor
-import org.jetbrains.compose.swing.style.BorderSpec
-import org.jetbrains.compose.swing.style.border
 import org.jetbrains.compose.swing.style.enabled
 import org.jetbrains.compose.swing.style.size
 import org.jetbrains.compose.swing.style.stylePropertyOf
@@ -20,15 +17,14 @@ import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
-import java.awt.Component
 import java.awt.Dimension
 import javax.swing.JButton
+import javax.swing.JComponent
 import javax.swing.JLabel
-import javax.swing.border.EmptyBorder
+import javax.swing.border.Border
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -124,25 +120,6 @@ class ComponentPropertyTest {
         awaitIdle()
         assertEquals(originalWidth, reads.last())
         onNodeOfType<JLabel>().assertProperty(50) { width }
-    }
-
-    @Test
-    fun aReadReachesTheBorderDeclaredByAnEarlierStyle() = runComposeSwingTest {
-        val earlierBorder = EmptyBorder(2, 2, 2, 2)
-        val overridingBorder = EmptyBorder(4, 4, 4, 4)
-        val reads = mutableListOf<BorderSpec>()
-        setContent {
-            SwingNode(
-                factory = ::JLabel,
-                modifier =
-                    SwingModifier
-                        .styleable { border(earlierBorder) }
-                        .then(PropertySlotReader(BorderDescriptor, reads))
-                        .property(BorderDescriptor, BorderSpec.Instance(overridingBorder)),
-            )
-        }
-        onNodeOfType<JLabel>().assertProperty(overridingBorder) { border }
-        assertSame(earlierBorder, assertIs<BorderSpec.Instance>(reads.last()).resolve())
     }
 
     @Test
@@ -428,31 +405,10 @@ private class SlotContributor(
     override fun hashCode(): Int = 31 * System.identityHashCode(property) + value.hashCode()
 }
 
-private class ReaderNode<V>(
-    private val property: ComponentPropertyDescriptor<*, V>,
-    private val reads: MutableList<V>,
-) : SwingModifier.ComponentNode<Component>(),
-    PropertyModifierNode {
-    override fun ComponentPropertyScope.applyProperties() {
-        reads += get(property)
-    }
-}
-
-/** Records what [ComponentPropertyScope.get] answers for [property] at its position in the modifier. */
-private class PropertySlotReader<V>(
-    private val property: ComponentPropertyDescriptor<*, V>,
-    private val reads: MutableList<V>,
-) : SwingModifier.NodeElement<Component, ReaderNode<V>>() {
-    override val targetType: Class<Component> get() = Component::class.java
-
-    override val declaredValues: Map<String, String> get() = mapOf("property" to property.name)
-
-    override fun create(): ReaderNode<V> = ReaderNode(property, reads)
-
-    override fun update(node: ReaderNode<V>) = Unit
-
-    override fun equals(other: Any?): Boolean =
-        other is PropertySlotReader<*> && property === other.property && reads === other.reads
-
-    override fun hashCode(): Int = 31 * System.identityHashCode(property) + System.identityHashCode(reads)
-}
+/** The border a component draws, as a descriptor of core's own. */
+internal val TestBorderDescriptor =
+    ComponentPropertyDescriptor<JComponent, Border?>(
+        "border",
+        { it.border },
+        { component, value -> component.border = value },
+    )

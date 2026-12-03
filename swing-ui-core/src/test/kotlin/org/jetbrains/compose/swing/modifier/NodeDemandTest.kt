@@ -173,7 +173,7 @@ class NodeDemandTest {
     }
 
     @Test
-    fun stylePropertyDemandAndDetachmentBelongToEachStyle() = runComposeSwingTest {
+    fun anElementDeclaredInAStyleGetsANodeWhateverItsNeedsNodeSays() = runComposeSwingTest {
         val firstNodes = mutableListOf<StyleDemand.Node>()
         val secondNodes = mutableListOf<StyleDemand.Node>()
         val property = stylePropertyOf<StyleDemand> { it }
@@ -188,35 +188,23 @@ class NodeDemandTest {
                         .styleable { property.provide(StyleDemand(true, "second", secondNodes)) },
             )
         }
-        assertTrue(firstNodes.isEmpty())
-        val second = secondNodes.single()
-
-        firstNeeded = true
-        awaitIdle()
         val first = firstNodes.single()
-        firstNeeded = false
-        awaitIdle()
-        assertFalse(first.isAttached)
-        firstValue = "changed while it needs no node"
-        awaitIdle()
-        assertEquals(listOf("first"), first.updates)
+        val second = secondNodes.single()
+        assertTrue(first.isAttached)
+        assertTrue(second.isAttached)
 
         firstNeeded = true
+        firstValue = "changed"
         awaitIdle()
-        val returned = firstNodes.last()
-        assertEquals(2, firstNodes.size)
-        assertEquals(listOf("changed while it needs no node"), returned.updates)
-        firstNeeded = false
-        awaitIdle()
-        assertFalse(returned.isAttached)
-        assertFalse(first.isAttached)
-        assertTrue(second.isAttached)
+
+        assertSame(first, firstNodes.single())
+        assertEquals(listOf("first", "changed"), first.updates)
         assertSame(second, secondNodes.single())
         assertEquals(listOf("second"), second.updates)
     }
 
     @Test
-    fun anEmptyStyleReleasesTheCaptureOfAnElementNeedingNoNode() = runComposeSwingTest {
+    fun anEmptyStyleReleasesTheCaptureOfAnElementDeclaredInIt() = runComposeSwingTest {
         val property = stylePropertyOf<StyleDemand> { it }
         var present by mutableStateOf(true)
         lateinit var capture: WeakReference<MutableList<StyleDemand.Node>>
@@ -234,12 +222,12 @@ class NodeDemandTest {
             )
         }
         awaitIdle()
-        assertTrue(checkNotNull(capture.get()).isEmpty())
+        assertEquals(1, checkNotNull(capture.get()).size)
 
         present = false
         awaitIdle()
 
-        assertTrue(isCollected(capture), "the empty style releases the capture of the element needing no node")
+        assertTrue(isCollected(capture), "the empty style releases the capture of the element it declared")
     }
 
     @Test

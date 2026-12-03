@@ -39,20 +39,15 @@ import org.jetbrains.compose.swing.modifier.interaction.orderedFocusTraversal
 import org.jetbrains.compose.swing.modifier.keyboard.onKeyStroke
 import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
 import org.jetbrains.compose.swing.modifier.listener.mouseListener
-import org.jetbrains.compose.swing.modifier.listener.propertyChangeListener
 import org.jetbrains.compose.swing.modifier.property
-import org.jetbrains.compose.swing.modifier.visitDeclaredNodes
 import org.jetbrains.compose.swing.node.SwingComponentNode
-import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.setContent
-import org.jetbrains.compose.swing.style.StyleNode
 import org.jetbrains.compose.swing.style.SwingStyle
 import org.jetbrains.compose.swing.style.background
 import org.jetbrains.compose.swing.style.stylePropertyOf
 import org.jetbrains.compose.swing.test.ComposeSwingTest
 import org.jetbrains.compose.swing.test.interaction.assertProperty
-import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import java.awt.BorderLayout
 import java.awt.Color
@@ -62,7 +57,6 @@ import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.KeyStroke
 import javax.swing.TransferHandler
-import javax.swing.UIManager
 import javax.swing.border.LineBorder
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -127,77 +121,6 @@ class ModifierInspectionTest {
             mapOf("name" to "second"),
             "and follows the composition onto what a later pass declares",
         ) { valuesOf("name") }
-    }
-
-    @Test
-    fun aComponentDeclaredWithNoModifierUnderNoPublisherCarriesNoStyleSlot() = runComposeSwingTest {
-        isDebugInspectorInfoEnabled = true
-        setContent { Label(text = "hello") }
-
-        val label = onNodeOfType<JLabel>()
-        label.assertTextEquals("hello")
-        label.assertProperty(
-            emptyList<String>(),
-            "a modifier-free label under no publisher carries no style slot in its inspected chain",
-        ) { declaredChain().map { it.first } }
-        label.assertProperty(
-            false,
-            "and installs no style node, whatever the inspected chain filters out",
-        ) { holdsStyleNode() }
-    }
-
-    @Test
-    fun aProviderAddedAndRemovedInstallsAndUninstallsTheStyleNodeOfEachLabelBelowIt() = runComposeSwingTest {
-        isDebugInspectorInfoEnabled = true
-        var providing by mutableStateOf(false)
-        var color by mutableStateOf(Color.RED)
-        val backgroundWrites = mutableListOf<Any?>()
-        setContent {
-            Panel(style = { if (providing) provideNestedStyle(Labels) { background(color) } }) {
-                Label(
-                    "first",
-                    modifier = SwingModifier.propertyChangeListener("background") { backgroundWrites += it.newValue },
-                )
-                Label("second")
-            }
-        }
-        val original = UIManager.getColor("Label.background")
-        val texts = listOf("first", "second")
-
-        fun assertLabels(
-            styled: Boolean,
-            background: Color,
-            message: String,
-        ) = texts.forEach { text ->
-            onNodeWithText(text).apply {
-                assertProperty(styled, message) { holdsStyleNode() }
-                assertProperty(background, message) { this.background }
-            }
-        }
-
-        assertLabels(styled = false, original, "no provider installs no style node and leaves each label unstyled")
-
-        providing = true
-        awaitIdle()
-        assertLabels(styled = true, Color.RED, "a provider installs one and styles each label below it")
-
-        color = Color.BLUE
-        awaitIdle()
-        assertLabels(styled = true, Color.BLUE, "a state the provided style reads resolves it again")
-
-        providing = false
-        awaitIdle()
-        assertLabels(styled = false, original, "removing the provider uninstalls it and restores each label")
-
-        backgroundWrites.clear()
-        color = Color.GREEN
-        awaitIdle()
-        assertEquals(emptyList(), backgroundWrites, "a state the removed style read writes nothing")
-        assertLabels(styled = false, original, "and leaves each label restored")
-
-        providing = true
-        awaitIdle()
-        assertLabels(styled = true, Color.GREEN, "adding it again installs it again with the current state")
     }
 
     @Test
@@ -673,12 +596,6 @@ private fun ComposeSwingTest.declaredBy(
 /** The chain this component carries, as the name and values each element reports. */
 private fun Component.declaredChain(): List<Pair<String, Map<String, Any?>>> =
     elementsOf(declaringNode().modifier).map { it.name to it.declaredValues }
-
-private fun Component.holdsStyleNode(): Boolean {
-    var found = false
-    (declaringNode() as SwingNodeHolder<*>).visitDeclaredNodes { if (it is StyleNode) found = true }
-    return found
-}
 
 private fun Component.declaringNode(): SwingComponentNode<*> =
     assertNotNull(findDeclaringGroup()?.node as? SwingComponentNode<*>, "no composition declared $this")

@@ -41,6 +41,16 @@ public fun <N> N.invalidateProperties() where N : SwingModifier.Node, N : Proper
     checkNotNull(holder.modifierState).invalidateProperties(holder)
 }
 
+/**
+ * Whether this node's attached component accepts [property]: its target type and its descriptor predicate.
+ *
+ * @throws IllegalStateException if this node is not attached.
+ */
+public fun SwingModifier.Node.acceptsProperty(property: ComponentPropertyDescriptor<*, *>): Boolean {
+    val holder = checkNotNull(holder) { "Node is not attached" }
+    return property.handlesComponent(holder.component.javaClass)
+}
+
 internal fun SwingModifierState.invalidateProperties(holder: SwingNodeHolder<*>) {
     propertySlots().invalidate()
     holder.owner?.onRequestPropertyUpdate(holder)

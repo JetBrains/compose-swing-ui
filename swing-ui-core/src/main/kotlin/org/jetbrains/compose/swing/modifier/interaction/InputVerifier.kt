@@ -27,7 +27,7 @@ import javax.swing.JComponent
  *
  * A component whose gate must be bypassed - a Cancel button, which has to activate whatever the focused
  * field holds - sets
- * [verifyInputWhenFocusTarget][org.jetbrains.compose.swing.style.verifyInputWhenFocusTarget] `false` in its
+ * `verifyInputWhenFocusTarget` `false` in its
  * style instead. Removing this modifier puts back the verifier the component carried before it was applied.
  *
  * @param verify read live, so a fresh lambda each recomposition takes effect immediately.

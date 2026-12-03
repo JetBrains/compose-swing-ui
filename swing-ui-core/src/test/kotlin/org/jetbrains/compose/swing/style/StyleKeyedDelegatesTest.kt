@@ -56,7 +56,7 @@ class StyleKeyedDelegatesTest {
     }
 
     @Test
-    fun aRemovedFirstElementOfTwoOfOneClassKeepsTheFirstNodeForTheSecondElement() = runComposeSwingTest {
+    fun aRemovedFirstElementOfTwoOfOneClassKeepsTheNodeOfTheSecondElement() = runComposeSwingTest {
         var withFirst by mutableStateOf(true)
         val log = ArrayList<String>()
         val attachA = { value: String, _: JLabel -> log += "bind:a=$value" }
@@ -82,7 +82,7 @@ class StyleKeyedDelegatesTest {
         withFirst = false
         awaitIdle()
 
-        assertEquals(listOf("unbind:b=2", "unbind:a=1", "bind:b=2"), log)
+        assertEquals(listOf("unbind:a=1"), log)
     }
 
     @Test

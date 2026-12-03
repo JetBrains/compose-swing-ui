@@ -210,7 +210,7 @@ internal class StyleCostTest {
                 "third"
             }
         setContent {
-            ProbeContainer("parent", if (providing) parentStyle else SwingStyle) {
+            ProbeContainer("parent", style = if (providing) parentStyle else SwingStyle) {
                 SwingNode(
                     factory = { StyleProbe("target") },
                     modifier =
@@ -409,7 +409,7 @@ internal class StyleCostTest {
             }
         setContent {
             readPass(pass)
-            ProbeContainer("container", containerStyle) {
+            ProbeContainer("container", style = containerStyle) {
                 SwingNode(
                     factory = { StyleProbe("leaf") },
                     modifier =
@@ -455,10 +455,10 @@ internal class StyleCostTest {
             }
         val leafStyle = SwingStyle<ProbeScope> { leafRuns++ }
         setContent {
-            val content = remember { movableContentOf { ProbeLeaf("moved", leafStyle, NestedProbe) } }
-            ProbeContainer(null, containerStyle) {
+            val content = remember { movableContentOf { ProbeLeaf("moved", style = leafStyle, kind = NestedProbe) } }
+            ProbeContainer(null, style = containerStyle) {
                 if (first) content()
-                ProbeLeaf("fixed", leafStyle, NestedProbe)
+                ProbeLeaf("fixed", style = leafStyle, kind = NestedProbe)
                 if (!first) content()
             }
         }
@@ -565,7 +565,7 @@ internal class StyleCostTest {
             }
         setContent {
             SideEffect { compositions++ }
-            ProbeLeaf("probe", style, kind)
+            ProbeLeaf("probe", style = style, kind = kind)
         }
         onProbe("probe").assertWrites(listOf("first=fixed", "second=light"))
         val composed = compositions
@@ -599,10 +599,10 @@ internal class StyleCostTest {
             }
         val bystanderStyle = SwingStyle<ProbeScope> { ProbeSecond.provide("own style") }
         setContent {
-            ProbeContainer(null, if (dark) darkStyle else light) {
+            ProbeContainer(null, style = if (dark) darkStyle else light) {
                 repeat(descendants) { index ->
-                    ProbeLeaf("consumer $index", SwingStyle, consumerKind)
-                    ProbeLeaf("bystander $index", bystanderStyle, bystanderKind)
+                    ProbeLeaf("consumer $index", style = SwingStyle, kind = consumerKind)
+                    ProbeLeaf("bystander $index", style = bystanderStyle, kind = bystanderKind)
                 }
             }
         }
@@ -633,7 +633,7 @@ internal class StyleCostTest {
                 applyNestedStyle(Probes)
             }
         setContent {
-            ProbeContainer(null, case.provider) { ProbeLeaf("leaf", SwingStyle, kind) }
+            ProbeContainer(null, style = case.provider) { ProbeLeaf("leaf", style = SwingStyle, kind = kind) }
         }
         onProbe("leaf").assertWrites(listOf(case.expectedWrite))
         assertEquals(1, resolves, "the container's first publish does not resolve the descendant again")
@@ -654,8 +654,8 @@ internal class StyleCostTest {
             }
         setContent {
             CompositionLocalProvider(LocalTone provides tone) {
-                ProbeLeaf("reader", SwingStyle, readerKind)
-                ProbeLeaf("bystander", SwingStyle, bystanderKind)
+                ProbeLeaf("reader", style = SwingStyle, kind = readerKind)
+                ProbeLeaf("bystander", style = SwingStyle, kind = bystanderKind)
             }
         }
         onProbe("reader").assertProperty("light") { first }

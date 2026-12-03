@@ -15,6 +15,7 @@ import org.jetbrains.compose.swing.core.OnDemandComposition
 import org.jetbrains.compose.swing.layout.ParentLayoutNode
 import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
+import org.jetbrains.compose.swing.layout.invalidateParentLayout
 import org.jetbrains.compose.swing.layout.parentProtocolOf
 import org.jetbrains.compose.swing.modifier.DeclaredNodesListener
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -348,6 +349,30 @@ class ParentLayoutNodeTest {
             declaresAgain(SwingModifier.then(RecordingLayoutNodeElement("b", events))),
             "a layout-node write must reach the parent even when its component node does not auto-invalidate",
         )
+        owner.dispose()
+    }
+
+    @Test
+    fun invalidatingTheParentLayoutOutsideAPassDeclaresToTheParentAgainWhileAttachedOnly() = runSwingTest {
+        val owner = TestCompositionOwner()
+        val layout = RecordingMeasurementLayout()
+        val root = JPanel(layout)
+        val child = CreatedNodeHolder(ListenerButton()).attachedTo(owner)
+        root.add(child.component)
+        child.declaration.attachedUnder(root, child.declaration.checkAttachableUnder(root))
+        var node: RecordingLayoutNode? = null
+        val events = mutableListOf<String>()
+        child.applyModifierDiff(SwingModifier.then(RecordingLayoutNodeElement("a", events, onAttach = { node = it })))
+        val attached = checkNotNull(node)
+        val declared = layout.declarations.size
+
+        attached.invalidateParentLayout()
+        val declaredAfterInvalidation = layout.declarations.size
+        child.applyModifierDiff(SwingModifier)
+        attached.invalidateParentLayout()
+
+        assertEquals(declared + 1, declaredAfterInvalidation)
+        assertEquals(declaredAfterInvalidation + 1, layout.declarations.size, "only the removal declared")
         owner.dispose()
     }
 

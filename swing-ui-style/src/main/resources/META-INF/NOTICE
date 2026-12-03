@@ -1,0 +1,14 @@
+compose-swing-ui :: swing-ui-style
+
+This module contains source code copied and adapted from the Android Open Source
+Project's Jetpack Compose foundation library, redistributed under the Apache
+License, Version 2.0.
+
+  Original: androidx.compose.foundation:foundation 1.13.0
+            (androidx commit ac6d2ce3d991b07d9b981d616bddc6d3ab461eab)
+  Copyright The Android Open Source Project
+
+See per-file headers for which upstream file each source or test was adapted from,
+and for original copyright years.
+
+A copy of the Apache License 2.0 is in the repository root LICENSE file.

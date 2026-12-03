@@ -29,6 +29,7 @@ dependencies {
     // @FloatRange on public declarations, mirroring upstream ui and foundation's api dependency.
     api(libs.androidxAnnotation)
     api(project(":swing-ui-core"))
+    api(project(":swing-ui-style"))
 
     // Fixtures the animation module's tests reuse.
     fixturesImplementation(project(":swing-ui-core")) {
@@ -38,6 +39,7 @@ dependencies {
     testFixturesImplementation(kotlin("test"))
     testFixturesImplementation(testFixtures(project(":swing-ui-core")))
     testFixturesImplementation(project(":swing-ui-components"))
+    testFixturesImplementation(project(":swing-ui-style"))
     testFixturesImplementation(project(":swing-ui-test"))
 
     testImplementation(kotlin("test"))
@@ -45,6 +47,7 @@ dependencies {
     testImplementation(libs.mockk)
     testImplementation(testFixtures(project(":swing-ui-core")))
     testImplementation(project(":swing-ui-components"))
+    testImplementation(project(":swing-ui-style"))
     testImplementation(project(":swing-ui-test"))
     testImplementation(project(":swing-ui-foundation")) {
         capabilities { requireFeature("fixtures") }

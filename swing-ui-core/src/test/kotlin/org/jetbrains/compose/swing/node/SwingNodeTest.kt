@@ -217,20 +217,6 @@ class SwingNodeTest {
     }
 
     @Test
-    fun aStyleKindRequiringANarrowerTypeThanTheComponentIsRejectedWithNoPublisher() {
-        val kind = SwingStyleKind<ComponentStyleScope, Unit>({ base, _ -> base }, SwingStyle, JLabel::class.java)
-        val failure =
-            assertFailsWith<IllegalStateException> {
-                runComposeSwingTest {
-                    setContent {
-                        SwingNode(factory = { JPanel() }, modifier = SwingModifier.styleable(kind, SwingStyle))
-                    }
-                }
-            }
-        assertTrue("JLabel" in failure.message.orEmpty())
-    }
-
-    @Test
     fun theModifierIsAppliedAfterTheUpdateBlockOnBothOverloads() = runComposeSwingTest {
         var color by mutableStateOf(Color.BLUE)
         setContent {

@@ -234,6 +234,22 @@ class DeclaredNodesTest {
     }
 
     @Test
+    fun invalidatingDeclaredNodesOutsideAPassHandsTheNodesOverAgainAndANodeThatLeftHandsNothing() = runSwingTest {
+        val owner = TestCompositionOwner()
+        val child = attachedChild(owner, ListeningPanel())
+        val additive = Additive("a", autoInvalidates = false)
+        child.applyModifierDiff(SwingModifier.then(additive).then(Layout("l")))
+        val node = additive.created.single()
+
+        node.invalidateDeclaredNodes()
+        child.applyModifierDiff(SwingModifier.then(Layout("l")))
+        node.invalidateDeclaredNodes()
+
+        assertEquals(listOf(listOf("a", "l"), listOf("a", "l"), listOf("l")), child.component.received)
+        owner.dispose()
+    }
+
+    @Test
     fun structuralChangesHandOverNodesThatDoNotAutoInvalidate() {
         val owner = TestCompositionOwner()
         val child = attachedChild(owner, ListeningPanel())

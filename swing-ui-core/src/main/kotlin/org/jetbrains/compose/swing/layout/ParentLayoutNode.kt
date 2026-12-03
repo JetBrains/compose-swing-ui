@@ -1,6 +1,7 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.layout
 
+import org.jetbrains.compose.swing.core.checkEventDispatchThread
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import java.awt.Component
 
@@ -45,4 +46,12 @@ public abstract class ParentLayoutNode :
      * additivity. The node's parent protocol and inheritability agree with it.
      */
     public open val parentLayoutElement: ParentLayoutElement get() = this
+}
+
+/**
+ * Makes the measuring parent read this node again, where it reads it. Does nothing while this node is not attached.
+ */
+public fun ParentLayoutNode.invalidateParentLayout() {
+    checkEventDispatchThread()
+    holder?.declaration?.delegated?.updated(this)
 }

@@ -59,6 +59,7 @@ dependencies {
     testImplementation(kotlin("test"))
     testImplementation(project(":swing-ui-components"))
     testImplementation(testFixtures(project(":swing-ui-components")))
+    testImplementation(testFixtures(project(":swing-ui-style")))
     testImplementation(project(":swing-ui-core")) {
         capabilities { requireFeature("fixtures") }
     }
@@ -82,7 +83,7 @@ publishing {
         pom {
             name.set("compose-swing-ui-core")
             description.set(
-                "Core runtime for compose-swing-ui: nodes, composition, windows, layout, generic modifiers and styles.",
+                "Core runtime for compose-swing-ui: nodes, composition, windows, layout, and generic modifiers.",
             )
         }
     }

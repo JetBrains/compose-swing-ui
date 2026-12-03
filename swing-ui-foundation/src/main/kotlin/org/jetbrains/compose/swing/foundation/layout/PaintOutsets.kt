@@ -149,6 +149,8 @@ private data class PaintOutsetsElement(
 internal class PaintOutsetsNode(
     var outsets: PaintOutsets,
 ) : LayoutModifierNode() {
+    override val key: Any get() = PaintOutsetsElement::class.java
+
     override val inheritable: Boolean get() = true
 
     /** The insets [excess] asks [outsets] with, set anew for each ask. */

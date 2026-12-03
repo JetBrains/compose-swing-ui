@@ -5,6 +5,7 @@ import org.jetbrains.compose.swing.animation.core.fixtures.swingUiAnimationCoreF
 import org.jetbrains.compose.swing.animation.fixtures.swingUiAnimationFixtures
 import org.jetbrains.compose.swing.fixtures.ComposableFixture
 import org.jetbrains.compose.swing.fixtures.components.swingUiComponentsFixtures
+import org.jetbrains.compose.swing.fixtures.style.swingUiStyleFixtures
 import org.jetbrains.compose.swing.fixtures.swingUiCoreFixtures
 import org.jetbrains.compose.swing.foundation.fixtures.swingUiFoundationFixtures
 import org.jetbrains.compose.swing.runSwingTest
@@ -35,6 +36,7 @@ internal object BenchmarkParameters {
             addAll(swingUiCoreFixtures)
             addAll(swingUiComponentsFixtures)
             addAll(swingUiFoundationFixtures)
+            addAll(swingUiStyleFixtures)
             addAll(swingUiAnimationCoreFixtures)
             addAll(swingUiAnimationFixtures)
             addAll(swingUiSvgFixtures)

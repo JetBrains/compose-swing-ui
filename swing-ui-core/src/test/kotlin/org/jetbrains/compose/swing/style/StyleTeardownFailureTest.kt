@@ -366,7 +366,7 @@ class StyleTeardownFailureTest {
         var ancestor by mutableStateOf("before")
         val failure = IllegalStateException("Style block failed")
         setContent {
-            ProbeContainer(null, { InheritedFirst.provide(ancestor) }) {
+            ProbeContainer(null, style = { InheritedFirst.provide(ancestor) }) {
                 SwingNode(
                     factory = { StyleProbe("failing") },
                     modifier =
@@ -376,7 +376,7 @@ class StyleTeardownFailureTest {
                                 if (phase == "fail") throw failure
                             },
                 )
-                ProbeLeaf("independent", { ProbeSecond.provide(phase) }, PlainProbe)
+                ProbeLeaf("independent", style = { ProbeSecond.provide(phase) }, kind = PlainProbe)
             }
         }
         onProbe("failing").assertProperty("before") { first }.assertProperty("caller") { second }
@@ -569,7 +569,7 @@ private class FailOnceInset(
 
     override val inheritable: Boolean get() = true
 
-    override fun create(): InsetNode = InsetNode(0)
+    override fun create(): InsetNode = InsetNode(0, FailOnceInset::class.java)
 
     override fun update(node: InsetNode) {
         check(!armed.getAndSet(false)) { "The update failed" }
@@ -602,6 +602,7 @@ private class UpdateFailingLayout(
     override fun hashCode(): Int = System.identityHashCode(failure)
 
     class Node : ParentLayoutNode() {
+        override val key: Any get() = UpdateFailingLayout::class.java
         override val parentProtocol: ParentProtocol<*> get() = MeasuringParent
     }
 }

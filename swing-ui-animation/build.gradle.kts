@@ -50,6 +50,7 @@ dependencies {
     }
     testImplementation(testFixtures(project(":swing-ui-animation-core")))
     testImplementation(project(":swing-ui-components"))
+    testImplementation(project(":swing-ui-style"))
     testImplementation(testFixtures(project(":swing-ui-core")))
     testImplementation(testFixtures(project(":swing-ui-foundation")))
     testImplementation(project(":swing-ui-test"))

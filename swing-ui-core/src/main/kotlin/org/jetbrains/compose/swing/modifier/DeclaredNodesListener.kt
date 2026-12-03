@@ -1,6 +1,10 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
+@file:JvmMultifileClass
+@file:JvmName("SwingModifierKt")
+
 package org.jetbrains.compose.swing.modifier
 
+import org.jetbrains.compose.swing.core.checkEventDispatchThread
 import org.jetbrains.compose.swing.node.SwingComponentNode
 import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.node.runReportingUncaught
@@ -61,4 +65,13 @@ internal fun SwingNodeHolder<*>.notifyDeclaredNodes(hadNodes: Boolean) {
 internal fun SwingNodeHolder<*>.markDeclaredNodesChanged() {
     val state = modifierState ?: return
     if (owner?.updateBatch?.markDeclaredNodesChanged(state) != true) notifyDeclaredNodes(state.hasAttachedNodes)
+}
+
+/**
+ * Gives this component's declared nodes to its declared-nodes listener again: at once outside a property update,
+ * and where the update ends inside one. Does nothing while this node is not attached.
+ */
+public fun SwingModifier.Node.invalidateDeclaredNodes() {
+    checkEventDispatchThread()
+    holder?.markDeclaredNodesChanged()
 }
