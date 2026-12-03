@@ -1875,6 +1875,76 @@ SwingNode(
 </tbody>
 </table>
 
+### SwingNodeUpdateIgnoresValue
+
+A composable is a function of its parameters and the snapshot state it reads. When one of them changes, Compose calls it again, and each `set` block in a node's `update` applies its value to the component when that value differs from the one before. A block that never reads its value uses the value only to say that something changed, and takes what it shows from somewhere else. The component then depends on input that goes around Compose, and is right only while the signal and that input change together. Pass `set` the value the component shows and apply it in the block. Work that cannot take a value reads the state where it runs, so the snapshot system records the read. See [Writing components](CUSTOM-COMPONENTS.md).
+
+<!--- INCLUDE example-SwingNodeUpdateIgnoresValue-reported\.kt
+class StatusModel {
+    var status by mutableStateOf("")
+}
+
+// Stands for a library's own status widget.
+class StatusView : JLabel()
+
+@Composable
+fun StatusBanner(model: StatusModel, revision: Int, modifier: SwingModifier = SwingModifier) {
+-->
+
+<!--- INCLUDE example-SwingNodeUpdateIgnoresValue-instead\.kt
+class StatusModel {
+    var status by mutableStateOf("")
+}
+
+// Stands for a library's own status widget.
+class StatusView : JLabel()
+
+@Composable
+fun StatusBanner(model: StatusModel, modifier: SwingModifier = SwingModifier) {
+-->
+
+<!--- SUFFIX example-SwingNodeUpdateIgnoresValue-(?:reported|instead)\.kt
+}
+-->
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x26A0;&#xFE0F; Warning</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+SwingNode(
+    factory = { StatusView() },
+    modifier = modifier,
+    update = {
+        // The revision only says that the status changed.
+        set(revision) { text = model.status }
+    },
+)
+```
+
+<!--- KNIT reported/example-SwingNodeUpdateIgnoresValue-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+SwingNode(
+    factory = { StatusView() },
+    modifier = modifier,
+    update = {
+        set(model.status) { text = it }
+    },
+)
+```
+
+<!--- KNIT example-SwingNodeUpdateIgnoresValue-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
+
 ### SwingNodeUpdateRepeatsInvalidation
 
 The rule reports extra `revalidate`, `invalidate` or `repaint` calls in a node updater when the setters in that block already request the same work. Changing a `JComponent`'s font requests both layout and repaint. Changing a `JTextField`'s column count only invalidates the field, so keep the `revalidate()` call that schedules layout. See [Updating a value the constructor applied](CUSTOM-COMPONENTS.md#updatevalue------for-what-the-constructor-already-applied).

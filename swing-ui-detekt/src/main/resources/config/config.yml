@@ -143,6 +143,9 @@ compose-swing-core:
     active: true
   SwingNodeUpdateConditionalCall:
     active: true
+  SwingNodeUpdateIgnoresValue:
+    active: true
+    severity: warning
   SwingNodeUpdateRepeatsInvalidation:
     active: true
     severity: info

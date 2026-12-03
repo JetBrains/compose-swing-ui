@@ -56,6 +56,7 @@ import org.jetbrains.compose.swing.rules.core.node.SwingNodeFactoryReadsDeclared
 import org.jetbrains.compose.swing.rules.core.node.SwingNodeFactoryReusesComponent
 import org.jetbrains.compose.swing.rules.core.node.SwingNodeMixedWithContent
 import org.jetbrains.compose.swing.rules.core.node.SwingNodeUpdateConditionalCall
+import org.jetbrains.compose.swing.rules.core.node.SwingNodeUpdateIgnoresValue
 import org.jetbrains.compose.swing.rules.core.node.SwingNodeUpdateRepeatsInvalidation
 import org.jetbrains.compose.swing.rules.core.node.SwingNodeUpdateStoresCallback
 import org.jetbrains.compose.swing.rules.core.node.SwingNodeUpdateWritesComponentPart
@@ -176,6 +177,7 @@ public object ComposeSwingRuleSets {
                     SwingNodeFactoryReusesComponent,
                     SwingNodeMixedWithContent,
                     SwingNodeUpdateConditionalCall,
+                    SwingNodeUpdateIgnoresValue,
                     SwingNodeUpdateRepeatsInvalidation,
                     SwingNodeUpdateStoresCallback,
                     SwingNodeUpdateWritesComponentPart,

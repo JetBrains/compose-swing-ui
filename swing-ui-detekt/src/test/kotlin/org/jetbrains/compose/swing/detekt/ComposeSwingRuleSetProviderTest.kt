@@ -111,6 +111,7 @@ class ComposeSwingRuleSetProviderTest {
                     "SwingNodeFactoryReusesComponent",
                     "SwingNodeMixedWithContent",
                     "SwingNodeUpdateConditionalCall",
+                    "SwingNodeUpdateIgnoresValue",
                     "SwingNodeUpdateRepeatsInvalidation",
                     "SwingNodeUpdateStoresCallback",
                     "SwingNodeUpdateWritesComponentPart",

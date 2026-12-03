@@ -139,6 +139,7 @@ class ComposeSwingRuleCatalogTest {
                     "SwingModifierFactoryExtensionFunction",
                     "SwingModifierFactoryReturnType",
                     "SwingModifierWithoutDefault",
+                    "SwingNodeUpdateIgnoresValue",
                     "SwingNodeUpdateWritesComponentPart",
                     "SwingStyleWithoutDefault",
                     "SynchronousRecursiveValidation",
