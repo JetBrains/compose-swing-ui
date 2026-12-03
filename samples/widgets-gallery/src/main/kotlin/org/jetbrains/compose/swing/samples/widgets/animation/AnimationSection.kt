@@ -50,6 +50,7 @@ internal fun AnimationSection() {
         SpringMarkerCard()
         InfinitePulseCard()
         AnimatedColorCard()
+        AnimatedStyleCard()
     }
 }
 

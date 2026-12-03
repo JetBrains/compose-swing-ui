@@ -71,7 +71,7 @@ public fun ComponentStyleScope.maximumSize(
 
 /**
  * Sets the component's actual size to [width] by [height], like `setSize`. A layout manager overrides
- * this on its next layout pass, so it takes effect for components positioned by themselves - those in
+ * this on its next layout, so it takes effect for components positioned by themselves - those in
  * a null layout or a `JLayeredPane`. To influence a managed layout, use [preferredSize], [minimumSize],
  * or [maximumSize] instead.
  *
@@ -105,7 +105,7 @@ public fun ComponentStyleScope.size(size: Dimension): Unit = SizeProperty.provid
  * compose.
  *
  * @param width the width; the height written with it is the one the component holds when the
- *   write runs - whatever the last declaration or layout pass left there.
+ *   write runs - whatever the last declaration or layout left there.
  * @see java.awt.Component.setSize
  */
 public fun ComponentStyleScope.width(width: Int): Unit = WidthProperty.provide(width)
@@ -116,19 +116,20 @@ public fun ComponentStyleScope.width(width: Int): Unit = WidthProperty.provide(w
  * compose.
  *
  * @param height the height; the width written with it is the one the component holds when the
- *   write runs - whatever the last declaration or layout pass left there.
+ *   write runs - whatever the last declaration or layout left there.
  * @see java.awt.Component.setSize
  */
 public fun ComponentStyleScope.height(height: Int): Unit = HeightProperty.provide(height)
 
-private val PreferredSizeProperty = stylePropertyOf(ComponentProperties.preferredSize)
+private val PreferredSizeProperty =
+    stylePropertyOf(ComponentProperties.preferredSize, interpolate = DimensionInterpolation)
 
-private val MinimumSizeProperty = stylePropertyOf(ComponentProperties.minimumSize)
+private val MinimumSizeProperty = stylePropertyOf(ComponentProperties.minimumSize, interpolate = DimensionInterpolation)
 
-private val MaximumSizeProperty = stylePropertyOf(ComponentProperties.maximumSize)
+private val MaximumSizeProperty = stylePropertyOf(ComponentProperties.maximumSize, interpolate = DimensionInterpolation)
 
-private val SizeProperty = stylePropertyOf(ComponentProperties.size)
+private val SizeProperty = stylePropertyOf(ComponentProperties.size, interpolate = DimensionInterpolation)
 
-private val WidthProperty = stylePropertyOf(ComponentProperties.width)
+private val WidthProperty = stylePropertyOf(ComponentProperties.width, interpolate = SizeInterpolation)
 
-private val HeightProperty = stylePropertyOf(ComponentProperties.height)
+private val HeightProperty = stylePropertyOf(ComponentProperties.height, interpolate = SizeInterpolation)

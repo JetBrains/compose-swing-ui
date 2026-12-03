@@ -33,6 +33,7 @@ kotlin {
 
 dependencies {
     api(libs.composeRuntime)
+    api(project(":swing-ui-animation-core"))
     api(project(":swing-ui-core"))
     fixturesImplementation(project(":swing-ui-components"))
     fixturesImplementation(project(":swing-ui-core")) {

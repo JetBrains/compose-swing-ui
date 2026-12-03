@@ -35,21 +35,30 @@ internal class StyleDelegates(
      *
      * @param elements the node elements the style declares.
      * @param layout the layout elements the style declares.
+     * @return the first failure of creating, delegating or updating a node, with the later ones suppressed on it, or
+     *   `null`; the delegates are as far up to date as they could be. A failure of undelegating one is thrown instead,
+     *   with that one suppressed on it.
      */
     fun update(
         elements: List<SwingModifier.NodeElement<*, *>>,
         layout: List<ParentLayoutElement>,
-    ) {
+    ): Throwable? {
         // An update that did not end leaves its entries unsure of what they took, so each takes its element again.
         if (updating == Updating.Unended) entries.forEach { it.retake = true }
         updating = Updating.Unended
         val wanted = ArrayList<Declared>(elements.size + layout.size)
         elements.forEach { wanted.add(Declared(StyleTarget(it), it)) }
         layout.forEach { wanted.add(Declared(LayoutElementKey(it.key), it)) }
-        var failure = attempt(null) { removeDeparted(wanted) }
-        failure = attempt(failure) { bringUpToDate(wanted) }
-        failure?.let { throw it }
+        var teardown = attempt(null) { removeDeparted(wanted) }
+        val displaced = displace(wanted)
+        displaced.failure?.let { thrown -> teardown = teardown?.also { it.addSuppressed(thrown) } ?: thrown }
+        val deferred = attempt(null) { bringUpToDate(wanted, displaced) }
+        teardown?.let { thrown ->
+            deferred?.let(thrown::addSuppressed)
+            throw thrown
+        }
         updating = Updating.Ended
+        return deferred
     }
 
     /** Whether the last [update] ended, or is in flight or ended with a throw, which leaves the next to retake. */
@@ -91,24 +100,46 @@ internal class StyleDelegates(
         failure?.let { throw it }
     }
 
-    private fun bringUpToDate(wanted: List<Declared>) {
-        val moved = firstMoved(wanted)
+    /** The entries [displace] took out of their places, by key, and the failure of undelegating them. */
+    private class DisplacedEntries(
+        val moved: Int,
+        val byKey: Map<DelegateKey, MutableList<Entry>>,
+        val failure: Throwable?,
+    )
+
+    /**
+     * Undelegates, last first, the entries from the first position where the delegates are not the next declared one,
+     * or all of them if there is none.
+     */
+    private fun displace(wanted: List<Declared>): DisplacedEntries {
+        val limit = minOf(entries.size, wanted.size)
+        var moved = 0
+        while (moved < limit && entries[moved].isNext(wanted[moved])) moved++
         var failure: Throwable? = null
-        val displaced = entries.subList(moved, entries.size).groupBy { it.key }.mapValues { it.value.toMutableList() }
+        val byKey = entries.subList(moved, entries.size).groupBy { it.key }.mapValues { it.value.toMutableList() }
         entries.subList(moved, entries.size).asReversed().forEach { entry ->
             if (entry.linked) failure = attempt(failure) { release(entry) }
         }
+        entries = ArrayList(entries.subList(0, moved))
+        return DisplacedEntries(moved, byKey, failure)
+    }
+
+    private fun bringUpToDate(
+        wanted: List<Declared>,
+        displaced: DisplacedEntries,
+    ) {
+        var failure: Throwable? = null
         val next = ArrayList<Entry>(wanted.size)
-        next.addAll(entries.subList(0, moved))
+        next.addAll(entries)
         entries = next
         for (index in wanted.indices) {
             val declared = wanted[index]
             failure =
                 attempt(failure) {
-                    if (index < moved) {
+                    if (index < displaced.moved) {
                         next[index].refresh(declared.element)
                     } else {
-                        val kept = displaced[declared.key]?.removeFirstOrNull()
+                        val kept = displaced.byKey[declared.key]?.removeFirstOrNull()
                         val entry = kept ?: create(declared)
                         next.add(entry)
                         adopt(entry)
@@ -117,14 +148,6 @@ internal class StyleDelegates(
                 }
         }
         failure?.let { throw it }
-    }
-
-    /** The first position at which the delegates are not the next declared one, or the size of the kept ones. */
-    private fun firstMoved(wanted: List<Declared>): Int {
-        val limit = minOf(entries.size, wanted.size)
-        var index = 0
-        while (index < limit && entries[index].isNext(wanted[index])) index++
-        return index
     }
 
     private fun adopt(entry: Entry) {
@@ -274,10 +297,10 @@ private inline fun attempt(
 }
 
 /** Names what a style declares among its delegates: a node element by its target, a layout element by its key. */
-internal sealed interface DelegateKey
+internal sealed interface DelegateKey : AnimationKey
 
 /**
- * Names the node element a style declares among the delegated keys. Two elements name one target when
+ * Names the node element a style declares among the delegated and animated keys. Two elements name one target when
  * they are of one class and, where an element's name is one of its declared values, have that name and every other
  * declared value in common, as two client properties do by their key; otherwise the class alone names the target.
  */

@@ -5,6 +5,7 @@
 package org.jetbrains.compose.swing.style
 
 import org.jetbrains.compose.swing.modifier.ComponentProperties
+import org.jetbrains.compose.swing.util.lerp
 import java.awt.Point
 import java.awt.Rectangle
 
@@ -27,7 +28,7 @@ public fun ComponentStyleScope.bounds(
 
 /**
  * Sets the component's actual location to ([x], [y]) relative to its parent, like `setLocation`. A
- * layout manager overrides this on its next layout pass, so it takes effect for components positioned
+ * layout manager overrides this on its next layout, so it takes effect for components positioned
  * by themselves - those in a null layout or a `JLayeredPane`.
  *
  * [x], [y], and [location] each change only the axes they name, so they combine per axis with the
@@ -63,7 +64,7 @@ public fun ComponentStyleScope.location(point: Point): Unit = LocationProperty.p
  * [location]/[x]/[y] compose per axis.
  *
  * @param value the left edge in the parent's coordinate space; the y coordinate written with it
- *   is the one the component holds when the write runs - whatever the last declaration or layout pass left
+ *   is the one the component holds when the write runs - whatever the last declaration or layout left
  *   there.
  * @see java.awt.Component.setLocation
  */
@@ -75,16 +76,16 @@ public fun ComponentStyleScope.x(value: Int): Unit = XProperty.provide(value)
  * [location]/[x]/[y] compose per axis.
  *
  * @param value the top edge in the parent's coordinate space; the x coordinate written with it
- *   is the one the component holds when the write runs - whatever the last declaration or layout pass left
+ *   is the one the component holds when the write runs - whatever the last declaration or layout left
  *   there.
  * @see java.awt.Component.setLocation
  */
 public fun ComponentStyleScope.y(value: Int): Unit = YProperty.provide(value)
 
-private val BoundsProperty = stylePropertyOf(ComponentProperties.bounds)
+private val BoundsProperty = stylePropertyOf(ComponentProperties.bounds, interpolate = RectangleInterpolation)
 
-private val LocationProperty = stylePropertyOf(ComponentProperties.location)
+private val LocationProperty = stylePropertyOf(ComponentProperties.location, interpolate = PointInterpolation)
 
-private val XProperty = stylePropertyOf(ComponentProperties.x)
+private val XProperty = stylePropertyOf(ComponentProperties.x, interpolate = ::lerp)
 
-private val YProperty = stylePropertyOf(ComponentProperties.y)
+private val YProperty = stylePropertyOf(ComponentProperties.y, interpolate = ::lerp)

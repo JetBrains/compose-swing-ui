@@ -22,6 +22,8 @@ package org.jetbrains.compose.swing.style
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.CoroutineScope
+import org.jetbrains.compose.swing.layout.ParentLayoutElement
 import org.jetbrains.compose.swing.modifier.ComponentPropertyScope
 import org.jetbrains.compose.swing.modifier.PropertyModifierNode
 import org.jetbrains.compose.swing.modifier.RestorePolicy
@@ -117,8 +119,23 @@ internal class StyleNode :
     /** The descriptor declarations of the last resolve, which this node contributes itself. */
     private var values: List<StyleValue<*>> = emptyList()
 
+    /** What the last completed resolve collected; `null` before the first one and after a refused one. */
+    private var resolved: StyleCollection? = null
+
     /** The kind scope of the last completed resolve, kept while the next one has its kind and state. */
     private val kindScope = KindScopeReuse()
+
+    /**
+     * The failure of the style block or of delegating its nodes in the last resolve, which the properties throw.
+     */
+    private var blockFailure: Throwable? = null
+
+    /** The animations of the descriptor values; created by the first resolve that animates. */
+    private var animations: StyleAnimations? = null
+
+    /** The node and layout elements the delegates last took, which animations may show other than as declared. */
+    private var shownNodes: List<SwingModifier.NodeElement<*, *>> = emptyList()
+    private var shownLayout: List<ParentLayoutElement> = emptyList()
 
     /** The retained delegates of the last resolve once the style declared nodes or layout. */
     private var delegates: StyleDelegates? = null
@@ -155,7 +172,8 @@ internal class StyleNode :
         this.element = element
         markDirty()
         // A current declaration resolves with the update; a first or renewed attachment resolves with the
-        // properties, after later nodes attached.
+        // properties, after later nodes attached. A failing style surfaces from the properties, so the nodes after
+        // this one still take their declarations.
         if (hasResolved) resolve()
     }
 
@@ -174,27 +192,72 @@ internal class StyleNode :
 
     override fun ComponentPropertyScope.applyProperties() {
         resolve()
-        values.fastForEach { it.contribute(this) }
+        blockFailure?.let { throw it }
+        val running = animations
+        val contribute: (StyleValue<*>) -> Unit = { it.contribute(this) }
+        if (running == null) {
+            values.fastForEach(contribute)
+            return
+        }
+        // Contributing reads the progress first, so a frame whose delegates fail below still runs the next frame.
+        running.contributeShown(values, this, contribute)
+        Snapshot.withoutReadObservation {
+            resolved?.let { collected -> updateOutputs(collected, force = false)?.let { throw it } }
+            publish()
+        }
     }
+
+    /** What the animations of this node ask of it. */
+    private val host =
+        object : AnimationHost {
+            override val scope: CoroutineScope get() = coroutineScope
+
+            override fun frame() = invalidateProperties()
+        }
 
     /** Resolves this declaration before its property nodes contribute in modifier order. */
     private fun resolve() {
-        val element = element ?: return
+        val declared = element ?: return
+        resolveDeclared(declared)
+    }
+
+    private fun resolveDeclared(element: StyleElement<*, *>) {
+        blockFailure = null
         val (current, publishers) = ancestorsNow()
         if (!needsResolution && current == ancestors) return
         needsResolution = true
         ancestors = current
-        val collected = kindScope.collect(this, element, publishers, current.isFirstOfComponent)
-        try {
+        val collected =
+            runCatching { kindScope.collect(this, element, publishers, current.isFirstOfComponent) }
+                .onFailure { blockFailure = it }
+                .getOrNull()
+        if (collected != null) {
             Snapshot.withoutReadObservation {
-                updateOutputs(collected)
-                updateProvidedStyles(ProvidedStyles.of(collected.nested, collected.locals, providedStyles))
+                val before = resolved
+                resolved = null
+                var succeeded = false
+                try {
+                    if (before != null) {
+                        val running = animations ?: StyleAnimations(host).also { animations = it }
+                        running.record(before, collected)
+                    }
+                    blockFailure = updateOutputs(collected, force = true)
+                    if (blockFailure == null) {
+                        resolved = collected
+                        publish()
+                        succeeded = true
+                    }
+                } finally {
+                    before?.release()
+                    if (resolved !== collected) collected.release()
+                    if (!succeeded) animations?.close()
+                }
             }
-        } finally {
-            collected.release()
+            if (blockFailure == null) {
+                needsResolution = false
+                hasResolved = true
+            }
         }
-        needsResolution = false
-        hasResolved = true
     }
 
     /** What the ancestors are now, with the nodes of those that provide styles, nearest first. */
@@ -216,25 +279,40 @@ internal class StyleNode :
         return Ancestors(publishers.map { it.providedStyles }, isFirst) to publishers
     }
 
-    private fun updateOutputs(collected: StyleCollection) {
+    /**
+     * Gives the node its descriptor values where [force], and the delegates the elements the animations show where
+     * they differ from the last ones or [force]. Returns the failure of delegating them, if any, for the properties to
+     * throw; a failure of undelegating one is thrown.
+     */
+    private fun updateOutputs(
+        collected: StyleCollection,
+        force: Boolean,
+    ): Throwable? {
         val declared = collected.values
-        val elements = collected.elements
-        val layout = collected.layoutElements
-        values = if (declared.isEmpty()) emptyList() else declared.toList()
+        if (force) values = declared.toList()
+        val running = animations
+        val nodes = running?.shownNodeElements(collected.elements) ?: collected.elements.toList()
+        val layout = running?.shownLayoutElements(collected.layoutElements) ?: collected.layoutElements.toList()
+        if (!force && nodes == shownNodes && layout == shownLayout) return null
+        shownNodes = nodes
+        shownLayout = layout
         val owned =
-            delegates ?: if (elements.isNotEmpty() || layout.isNotEmpty()) {
-                StyleDelegates(this, Delegation()).also { delegates = it }
+            delegates ?: if (nodes.isEmpty() && layout.isEmpty()) {
+                null
             } else {
-                return
+                StyleDelegates(this, Delegation()).also { delegates = it }
             }
-        owned.update(elements, layout)
+        return owned?.update(nodes, layout)
     }
 
     /**
-     * Provides what this resolve [provides] and asks the descendants again where it differs from the last one, so
-     * they resolve in this update.
+     * Provides the nested styles and locals of the last resolve, the locals showing what animations display, and asks
+     * the descendants again where they differ from the last ones, so they resolve in this update.
      */
-    private fun updateProvidedStyles(provides: ProvidedStyles) {
+    private fun publish() {
+        val collected = resolved ?: return
+        val locals = animations?.published(collected.locals) ?: collected.locals
+        val provides = ProvidedStyles.of(collected.nested, locals, providedStyles)
         val previous = providedStyles
         if (provides === previous) return
         providedStyles = provides
@@ -265,6 +343,12 @@ internal class StyleNode :
         needsResolution = false
         hasResolved = false
         ancestors = Ancestors.None
+        resolved?.release()
+        resolved = null
+        animations?.close()
+        animations = null
+        shownNodes = emptyList()
+        shownLayout = emptyList()
         val provided = providedStyles
         providedStyles = ProvidedStyles.Empty
         // Detaching withdraws AllComponents' implicit element and asks the descendants again itself.

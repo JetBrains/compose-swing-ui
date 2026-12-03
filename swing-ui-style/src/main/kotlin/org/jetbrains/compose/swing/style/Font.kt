@@ -19,4 +19,4 @@ import java.awt.Font
  */
 public fun ComponentStyleScope.font(font: Font?): Unit = FontProperty.provide(font)
 
-private val FontProperty = styleLocalOf(ComponentProperties.font)
+private val FontProperty = styleLocalOf(ComponentProperties.font, interpolate = FontInterpolation)

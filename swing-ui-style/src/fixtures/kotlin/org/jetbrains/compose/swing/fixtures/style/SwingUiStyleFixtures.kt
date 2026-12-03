@@ -5,4 +5,4 @@ import org.jetbrains.compose.swing.fixtures.ComposableFixture
 
 /** Every fixture of swing-ui-style, for consumers that run all of them, such as the benchmark suites. */
 public val swingUiStyleFixtures: List<ComposableFixture<*, *>> =
-    listOf(StyleableFixture)
+    listOf(AnimatedStyleFixture, StyleableFixture)

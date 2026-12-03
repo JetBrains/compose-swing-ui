@@ -26,6 +26,15 @@ public sealed interface ComponentPropertyScope {
 
     /** The value earlier contributors set in this resolution, or the property's original. */
     public fun <V> get(property: ComponentPropertyDescriptor<*, V>): V
+
+    /**
+     * The value the component keeps for [property] if the contribution being made leaves, given what was contributed
+     * before it in this resolution: the next earlier contribution's value, else the property's original when its
+     * [RestorePolicy] restores it, else, for [RestorePolicy.None], the value the component shows now.
+     *
+     * Ask before contributing [property] from the same node; a later call includes that contribution.
+     */
+    public fun <V> fallback(property: ComponentPropertyDescriptor<*, V>): V
 }
 
 /**

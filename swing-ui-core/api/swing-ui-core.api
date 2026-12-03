@@ -258,6 +258,7 @@ public final class org/jetbrains/compose/swing/modifier/ComponentPropertyDescrip
 }
 
 public abstract interface class org/jetbrains/compose/swing/modifier/ComponentPropertyScope {
+	public abstract fun fallback (Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor;)Ljava/lang/Object;
 	public abstract fun get (Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor;)Ljava/lang/Object;
 	public abstract fun set (Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor;Ljava/lang/Object;)V
 }

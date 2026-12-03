@@ -164,7 +164,7 @@ internal class StyleCompositionMoveTest {
     }
 
     @Test
-    fun aStyleChangeAfterAnAttachFailedOnMoveSurfacesTheFailingPropertyAndKeepsEarlierValues() = runComposeSwingTest {
+    fun aStyleChangeAfterAnAttachFailedOnMoveSurfacesTheFailureAndKeepsTheShownValues() = runComposeSwingTest {
         var inOuter by mutableStateOf(false)
         var declared by mutableStateOf("v0")
         var declaresFirst by mutableStateOf(true)
@@ -191,14 +191,15 @@ internal class StyleCompositionMoveTest {
         attachFailures.armed = true
         inOuter = true
         assertFailsWith<IllegalStateException> { awaitIdle() }
+        assertEquals("own", probe.first)
 
         declared = "v1"
         assertFailsWith<IllegalStateException> { awaitIdle() }
-        assertEquals("v1", probe.first)
+        assertEquals("own", probe.first)
 
         declaresFirst = false
         assertFailsWith<IllegalStateException> { awaitIdle() }
-        assertEquals("mod", probe.first)
+        assertEquals("own", probe.first)
     }
 
     private fun ComposeSwingTest.nestedContent(

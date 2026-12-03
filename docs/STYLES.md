@@ -557,6 +557,16 @@ Styles also run when an ancestor they rely on changes, when their provider conte
 
 Property precedence follows declaration order after every update. An unchanged property can still need a write when an earlier setter changes it. For example, `size(d)` after `width(w)` still sets the final size when `w` changes. Setters must accept a repeated value.
 
+## Animating a style
+
+Inside a style block, `animate` wraps the writes that should change over time.
+
+Use `interpolate = ::interpolateColorFrame` on a `Color` property to keep the starting color's look-and-feel ownership during the animation. This is the callback used by `foreground`, `background`, and the text-component color setters.
+
+A property without `interpolate`, a property built from an element, and a change from or to `null` keep the old value until the animation passes half of its progress and show the new one after it. A spring that reverses can cross that point twice. A property that leaves the style animates toward the value the component keeps: the value below it, or for a property whose descriptor restores nothing (`RestorePolicy.None`) the value it shows, so it keeps that value without an exit. A running animation that gets a new target continues from the value it shows. When a running tween changes target, its interpolator receives fraction zero during the delay. The built-in interpolators return the displayed value at that point.
+
+A frame that throws goes to the exception handler of the Event Dispatch Thread; a throw before the write leaves that frame unwritten, and the animation keeps running; the next valid declaration recovers. A `MotionDurationScale` of zero in the composition's context applies the end value at once.
+
 ## Restore
 
 A property that no style, modifier or element sets any more gets back what its descriptor says: by default the value the component showed before the first of them set it, or nothing, leaving the component as it is. This also holds for every property of the style when the component is released, reused or deactivated. A property another declaration still sets takes that declaration's value instead.

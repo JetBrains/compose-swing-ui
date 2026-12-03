@@ -20,12 +20,11 @@
 package org.jetbrains.compose.swing.style
 
 import androidx.compose.runtime.CompositionLocal
+import org.jetbrains.compose.swing.animation.core.AnimationSpec
 import org.jetbrains.compose.swing.layout.ParentDataModifier
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
 import org.jetbrains.compose.swing.layout.ParentRequirementElement
 import org.jetbrains.compose.swing.layout.ParentSlotElement
-import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
-import org.jetbrains.compose.swing.modifier.ComponentPropertyScope
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.acceptsProperty
 import org.jetbrains.compose.swing.node.currentValueOf
@@ -55,6 +54,9 @@ internal class StyleCollector : NestedStyleProviderScope {
 
     /** Whether the collected node is the component's first style declaration, so [AllComponents] styles apply. */
     private var isFirstOfComponent = true
+
+    /** The specs of the innermost `animate` block running; `null` outside one. */
+    private var animationSpecs: AnimationSpecs? = null
 
     /** The kind whose default is running; `null` while the caller's style runs. */
     private var defaultKind: SwingStyleKind<*, *>? = null
@@ -138,6 +140,20 @@ internal class StyleCollector : NestedStyleProviderScope {
         declaration(this@StyleCollector, value)
     }
 
+    override fun animate(
+        toSpec: AnimationSpec<Float>,
+        fromSpec: AnimationSpec<Float>,
+        block: () -> Unit,
+    ) {
+        val outer = animationSpecs
+        animationSpecs = AnimationSpecs(toSpec, fromSpec)
+        try {
+            block()
+        } finally {
+            animationSpecs = outer
+        }
+    }
+
     fun writeElement(element: SwingModifier.Element) = checkNotNull(collected).write(element)
 
     fun declare(value: StyleValue<*>) = checkNotNull(collected).declare(value)
@@ -185,7 +201,7 @@ internal class StyleCollector : NestedStyleProviderScope {
     }
 
     /** The collection a collect of this collector writes into. */
-    private class Collected : StyleCollection {
+    private inner class Collected : StyleCollection {
         override val values: List<StyleValue<*>> get() = declaredValues
 
         /** Descriptor-backed declarations mutated only by this collection. */
@@ -207,10 +223,13 @@ internal class StyleCollector : NestedStyleProviderScope {
 
         override var scope: ComponentStyleScope? = null
 
-        /** Records [value] as the last value of its property. */
+        override val animations = LinkedHashMap<AnimationKey, AnimationSpecs>()
+
+        /** Records [value] as the last value of its property, and its specs where an `animate` block writes it. */
         fun declare(value: StyleValue<*>) {
             declaredValues.removeAll { it.slot == value.slot }
             declaredValues.add(value)
+            animationSpecs?.let { animations[SlotKey(value.slot)] = it }
         }
 
         /** Records [element] as the last write for its key; rejects parent data modifiers. */
@@ -222,12 +241,14 @@ internal class StyleCollector : NestedStyleProviderScope {
                     element.requireRedeclaration(customElements.fastFirstOrNull { StyleTarget(it) == target })
                     customElements.removeAll { StyleTarget(it) == target }
                     customElements.add(element)
+                    animationSpecs?.let { animations[target] = it }
                 }
 
                 element is ParentLayoutElement && element !is ParentDataModifier && !element.additive -> {
                     val key = element.key
                     declaredLayout.removeAll { it.key == key }
                     declaredLayout.add(element)
+                    animationSpecs?.let { animations[LayoutElementKey(key)] = it }
                 }
 
                 else -> {
@@ -246,6 +267,7 @@ internal class StyleCollector : NestedStyleProviderScope {
             declaredLayout.clear()
             locals.clear()
             nested.clear()
+            animations.clear()
             scope = null
         }
     }
@@ -362,6 +384,12 @@ internal interface StyleCollection {
     /** The scope of the node's kind and state this collect ran against. */
     val scope: ComponentStyleScope?
 
+    /**
+     * The specs of the descriptors and elements an `animate` block wrote, the most recent animated write of each
+     * winning.
+     */
+    val animations: Map<AnimationKey, AnimationSpecs>
+
     /** Returns this collection to its collector for reuse; nothing may read it afterwards. */
     fun release()
 }
@@ -371,23 +399,3 @@ internal data class ProvidedLocal(
     val property: SwingStyleProperty<*>,
     val value: StyleValue<*>?,
 )
-
-/** One value a style gives a property, which the style node contributes through [ComponentPropertyScope.set]. */
-internal class StyleValue<V>(
-    val descriptor: ComponentPropertyDescriptor<*, V>,
-    private val value: V,
-) {
-    /** The slot the value is declared in, which every descriptor of the same name shares. */
-    val slot: String get() = descriptor.name
-
-    fun contribute(scope: ComponentPropertyScope) = scope.set(descriptor, value)
-
-    /** Equal when the descriptor is the same and the value equals and has the same class. */
-    override fun equals(other: Any?): Boolean =
-        other is StyleValue<*> &&
-            descriptor === other.descriptor &&
-            value == other.value &&
-            value?.javaClass == other.value?.javaClass
-
-    override fun hashCode(): Int = 31 * System.identityHashCode(descriptor) + (value?.hashCode() ?: 0)
-}

@@ -82,9 +82,6 @@ internal class StyleableProperties {
             }
             // A contributor that throws ends the resolve before the write.
             Snapshot.withoutReadObservation { resolution.write() }
-        } catch (failure: StyleDelegateFailure) {
-            Snapshot.withoutReadObservation { resolution.writeCollected(failure.original) }
-            throw failure.original
         } finally {
             resolution.writer = null
             resolution.candidates.clear()
@@ -164,6 +161,19 @@ internal class StyleableProperties {
             }
         }
 
+        override fun <V> fallback(property: ComponentPropertyDescriptor<*, V>): V {
+            property.checkTarget(component)
+            return Snapshot.withoutReadObservation {
+                val slot = existingSlot(property) ?: return@withoutReadObservation property.readOriginal(component)
+                val candidate = candidates.candidateFor(slot)
+                when {
+                    candidate != null -> candidate.value
+                    slot.restorePolicy == RestorePolicy.None -> slot.descriptor.readOriginal(component)
+                    else -> slot.original
+                }
+            }
+        }
+
         private fun <V> existingSlot(property: ComponentPropertyDescriptor<*, V>): Slot<V>? {
             // A slot is only ever stored under the descriptor it was created from.
             // Client-property descriptors for the same key share one value type.
@@ -188,19 +198,6 @@ internal class StyleableProperties {
             val failure = all.overwritersFirst().releaseEach()
             head = null
             failure?.let { throw it }
-        }
-
-        /**
-         * Writes the candidates collected before a style's delegate failed with [failure], which the caller rethrows.
-         * The walk stopped there, so no slot is known to have departed and none is released. A failing write is
-         * suppressed on [failure].
-         */
-        fun writeCollected(failure: Throwable) {
-            if (candidates.isEmpty()) return
-            collectFailure(null) {
-                candidates.write()
-                relink(candidates)
-            }?.let { failure.addSuppressed(it) }
         }
 
         /** Writes the candidates, once the slots no candidate holds any more are released. */
@@ -353,16 +350,6 @@ internal class StyleableProperties {
             }
         }
     }
-}
-
-/**
- * Carries the [original] failure of a style's delegate out of the property walk after the style collected its values,
- * so the resolve writes what it collected before the original failure propagates.
- */
-internal class StyleDelegateFailure(
-    original: Throwable,
-) : RuntimeException(null, original, false, false) {
-    val original: Throwable get() = checkNotNull(cause)
 }
 
 private val OnPropertyReadChanged: (SwingModifier.Node) -> Unit = { node ->

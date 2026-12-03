@@ -1,6 +1,6 @@
 # Module swing-ui-style
 
-Styles for Compose Swing UI. A `SwingStyle` sets the properties of one component, such as its colors, font and sizes, through setters on a style scope. A container can provide nested styles, keyed by `NestedStyleKey`, to the descendants that apply the key. A style local, built with `styleLocalOf`, is a property a descendant inherits from the nearest styled ancestor. `SwingModifier.styleable` styles a composable that takes no `style` parameter.
+Styles for Compose Swing UI. A `SwingStyle` sets the properties of one component, such as its colors, font and sizes, through setters on a style scope. A container can provide nested styles, keyed by `NestedStyleKey`, to the descendants that apply the key. A style local, built with `styleLocalOf`, is a property a descendant inherits from the nearest styled ancestor. `SwingModifier.styleable` styles a composable that takes no `style` parameter, and `animate` inside a style block changes the writes it wraps over time.
 
 The public packages are under `org.jetbrains.compose.swing.style`.
 
