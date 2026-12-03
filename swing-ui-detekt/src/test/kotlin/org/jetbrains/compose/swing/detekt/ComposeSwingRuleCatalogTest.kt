@@ -143,6 +143,7 @@ class ComposeSwingRuleCatalogTest {
                     "SwingNodeUpdateWritesComponentPart",
                     "SwingStyleWithoutDefault",
                     "SynchronousRecursiveValidation",
+                    "ThrowawayComponent",
                     "UnheldColumnComparator",
                     "UnnecessaryComposable",
                     "VisibleForTests",

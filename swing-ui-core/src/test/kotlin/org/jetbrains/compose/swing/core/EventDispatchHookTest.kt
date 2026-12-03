@@ -14,6 +14,7 @@ import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.setContent
 import java.awt.AWTEvent
 import java.awt.Component
+import java.awt.Toolkit
 import java.awt.event.InputEvent
 import java.awt.event.MouseEvent
 import javax.swing.JPanel
@@ -62,7 +63,7 @@ class EventDispatchHookTest {
 
     @Test
     fun aClockDisposedOnItsOwnWithdrawsItself() = runSwingTest {
-        val toolkit = JPanel().toolkit
+        val toolkit = Toolkit.getDefaultToolkit()
         val standing = toolkit.awtEventListeners.size
         val recomposer = Recomposer(Dispatchers.Swing)
         val clock = SwingUiDispatcher().frameClock.apply { pace(recomposer) }

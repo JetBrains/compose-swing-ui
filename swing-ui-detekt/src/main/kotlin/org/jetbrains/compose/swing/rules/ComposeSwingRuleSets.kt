@@ -33,6 +33,7 @@ import org.jetbrains.compose.swing.rules.core.SwingComponentTreeChangedInComposi
 import org.jetbrains.compose.swing.rules.core.SwingInvalidationInComposition
 import org.jetbrains.compose.swing.rules.core.SwingStyleWithoutDefault
 import org.jetbrains.compose.swing.rules.core.SynchronousRecursiveValidation
+import org.jetbrains.compose.swing.rules.core.ThrowawayComponent
 import org.jetbrains.compose.swing.rules.core.WorkScheduledDuringComposition
 import org.jetbrains.compose.swing.rules.core.modifier.ComposableSwingModifierFactory
 import org.jetbrains.compose.swing.rules.core.modifier.ContentLambdaTakesModifier
@@ -183,6 +184,7 @@ public object ComposeSwingRuleSets {
                     SwingNodeUpdateWritesComponentPart,
                     SwingStyleWithoutDefault,
                     SynchronousRecursiveValidation,
+                    ThrowawayComponent,
                     WorkScheduledDuringComposition,
                 ),
             "compose-swing-foundation" to

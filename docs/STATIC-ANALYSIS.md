@@ -2203,6 +2203,54 @@ fun replaceContent(panel: JPanel, content: Component) {
 </tbody>
 </table>
 
+### ThrowawayComponent
+
+A component built only to read something from it, such as a default color or font metrics, answers for a component nobody shows. Its look-and-feel defaults are those installed when it was built, not those of the component they are applied to, and a look-and-feel change never reaches it. Its font metrics use a default rendering context, not that of the component that is shown. In a composable it is also built again on every recomposition unless remembered. For a default, leave the property undeclared: the component keeps what its look and feel installs and follows a look-and-feel change. For metrics or a size, measure in layout, from the component that is placed. See [A layout of your own](CUSTOM-CONTAINERS.md#a-layout-of-your-own).
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x26A0;&#xFE0F; Warning</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+@Composable
+fun StatusBanner(connected: Boolean, modifier: SwingModifier = SwingModifier) {
+    // A label nobody shows, built again on every recomposition.
+    val color = JLabel().foreground
+    Label(
+        text = if (connected) "Connected" else "Offline",
+        modifier = modifier,
+        style = { foreground(if (connected) color else Color.RED) },
+    )
+}
+```
+
+<!--- KNIT reported/example-ThrowawayComponent-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+@Composable
+fun StatusBanner(connected: Boolean, modifier: SwingModifier = SwingModifier) {
+    // Connected, the label keeps the foreground its look and feel installs.
+    Label(
+        text = if (connected) "Connected" else "Offline",
+        modifier = modifier,
+        style = if (connected) SwingStyle else offlineStyle,
+    )
+}
+
+private val offlineStyle = SwingStyle<LabelStyleScope> { foreground(Color.RED) }
+```
+
+<!--- KNIT example-ThrowawayComponent-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
+
 ### WorkScheduledDuringComposition
 
 The rule reports posting work with `SwingUtilities.invokeLater` or `EventQueue.invokeLater`, starting a Swing timer, and calls to schedulers listed in `additionalReportedFunctions` during composition. Compose can run the body again or discard a pass before applying its changes. An event already on the queue can therefore run for a UI change that never took effect, and recomposition can enqueue it again.
