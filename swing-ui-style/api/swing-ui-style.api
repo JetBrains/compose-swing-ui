@@ -1,0 +1,102 @@
+public abstract interface class org/jetbrains/compose/swing/style/ComponentStyleScope : org/jetbrains/compose/swing/style/SwingStyleScope {
+	public abstract fun applyNestedStyle (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Lorg/jetbrains/compose/swing/style/NestedStyleKey;)V
+	public abstract fun getCurrentValue (Landroidx/compose/runtime/CompositionLocal;)Ljava/lang/Object;
+	public abstract fun provide (Lorg/jetbrains/compose/swing/style/SwingStyleProperty;Ljava/lang/Object;)V
+}
+
+public abstract interface class org/jetbrains/compose/swing/style/ContainerStyleScope : org/jetbrains/compose/swing/style/NestedStyleProviderScope, org/jetbrains/compose/swing/style/SwingComponentStyleScope {
+}
+
+public final class org/jetbrains/compose/swing/style/NestedStyleKey {
+	public static final field $stable I
+	public fun <init> (Ljava/lang/String;)V
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class org/jetbrains/compose/swing/style/NestedStyleProviderScope : org/jetbrains/compose/swing/style/ComponentStyleScope {
+	public abstract fun provideNestedStyle (Lorg/jetbrains/compose/swing/style/NestedStyleKey;Lorg/jetbrains/compose/swing/style/SwingStyle;)V
+}
+
+public final class org/jetbrains/compose/swing/style/StyleKt {
+	public static final fun SwingStyle ([Lorg/jetbrains/compose/swing/style/SwingStyle;)Lorg/jetbrains/compose/swing/style/SwingStyle;
+	public static final fun accessibleDescription (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/lang/String;)V
+	public static final fun accessibleName (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/lang/String;)V
+	public static final fun alignmentX (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;F)V
+	public static final fun alignmentY (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;F)V
+	public static final fun apply (Lorg/jetbrains/compose/swing/style/SwingStyleScope;Lorg/jetbrains/compose/swing/style/SwingStyle;)V
+	public static final fun background (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/awt/Color;)V
+	public static final fun border (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;Ljavax/swing/border/Border;)V
+	public static final fun bounds (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;IIII)V
+	public static final fun componentOrientation (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/awt/ComponentOrientation;)V
+	public static final fun cursor (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/awt/Cursor;)V
+	public static final fun emptyBorder (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;I)V
+	public static final fun emptyBorder (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;IIII)V
+	public static final fun emptyBorder (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;Ljava/awt/Insets;)V
+	public static final fun enabled (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Z)V
+	public static final fun focusable (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Z)V
+	public static final fun font (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/awt/Font;)V
+	public static final fun foreground (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/awt/Color;)V
+	public static final fun getAllComponents ()Lorg/jetbrains/compose/swing/style/NestedStyleKey;
+	public static final fun height (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;I)V
+	public static final fun lineBorder (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;Ljava/awt/Color;I)V
+	public static synthetic fun lineBorder$default (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;Ljava/awt/Color;IILjava/lang/Object;)V
+	public static final fun location (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;II)V
+	public static final fun location (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/awt/Point;)V
+	public static final fun maximumSize (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;II)V
+	public static final fun maximumSize (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/awt/Dimension;)V
+	public static final fun minimumSize (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;II)V
+	public static final fun minimumSize (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/awt/Dimension;)V
+	public static final fun nestingStyleKind (Lkotlin/jvm/functions/Function2;Lorg/jetbrains/compose/swing/style/SwingStyle;)Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun opaque (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;Z)V
+	public static final fun preferredSize (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;II)V
+	public static final fun preferredSize (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/awt/Dimension;)V
+	public static final fun size (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;II)V
+	public static final fun size (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/awt/Dimension;)V
+	public static final fun styleLocalOf-iq95FLc (Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor;ILjava/lang/String;Ljava/util/List;)Lorg/jetbrains/compose/swing/style/SwingStyleProperty;
+	public static synthetic fun styleLocalOf-iq95FLc$default (Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor;ILjava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lorg/jetbrains/compose/swing/style/SwingStyleProperty;
+	public static final fun stylePropertyOf (Lkotlin/jvm/functions/Function1;)Lorg/jetbrains/compose/swing/style/SwingStyleProperty;
+	public static final fun stylePropertyOf-iq95FLc (Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor;ILjava/lang/String;Ljava/util/List;)Lorg/jetbrains/compose/swing/style/SwingStyleProperty;
+	public static synthetic fun stylePropertyOf-iq95FLc$default (Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor;ILjava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lorg/jetbrains/compose/swing/style/SwingStyleProperty;
+	public static final fun styleable (Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;)Lorg/jetbrains/compose/swing/modifier/SwingModifier;
+	public static final fun styleable (Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyleKind;Ljava/lang/Object;Lorg/jetbrains/compose/swing/style/SwingStyle;)Lorg/jetbrains/compose/swing/modifier/SwingModifier;
+	public static final fun styleable (Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyleKind;Lorg/jetbrains/compose/swing/style/SwingStyle;)Lorg/jetbrains/compose/swing/modifier/SwingModifier;
+	public static final fun then (Lorg/jetbrains/compose/swing/style/SwingStyle;Lorg/jetbrains/compose/swing/style/SwingStyle;)Lorg/jetbrains/compose/swing/style/SwingStyle;
+	public static final fun toolTip (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;Ljava/lang/String;)V
+	public static final fun toolTip (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;Lkotlin/jvm/functions/Function1;)V
+	public static final fun verifyInputWhenFocusTarget (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;Z)V
+	public static final fun visible (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Z)V
+	public static final fun width (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;I)V
+	public static final fun x (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;I)V
+	public static final fun y (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;I)V
+}
+
+public abstract interface class org/jetbrains/compose/swing/style/SwingComponentStyleScope : org/jetbrains/compose/swing/style/ComponentStyleScope {
+}
+
+public abstract interface class org/jetbrains/compose/swing/style/SwingStyle {
+	public static final field Companion Lorg/jetbrains/compose/swing/style/SwingStyle$Companion;
+	public abstract fun applyStyle (Lorg/jetbrains/compose/swing/style/SwingStyleScope;)V
+}
+
+public final class org/jetbrains/compose/swing/style/SwingStyle$Companion : org/jetbrains/compose/swing/style/SwingStyle {
+	public fun applyStyle (Lorg/jetbrains/compose/swing/style/SwingStyleScope;)V
+}
+
+public final class org/jetbrains/compose/swing/style/SwingStyleKind {
+	public static final field $stable I
+	public fun <init> (Lkotlin/jvm/functions/Function2;Lorg/jetbrains/compose/swing/style/SwingStyle;)V
+	public synthetic fun <init> (Lkotlin/jvm/functions/Function2;Lorg/jetbrains/compose/swing/style/SwingStyle;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getDefault ()Lorg/jetbrains/compose/swing/style/SwingStyle;
+	public final fun getScope ()Lkotlin/jvm/functions/Function2;
+}
+
+public abstract interface annotation class org/jetbrains/compose/swing/style/SwingStyleMarker : java/lang/annotation/Annotation {
+}
+
+public final class org/jetbrains/compose/swing/style/SwingStyleProperty {
+	public static final field $stable I
+}
+
+public abstract interface class org/jetbrains/compose/swing/style/SwingStyleScope {
+}
+

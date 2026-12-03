@@ -7,6 +7,7 @@ plugins {
 
 dependencies {
     api(project(":swing-ui-core"))
+    api(project(":swing-ui-style"))
     api(project(":swing-ui-components"))
     api(project(":swing-ui-foundation"))
     api(project(":swing-ui-animation"))
@@ -18,7 +19,7 @@ publishing {
         pom {
             name.set("compose-swing-ui")
             description.set(
-                "Umbrella artifact for compose-swing-ui: core, components, foundation, animation, and SVG.",
+                "Umbrella artifact for compose-swing-ui: core, style, components, foundation, animation, and SVG.",
             )
         }
     }

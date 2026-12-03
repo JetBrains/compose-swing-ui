@@ -11,7 +11,6 @@ import org.jetbrains.compose.swing.node.CompositionLocalConsumerModifierNode
 import org.jetbrains.compose.swing.node.DelegatingNode
 import org.jetbrains.compose.swing.node.NodeDemandScope
 import org.jetbrains.compose.swing.node.TraversableNode
-import org.jetbrains.compose.swing.node.findNearestAncestor
 import org.jetbrains.compose.swing.node.invalidateBelow
 import java.awt.Component
 import java.util.WeakHashMap
@@ -113,10 +112,6 @@ internal class StyleNode(
         requireKindTarget(kind, component)
     }
 
-    /** Whether this is the first attached style node of its component, which runs the [AllComponents] blocks. */
-    internal var appliesAllComponents = true
-        private set
-
     /** The style element whose kind and state built the adopted scope. */
     private var ownStyle: StyleElement<*, *>? = null
 
@@ -153,13 +148,6 @@ internal class StyleNode(
         // The node is reused across kinds, so the requirement is that of the element last applied, not of the first.
         kind = element.kind
         requireKindTarget(kind, component)
-        // The first match is on this component where an earlier style node stands before this one.
-        val preceding =
-            findNearestAncestor(StyleTraversalKey)?.let {
-                check(it is StyleNode) { "Style traversal key belongs to a style node" }
-                it.component
-            }
-        appliesAllComponents = preceding !== component
         val resolving = StyleCollector(this)
         collector = resolving
         try {

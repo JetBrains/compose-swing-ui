@@ -51,8 +51,8 @@ import java.awt.Component
  *   back if [update] fires that event. Removing an earlier modifier element that writes the same property
  *   also reapplies later declarations of that property. Put an overridable default before the caller's modifiers.
  *   Install listeners through the modifier mechanism - see [org.jetbrains.compose.swing.modifier.listener].
- * @param onRelease optional teardown run when the node leaves the composition for good. A throw from it is reported
- *   to the thread's uncaught-exception handler and the node is released as if it had returned.
+ * @param onRelease optional teardown run once per node, when the node leaves the composition for good or parks.
+ *   If it throws, the thread's uncaught-exception handler receives the failure and the node is still released.
  * @param childPlacement how children composed under this node are held; see [ChildPlacement]. Defaults
  *   to [ChildPlacement.Indexed].
  */
@@ -124,8 +124,8 @@ public inline fun <reified T : Component> SwingNode(
  *   back if [update] fires that event. Removing an earlier modifier element that writes the same property
  *   also reapplies later declarations of that property. Put an overridable default before the caller's modifiers.
  *   Install listeners through the modifier mechanism - see [org.jetbrains.compose.swing.modifier.listener].
- * @param onRelease optional teardown run when the node leaves the composition for good. A throw from it is reported
- *   to the thread's uncaught-exception handler and the node is released as if it had returned.
+ * @param onRelease optional teardown run once per node, when the node leaves the composition for good or parks.
+ *   If it throws, the thread's uncaught-exception handler receives the failure and the node is still released.
  * @param childPlacement how children composed under this node are held; see [ChildPlacement]. Defaults
  *   to [ChildPlacement.Indexed].
  * @param content the composables this component holds as its children.

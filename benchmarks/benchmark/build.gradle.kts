@@ -16,6 +16,7 @@ dependencies {
         "swing-ui-core",
         "swing-ui-components",
         "swing-ui-foundation",
+        "swing-ui-style",
         "swing-ui-animation-core",
         "swing-ui-animation",
         "swing-ui-svg",

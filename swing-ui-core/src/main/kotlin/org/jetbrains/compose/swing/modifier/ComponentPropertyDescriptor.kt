@@ -6,8 +6,8 @@ import java.awt.Component
 
 /**
  * One Swing property of one or more component types. Define it once, in a top-level `val`, and pass it
- * to [org.jetbrains.compose.swing.style.stylePropertyOf] for a style setter, or
- * [org.jetbrains.compose.swing.style.styleLocalOf] for a property descendants inherit. A component's own
+ * to `stylePropertyOf` for a style setter, or
+ * `styleLocalOf` for a property descendants inherit. A component's own
  * parameter that no style setter covers can declare it through [SwingModifier.property].
  *
  * Build a property of a single component type with the single-type [invoke] overload:

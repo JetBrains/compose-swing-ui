@@ -171,6 +171,12 @@ class StyleRestyleBatchingTest {
         val secondWrites = PropertyWriteRecorder.secondWrites
         var firstRuns = 0
         var secondRuns = 0
+        PropertyWriteRecorder.onFirstWrite = { value ->
+            if (value == "first 1") {
+                secondState.value = "second 1"
+                Snapshot.sendApplyNotifications()
+            }
+        }
         val firstStyle =
             SwingStyle<ContainerStyleScope> {
                 firstRuns++
@@ -181,12 +187,6 @@ class StyleRestyleBatchingTest {
                 secondRuns++
                 SecondComponentName.provide(secondState.value)
             }
-        PropertyWriteRecorder.onFirstWrite = { value ->
-            if (value == "first 1") {
-                secondState.value = "second 1"
-                Snapshot.sendApplyNotifications()
-            }
-        }
         setContent {
             Panel(modifier = SwingModifier.testTag(FIRST_TAG).styleable(firstStyle)) {}
             Panel(modifier = SwingModifier.testTag(SECOND_TAG).styleable(secondStyle)) {}

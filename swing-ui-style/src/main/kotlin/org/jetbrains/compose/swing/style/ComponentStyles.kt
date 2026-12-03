@@ -7,6 +7,8 @@ package org.jetbrains.compose.swing.style
 /**
  * The properties of a `JComponent`. A third-party `JComponent` builds its
  * own scope on this one, or on a narrower one, so every setter declared here works in its style too.
+ *
+ * Animated changes to [alignmentX] and [alignmentY] interpolate between present values.
  */
 public interface SwingComponentStyleScope : ComponentStyleScope
 

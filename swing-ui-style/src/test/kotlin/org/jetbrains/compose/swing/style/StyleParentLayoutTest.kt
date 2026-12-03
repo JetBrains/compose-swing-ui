@@ -44,6 +44,7 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.awt.BorderLayout
+import java.awt.Color
 import java.awt.Component
 import java.awt.Container
 import java.awt.FlowLayout
@@ -502,6 +503,40 @@ class StyleParentLayoutTest {
                 .single()
                 .amount
         }
+    }
+
+    @Test
+    fun aPropertyOnlyStyleCanAddAndRemoveLayout() = runComposeSwingTest {
+        var inset by mutableStateOf(false)
+        val layout = InsetLayout()
+        setContent {
+            SwingNode(factory = { JPanel(layout) }) {
+                SwingNode(
+                    factory = { JLabel("styled") },
+                    modifier =
+                        SwingModifier.styleable(PlainProbe) {
+                            foreground(Color.MAGENTA)
+                            if (inset) InsetProperty.provide(4)
+                        },
+                )
+            }
+        }
+
+        val label = onNodeOfType<JLabel>()
+        label.assertProperty(emptyList()) { layout.elementsOf(this) }
+        inset = true
+        awaitIdle()
+        label.assertProperty(4) {
+            layout
+                .elementsOf(this)
+                .filterIsInstance<InsetNode>()
+                .single()
+                .amount
+        }
+
+        inset = false
+        awaitIdle()
+        label.assertProperty(emptyList()) { layout.elementsOf(this) }
     }
 
     @Test

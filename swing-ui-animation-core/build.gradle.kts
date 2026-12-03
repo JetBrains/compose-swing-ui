@@ -65,6 +65,7 @@ dependencies {
     }
     testImplementation(project(":swing-ui-components"))
     testImplementation(testFixtures(project(":swing-ui-core")))
+    testImplementation(project(":swing-ui-style"))
     // :swing-ui-test takes this module as a testImplementation in turn; not a cycle, as only the test jars meet.
     testImplementation(project(":swing-ui-test"))
 }

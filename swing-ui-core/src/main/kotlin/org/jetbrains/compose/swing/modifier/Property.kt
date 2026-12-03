@@ -10,8 +10,7 @@ import javax.swing.plaf.UIResource
 
 /**
  * Declares [descriptor] on the component, [value] for as long as this declaration stands. A style declares a
- * property through [stylePropertyOf][org.jetbrains.compose.swing.style.stylePropertyOf] or
- * [styleLocalOf][org.jetbrains.compose.swing.style.styleLocalOf], with the same rules. The property is
+ * property through `stylePropertyOf` or `styleLocalOf`, with the same rules. The property is
  * read as the declaration arrives and written back when the declaration leaves, so a widget that
  * outlives it carries what it did before.
  *

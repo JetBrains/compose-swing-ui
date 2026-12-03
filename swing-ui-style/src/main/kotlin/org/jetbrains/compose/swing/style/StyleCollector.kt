@@ -60,14 +60,18 @@ internal class StyleCollector(
      */
     fun collect(element: StyleElement<*, *>) {
         val component = node.component
+        var appliesAllComponents = true
         node.traverseAncestors(StyleTraversalKey) { style ->
             check(style is StyleNode) { "Style traversal key belongs to a style node" }
-            // The nodes before this one on its own component are no ancestors: they provide nothing to it.
-            if (style.component !== component && style.publication?.publishesAnything() == true) ancestorStyles += style
+            if (style.component === component) {
+                appliesAllComponents = false
+            } else if (style.publication?.publishesAnything() == true) {
+                ancestorStyles += style
+            }
             true
         }
         val scope =
-            element.execute(node.reusableScope(element), this, node.appliesAllComponents) { OwnedStyleScope(node) }
+            element.execute(node.reusableScope(element), this, appliesAllComponents) { OwnedStyleScope(node) }
         // A component that declares no style keeps inheriting through Swing; it takes only AllComponents.
         if (element !== UnstyledStyleElement) inheritLocals(component)
         this.scope = scope

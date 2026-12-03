@@ -82,7 +82,7 @@ publishing {
         pom {
             name.set("compose-swing-ui-core")
             description.set(
-                "Core runtime for compose-swing-ui: nodes, composition, windows, layout, generic modifiers and styles.",
+                "Core runtime for compose-swing-ui: nodes, composition, windows, layout, and generic modifiers.",
             )
         }
     }

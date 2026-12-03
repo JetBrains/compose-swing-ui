@@ -1,0 +1,6 @@
+compose-swing-ui :: swing-ui-style
+
+This module contains no source code copied from other projects. Its sources are written for
+compose-swing-ui and build on the modifier and Swing component model of swing-ui-core.
+
+A copy of the Apache License 2.0 is in the repository root LICENSE file.

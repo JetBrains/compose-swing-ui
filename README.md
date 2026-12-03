@@ -78,7 +78,7 @@ Column {
 
 <!--- KNIT example-readme-02.kt -->
 
-See the [layout and drawing guide](docs/FOUNDATION.md), the [animation guide](swing-ui-animation/README.md), the [animation engine guide](swing-ui-animation-core/README.md) and the [SVG guide](swing-ui-svg/README.md).
+See the [layout and drawing guide](docs/FOUNDATION.md), the [animation guide](swing-ui-animation/README.md), the [animation engine guide](swing-ui-animation-core/README.md), the [style guide](docs/STYLES.md) and the [SVG guide](swing-ui-svg/README.md).
 
 ## Working with existing Swing code
 

@@ -44,10 +44,8 @@ class HeldRestyleFailureTest {
         val second = onNodeWithText("second")
         second.assertProperty(Color.BLUE) { background }
 
-        val reported =
-            assertFailsWith<IllegalStateException> {
-                Snapshot.withMutableSnapshot { publishing = true }
-            }
+        Snapshot.withMutableSnapshot { publishing = true }
+        val reported = assertFailsWith<IllegalStateException> { awaitIdle() }
 
         assertSame(failure, reported)
         second.assertProperty(Color.GREEN) { background }

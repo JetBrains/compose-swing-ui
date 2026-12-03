@@ -87,6 +87,7 @@ dependencies {
     testImplementation(project(":swing-ui-animation"))
     testImplementation(project(":swing-ui-components"))
     testImplementation(project(":swing-ui-foundation"))
+    testImplementation(project(":swing-ui-style"))
     testImplementation(testLibrary.output)
 }
 

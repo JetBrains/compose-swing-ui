@@ -59,7 +59,6 @@ import org.jetbrains.compose.swing.fixtures.node.RememberMirrorStateFixture
 import org.jetbrains.compose.swing.fixtures.node.SwingNodeContainerFixture
 import org.jetbrains.compose.swing.fixtures.node.SwingNodeFixture
 import org.jetbrains.compose.swing.fixtures.node.VirtualSwingNodeFixture
-import org.jetbrains.compose.swing.fixtures.style.StyleableFixture
 import org.jetbrains.compose.swing.fixtures.window.DialogFixture
 import org.jetbrains.compose.swing.fixtures.window.MenuBarFixture
 import org.jetbrains.compose.swing.fixtures.window.WindowFixture
@@ -125,7 +124,6 @@ public val swingUiCoreFixtures: List<ComposableFixture<*, *>> =
         SwingNodeContainerFixture,
         SwingNodeFixture,
         VirtualSwingNodeFixture,
-        StyleableFixture,
         DialogFixture,
         MenuBarFixture,
         WindowFixture,

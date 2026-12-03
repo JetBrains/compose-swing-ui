@@ -43,6 +43,7 @@ dependencies {
     testImplementation(libs.mockk)
     testImplementation(testFixtures(project(":swing-ui-core")))
     testImplementation(project(":swing-ui-components"))
+    testImplementation(project(":swing-ui-style"))
 }
 
 jacocoCoverage {

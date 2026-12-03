@@ -14,5 +14,5 @@ val TestButtonKind =
     SwingStyleKind<ButtonStyleScope, Unit>({ base, _ -> object : ButtonStyleScope, ComponentStyleScope by base {} })
 
 /** As [TestNodeKind], for a test's raw text component. */
-internal val TestTextNodeKind =
+val TestTextNodeKind =
     SwingStyleKind<TextStyleScope, Unit>({ base, _ -> object : TextStyleScope, ComponentStyleScope by base {} })
