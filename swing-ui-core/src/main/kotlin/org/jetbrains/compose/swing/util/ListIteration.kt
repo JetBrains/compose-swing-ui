@@ -19,7 +19,7 @@
  */
 
 @file:JvmMultifileClass
-@file:JvmName("ListUtilsKt")
+@file:JvmName("UtilsKt")
 @file:OptIn(ExperimentalContracts::class)
 
 package org.jetbrains.compose.swing.util

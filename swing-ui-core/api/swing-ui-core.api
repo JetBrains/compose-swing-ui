@@ -827,7 +827,18 @@ public final class org/jetbrains/compose/swing/tooling/ToolingKt {
 	public static final fun setDebugInspectorInfoEnabled (Z)V
 }
 
-public final class org/jetbrains/compose/swing/util/ListUtilsKt {
+public final class org/jetbrains/compose/swing/util/Oklab {
+	public static final field $stable I
+	public static final field INSTANCE Lorg/jetbrains/compose/swing/util/Oklab;
+	public final fun fromColor (Ljava/awt/Color;Lorg/jetbrains/compose/swing/util/Oklab$ColorFactory;)Ljava/lang/Object;
+	public final fun toColor (FFFF)Ljava/awt/Color;
+}
+
+public abstract interface class org/jetbrains/compose/swing/util/Oklab$ColorFactory {
+	public abstract fun create (FFFF)Ljava/lang/Object;
+}
+
+public final class org/jetbrains/compose/swing/util/UtilsKt {
 	public static final fun fastAll (Ljava/util/List;Lkotlin/jvm/functions/Function1;)Z
 	public static final fun fastAny (Ljava/util/List;Lkotlin/jvm/functions/Function1;)Z
 	public static final fun fastDistinctBy (Ljava/util/List;Lkotlin/jvm/functions/Function1;)Ljava/util/List;
@@ -855,6 +866,9 @@ public final class org/jetbrains/compose/swing/util/ListUtilsKt {
 	public static final fun fastSumBy (Ljava/util/List;Lkotlin/jvm/functions/Function1;)I
 	public static final fun fastZip (Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function2;)Ljava/util/List;
 	public static final fun fastZipWithNext (Ljava/util/List;Lkotlin/jvm/functions/Function2;)Ljava/util/List;
+	public static final fun lerp (FFF)F
+	public static final fun lerp (IIF)I
+	public static final fun lerp (Ljava/awt/Color;Ljava/awt/Color;F)Ljava/awt/Color;
 }
 
 public abstract interface class org/jetbrains/compose/swing/window/ApplicationScope {
