@@ -146,6 +146,7 @@ class ComposeSwingRuleCatalogTest {
                     "ThrowawayComponent",
                     "UnheldColumnComparator",
                     "UnnecessaryComposable",
+                    "ValidateRootOverride",
                     "VisibleForTests",
                     "WorkScheduledDuringComposition",
                 ),

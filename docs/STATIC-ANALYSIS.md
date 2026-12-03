@@ -2251,6 +2251,38 @@ private val offlineStyle = SwingStyle<LabelStyleScope> { foreground(Color.RED) }
 </tbody>
 </table>
 
+### ValidateRootOverride
+
+`Container.isValidateRoot` promises that a change inside a validate root does not affect the layout of its parent. `JScrollPane`, `JRootPane` and `JTextField` are validate roots because they absorb the change themselves. An override that turns a validate root off lets revalidation reach the next validate root above it, often the window's root pane, so a change inside can lay out all of those ancestors. An override that turns one on stops revalidation before it reaches the host whose size depends on it, so a size change no longer reaches the parent through layout, and code then has to carry it by hand. Let layout carry the size: the parent sizes its child, and a container that must follow its content asks for it during its own validation.
+
+<table>
+<tbody>
+<tr><th scope="row">Active by default</th><td>&#x2705; Yes</td></tr>
+<tr><th scope="row">Severity</th><td>&#x26A0;&#xFE0F; Warning</td></tr>
+<tr><th scope="row">&#x274C; Reported</th><td markdown="block">
+
+```kotlin
+class ContentHost : JPanel(BorderLayout()) {
+    // A size change inside stops here and never reaches the parent.
+    override fun isValidateRoot(): Boolean = true
+}
+```
+
+<!--- KNIT reported/example-ValidateRootOverride-reported.kt -->
+
+</td></tr>
+<tr><th scope="row">&#x2705; Instead</th><td markdown="block">
+
+```kotlin
+class ContentHost : JPanel(BorderLayout())
+```
+
+<!--- KNIT example-ValidateRootOverride-instead.kt -->
+
+</td></tr>
+</tbody>
+</table>
+
 ### WorkScheduledDuringComposition
 
 The rule reports posting work with `SwingUtilities.invokeLater` or `EventQueue.invokeLater`, starting a Swing timer, and calls to schedulers listed in `additionalReportedFunctions` during composition. Compose can run the body again or discard a pass before applying its changes. An event already on the queue can therefore run for a UI change that never took effect, and recomposition can enqueue it again.

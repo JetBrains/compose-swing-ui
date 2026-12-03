@@ -164,6 +164,9 @@ compose-swing-core:
   ThrowawayComponent:
     active: true
     severity: warning
+  ValidateRootOverride:
+    active: true
+    severity: warning
   WorkScheduledDuringComposition:
     active: true
     severity: warning

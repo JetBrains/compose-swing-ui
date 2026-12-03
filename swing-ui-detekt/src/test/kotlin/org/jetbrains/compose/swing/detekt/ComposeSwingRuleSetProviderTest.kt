@@ -118,6 +118,7 @@ class ComposeSwingRuleSetProviderTest {
                     "SwingStyleWithoutDefault",
                     "SynchronousRecursiveValidation",
                     "ThrowawayComponent",
+                    "ValidateRootOverride",
                     "WorkScheduledDuringComposition",
                 ),
             "compose-swing-foundation" to

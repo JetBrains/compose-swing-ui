@@ -44,6 +44,9 @@ compose-swing-core:
   # Tests build the component under test to check it, or a stock one of its class to read the default it must match.
   ThrowawayComponent:
     excludes: ["**/src/test/**"]
+  # Test doubles override it to stand in for a host or a showing window.
+  ValidateRootOverride:
+    excludes: ["**/src/test/**"]
 
 compose-runtime:
   CompositionLocalAllowlist:
