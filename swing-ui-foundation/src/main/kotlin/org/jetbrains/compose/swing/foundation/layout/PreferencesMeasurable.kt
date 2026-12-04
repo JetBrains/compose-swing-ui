@@ -123,11 +123,46 @@ internal inline fun <T> ChildMeasurables.readPolicyPreferences(
 
 /** The width offer and sizing permission owned by one intrinsic query. */
 internal class PreferencesScope(
-    override val offeredMinWidth: Int = 0,
+    private val inheritedMinWidth: Int = 0,
     val maySizeStockChildren: Boolean = false,
+    val offersReadWidth: Boolean = false,
     val policyLayout: MeasurePolicyLayout? = null,
     val measurables: List<IntrinsicMeasurable>? = null,
-) : IntrinsicMeasureScope
+    private val assignedWidth: Int? = null,
+) : IntrinsicMeasureScope {
+    override val offeredMinWidth: Int
+        get() = assignedWidth?.let { checkNotNull(policyLayout).policy.readMinWidthAt(it) } ?: inheritedMinWidth
+
+    /** Starts a width query without the preferred height's offer, keeping the policy for nested height queries. */
+    fun withoutAssignedWidth(): PreferencesScope =
+        if (assignedWidth == null) {
+            this
+        } else {
+            PreferencesScope(inheritedMinWidth, maySizeStockChildren, offersReadWidth, policyLayout, measurables)
+        }
+
+    /** A stock parent's height read takes the policy's offer at the queried extent. */
+    fun offeredMinWidthOf(
+        policy: MeasurePolicy,
+        axis: IntrinsicWidthHeight,
+        extent: Int,
+    ): Int =
+        when {
+            axis == IntrinsicWidthHeight.Width -> inheritedMinWidth
+            offersReadWidth -> policy.readMinWidthAt(extent)
+            else -> inheritedMinWidth.coerceAtMost(extent)
+        }
+}
+
+private fun MeasurePolicy.readMinWidthAt(width: Int): Int {
+    if (width == Constraints.Infinity) return 0
+    val offered = offeredMinWidthAtAssignedWidth(width)
+    check(offered >= 0) {
+        "offeredMinWidthAtAssignedWidth returned $offered for width $width; it must be nonnegative, so " +
+            "return the minimum width of the constraints measureAtAssignedSize would pass to measure."
+    }
+    return offered.coerceAtMost(width)
+}
 
 /** Routes the default Swing size through the same intrinsic answers as a Foundation parent. */
 internal fun IntrinsicMeasureScope.policyIntrinsic(
@@ -142,23 +177,51 @@ internal fun IntrinsicMeasureScope.policyIntrinsic(
     if (layout != null && policy === layout.policy && measurables === scope.measurables) {
         return layout.intrinsics.query(intrinsicSize, axis, extent, scope)
     }
-    return with(policy) {
-        when {
-            axis == IntrinsicWidthHeight.Height && intrinsicSize == IntrinsicSize.Max -> {
-                maxIntrinsicHeight(measurables, extent)
-            }
+    return with(uncachedReadScope(policy, axis, extent)) {
+        with(policy) {
+            when {
+                axis == IntrinsicWidthHeight.Height && intrinsicSize == IntrinsicSize.Max -> {
+                    maxIntrinsicHeight(measurables, extent)
+                }
 
-            axis == IntrinsicWidthHeight.Height -> {
-                minIntrinsicHeight(measurables, extent)
-            }
+                axis == IntrinsicWidthHeight.Height -> {
+                    minIntrinsicHeight(measurables, extent)
+                }
 
-            intrinsicSize == IntrinsicSize.Max -> {
-                maxIntrinsicWidth(measurables, extent)
-            }
+                intrinsicSize == IntrinsicSize.Max -> {
+                    maxIntrinsicWidth(measurables, extent)
+                }
 
-            else -> {
-                minIntrinsicWidth(measurables, extent)
+                else -> {
+                    minIntrinsicWidth(measurables, extent)
+                }
             }
+        }
+    }
+}
+
+/** The scope a read outside the host's cache runs under: a root height read carries the host policy's offer. */
+private fun IntrinsicMeasureScope.uncachedReadScope(
+    policy: MeasurePolicy,
+    axis: IntrinsicWidthHeight,
+    extent: Int,
+): IntrinsicMeasureScope {
+    val scope = this as? PreferencesScope
+    return when {
+        scope == null || !scope.offersReadWidth -> {
+            this
+        }
+
+        axis == IntrinsicWidthHeight.Width -> {
+            scope.withoutAssignedWidth()
+        }
+
+        else -> {
+            PreferencesScope(
+                scope.offeredMinWidthOf(scope.policyLayout?.policy ?: policy, axis, extent),
+                scope.maySizeStockChildren,
+                measurables = scope.measurables,
+            )
         }
     }
 }

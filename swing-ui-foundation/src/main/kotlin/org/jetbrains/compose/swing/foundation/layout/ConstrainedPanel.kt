@@ -355,24 +355,28 @@ public open class ConstrainedPanel internal constructor(
             policyWidth(IntrinsicSize.Max, height)
         }
 
-    final override fun minIntrinsicHeight(width: Int): Int = intrinsicHeightUnder(IntrinsicSize.Min, 0, width)
+    final override fun minIntrinsicHeight(width: Int): Int =
+        intrinsicHeightUnder(IntrinsicSize.Min, 0, width, offersReadWidth = true)
 
-    final override fun maxIntrinsicHeight(width: Int): Int = intrinsicHeightUnder(IntrinsicSize.Max, 0, width)
+    final override fun maxIntrinsicHeight(width: Int): Int =
+        intrinsicHeightUnder(IntrinsicSize.Max, 0, width, offersReadWidth = true)
 
     /**
      * The [intrinsicSize] height under an offer of a width from [minWidth] up to [width], as a Foundation parent reads
-     * it. A set size returns results as it does for [minIntrinsicHeight] and [maxIntrinsicHeight].
+     * it. A set size returns results as it does for [minIntrinsicHeight] and [maxIntrinsicHeight]. [offersReadWidth]
+     * resolves the offer from the policy at the inner width in place of [minWidth].
      */
     internal fun intrinsicHeightUnder(
         intrinsicSize: IntrinsicSize,
         minWidth: Int,
         width: Int,
         maySizeStockChildren: Boolean = false,
+        offersReadWidth: Boolean = false,
     ): Int =
         when {
             intrinsicSize == IntrinsicSize.Min && isMinimumSizeSet -> minimumSize.height
             intrinsicSize == IntrinsicSize.Max && isPreferredSizeSet -> preferredSize.height
-            else -> policyHeight(intrinsicSize, minWidth, width, maySizeStockChildren)
+            else -> policyHeight(intrinsicSize, minWidth, width, maySizeStockChildren, offersReadWidth)
         }
 
     /**
@@ -385,6 +389,7 @@ public open class ConstrainedPanel internal constructor(
         minWidth: Int,
         width: Int,
         maySizeStockChildren: Boolean,
+        offersReadWidth: Boolean,
     ): Int {
         val insets = borderInsets()
         val inner = innerExtent(width, insets.left, insets.right)
@@ -393,6 +398,7 @@ public open class ConstrainedPanel internal constructor(
             PreferencesScope(
                 innerMinWidth.coerceAtMost(inner),
                 maySizeStockChildren || policyLayout.measurables.maySizeStockChildrenForPreferences,
+                offersReadWidth,
             )
         val height =
             policyLayout.measurables.run {

@@ -53,6 +53,7 @@ import org.jetbrains.compose.swing.foundation.layout.Placeable
 import org.jetbrains.compose.swing.foundation.layout.PlacementScope
 import org.jetbrains.compose.swing.foundation.layout.constrain
 import org.jetbrains.compose.swing.foundation.layout.layoutParentDataProtocol
+import org.jetbrains.compose.swing.foundation.layout.withOfferedMinWidth
 import org.jetbrains.compose.swing.layout.ParentDataModifier
 import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -825,6 +826,8 @@ private class AnimatedContentMeasurePolicy(
             assigned = Dimension(width, height),
         )
 
+    override fun offeredMinWidthAtAssignedWidth(width: Int): Int = 0
+
     private fun MeasureScope.measureContents(
         measurables: List<Measurable>,
         constraints: Constraints,
@@ -953,7 +956,7 @@ private class AnimatedContentMeasurePolicy(
     override fun IntrinsicMeasureScope.minIntrinsicHeight(
         measurables: List<IntrinsicMeasurable>,
         width: Int,
-    ): Int = measurables.maxOfCounted { it.minIntrinsicHeight(width) }
+    ): Int = measurables.maxOfCounted { it.withOfferedMinWidth(offeredMinWidth).minIntrinsicHeight(width) }
 
     override fun IntrinsicMeasureScope.maxIntrinsicWidth(
         measurables: List<IntrinsicMeasurable>,
@@ -967,19 +970,19 @@ private class AnimatedContentMeasurePolicy(
         measurables: List<IntrinsicMeasurable>,
         width: Int,
     ): Int {
-        val height = measurables.maxOfCounted { it.maxIntrinsicHeight(width) }
+        val height = measurables.maxOfCounted { it.withOfferedMinWidth(offeredMinWidth).maxIntrinsicHeight(width) }
         return sizeAnimation?.intrinsicSize(0, height)?.height ?: height
     }
+}
 
-    private inline fun List<IntrinsicMeasurable>.maxOfCounted(extent: (IntrinsicMeasurable) -> Int): Int {
-        var max = 0
-        for (measurable in this) {
-            if ((measurable.parentData as? AnimatedContentChildData)?.isPendingTarget != true) {
-                max = max(max, extent(measurable))
-            }
+private inline fun List<IntrinsicMeasurable>.maxOfCounted(extent: (IntrinsicMeasurable) -> Int): Int {
+    var max = 0
+    for (measurable in this) {
+        if ((measurable.parentData as? AnimatedContentChildData)?.isPendingTarget != true) {
+            max = max(max, extent(measurable))
         }
-        return max
     }
+    return max
 }
 
 private class ZIndexModifierElement(

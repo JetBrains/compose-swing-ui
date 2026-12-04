@@ -9,12 +9,15 @@ import org.jetbrains.compose.swing.animation.core.tween
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
+import org.jetbrains.compose.swing.components.text.TextArea
 import org.jetbrains.compose.swing.foundation.layout.Box
 import org.jetbrains.compose.swing.foundation.layout.Constraints
 import org.jetbrains.compose.swing.foundation.layout.Layout
 import org.jetbrains.compose.swing.foundation.layout.Row
+import org.jetbrains.compose.swing.foundation.layout.WRAPPING_TEXT
 import org.jetbrains.compose.swing.foundation.layout.fillMaxSize
 import org.jetbrains.compose.swing.foundation.layout.requiredSize
+import org.jetbrains.compose.swing.foundation.layout.width
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.style.preferredSize
@@ -22,6 +25,7 @@ import org.jetbrains.compose.swing.style.styleable
 import org.jetbrains.compose.swing.test.ComposeSwingTest
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.interaction.onChild
+import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -31,6 +35,7 @@ import java.awt.Dimension
 import java.awt.GridBagConstraints
 import java.awt.Rectangle
 import javax.swing.JComponent
+import javax.swing.JTextArea
 import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -102,6 +107,31 @@ class AnimatedContentInLayoutTest {
 
         onNodeWithTag("large-half-fill").assertProperty(parent.expected, parent.claim) { size }
     }
+
+    @Test
+    fun `a declared width under a propagated minimum in AnimatedContent reads the text where it is laid out`() =
+        runComposeSwingTest {
+            setContent {
+                Box(SwingModifier.testTag("host")) {
+                    Box(SwingModifier.width(600), propagateMinConstraints = true) {
+                        AnimatedContent(targetState = WRAPPING_TEXT) { text ->
+                            TextArea(
+                                value = text,
+                                onValueChange = {},
+                                modifier = SwingModifier.width(150),
+                                lineWrap = true,
+                                wrapStyleWord = true,
+                            )
+                        }
+                    }
+                }
+            }
+            awaitIdle()
+            val text = onNodeOfType<JTextArea>().fetch<JTextArea>()
+            assertEquals(600, text.width, "the propagating Box holds the text to its own width")
+            assertEquals(text.preferredSize.height, text.height, "the text holds the height it prefers at its width")
+            onNodeWithTag("host").assertProperty(text.height, "the root host reads the text as laid out") { height }
+        }
 
     @Test
     fun `center keeps its assigned region when natural content is smaller`() =

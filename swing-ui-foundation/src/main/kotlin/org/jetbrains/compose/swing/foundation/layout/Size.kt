@@ -19,7 +19,7 @@
  *
  * | Swing adaptation | Purpose |
  * | --- | --- |
- * | Height intrinsics offer the minimum width `measure` gives the child | The query preserves the measurement offer. |
+ * | Height intrinsics offer the child the widths `measure` gives it | The query preserves the measurement offer. |
  */
 
 // Every size modifier stays in this one file, as androidx foundation-layout's Size.kt keeps them, so the two
@@ -502,7 +502,8 @@ private class SizeNode(
         return if (constraints.hasFixedHeight) {
             constraints.maxHeight
         } else {
-            val childWidth = if (enforceIncoming) width else constraints.constrainWidth(width)
+            val childWidth =
+                if (enforceIncoming) constraints.measuredMaxWidth(width) else constraints.constrainWidth(width)
             constraints.constrainHeight(
                 measurable.underMeasuredOffer(constraints).minIntrinsicHeight(childWidth),
             )
@@ -530,12 +531,18 @@ private class SizeNode(
         return if (constraints.hasFixedHeight) {
             constraints.maxHeight
         } else {
-            val childWidth = if (enforceIncoming) width else constraints.constrainWidth(width)
+            val childWidth =
+                if (enforceIncoming) constraints.measuredMaxWidth(width) else constraints.constrainWidth(width)
             constraints.constrainHeight(
                 measurable.underMeasuredOffer(constraints).maxIntrinsicHeight(childWidth),
             )
         }
     }
+
+    /** The most width [measure] gives the child under the scope's offer up to [width], held to this target. */
+    context(scope: IntrinsicMeasureScope)
+    private fun Constraints.measuredMaxWidth(width: Int): Int =
+        maxWidth.coerceIn(scope.offeredMinWidth.coerceAtMost(width), width)
 
     /** This child under the minimum width [measure] gives it, so a height read sees the width placement uses. */
     context(scope: IntrinsicMeasureScope)

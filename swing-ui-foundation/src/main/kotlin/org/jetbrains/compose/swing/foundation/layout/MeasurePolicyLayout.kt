@@ -259,12 +259,7 @@ internal class MeasurePolicyLayout(
             scope: PreferencesScope,
         ): Int {
             val slot = slot(intrinsicSize, axis)
-            val offeredMinWidth =
-                if (axis == IntrinsicWidthHeight.Height) {
-                    scope.offeredMinWidth.coerceAtMost(extent)
-                } else {
-                    scope.offeredMinWidth
-                }
+            val offeredMinWidth = scope.offeredMinWidthOf(owner.policy, axis, extent)
             val snapshotId = Snapshot.current.snapshotId
             val cacheable = canCache()
             if (!cacheable) {
@@ -493,14 +488,21 @@ internal class ChildMeasurables(
     private val askBlock: (List<Measurable>) -> Unit = { children ->
         val minimum = mode == MeasureMode.Minimum
         val foundationParent = hasFoundationParent
+        val effectiveWidth =
+            if (minimum || foundationParent) {
+                null
+            } else {
+                askedAtWidth ?: panel.innerWidth().takeIf { it > 0 }
+            }
         with(owner.policy) {
             val scope =
                 PreferencesScope(
                     maySizeStockChildren = maySizeStockChildrenForPreferences,
+                    offersReadWidth = !foundationParent,
                     policyLayout = owner,
                     measurables = children,
+                    assignedWidth = effectiveWidth?.takeIf { it > 0 },
                 )
-            val held = panel.innerWidth()
             if (minimum) {
                 askedWidth =
                     scope.policyIntrinsic(
@@ -529,13 +531,6 @@ internal class ChildMeasurables(
                 askedHeight =
                     scope.policyIntrinsic(owner.policy, children, IntrinsicSize.Min, IntrinsicWidthHeight.Height, width)
             } else {
-                val assigned = askedAtWidth
-                val effectiveWidth =
-                    when {
-                        assigned != null -> assigned
-                        !foundationParent && held > 0 -> held
-                        else -> null
-                    }
                 val preferred = scope.preferredSize(children, effectiveWidth)
                 require(preferred.width >= 0 && preferred.height >= 0) {
                     "A preferred size must be nonnegative, but was ${preferred.width} by ${preferred.height}."
@@ -727,7 +722,9 @@ internal class ChildMeasurables(
      * Swing reads both axes at once and supplies no extent on either. It is computed as androidx computes
      * `width(IntrinsicSize.Max).height(IntrinsicSize.Max)`: the width at an unbounded height, then the height
      * at that width. Under a parent that is not a Foundation container, preferred height follows the width the
-     * container holds when it has one. Minimum size uses the natural intrinsic width.
+     * container holds when it has one, and each height is read under the offer
+     * [MeasurePolicy.offeredMinWidthAtAssignedWidth] gives at the width it is read at. Minimum size uses the natural
+     * intrinsic width.
      *
      * A [trackedWidth] is the panel width a viewport lays it out at: the preferred height is answered at that width,
      * through the policy's [MeasurePolicy.preferredSize], and the preferred width is the width that answers at that

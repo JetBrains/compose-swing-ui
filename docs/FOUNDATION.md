@@ -90,7 +90,7 @@ The placement block places each child at most once per run; placing the same chi
 
 Swing's `getPreferredSize()` calls the policy's `preferredSize(measurables, assignedWidth)`. By default it takes `maxIntrinsicWidth` at unbounded height as the width, and `maxIntrinsicHeight` at `assignedWidth` when that is positive, or at the natural width.
 
-Under a stock Swing parent `assignedWidth` is the container's current inner width when positive; otherwise, and under a Foundation parent, it is `null`.
+Under a stock Swing parent, `assignedWidth` is the container's current inner width when positive. A [viewport view that tracks width](#tracking-the-viewport-width) uses the inner width available from its viewport. When no width has been assigned or the parent is a Foundation container, `assignedWidth` is `null`.
 
 Minimum-size queries use the minimum intrinsic functions; under a stock Swing parent, minimum height uses the natural preferred width. A `Constrainable` child reports intrinsic queries at the extent the parent names; a stock Swing widget reports from its preferred or minimum size.
 
@@ -113,7 +113,9 @@ override fun IntrinsicMeasureScope.maxIntrinsicHeight(
 
 <!--- CLEAR -->
 
-A direct child read carries no offer. A layout modifier whose `measure` drops the minimum must read through `withOfferedMinWidth(0)`.
+Under a stock Swing parent, the default preferred and minimum height queries use the minimum width that `measureAtAssignedSize` would pass to `measure` at the queried width. The default is the queried width. If your policy lays out under a looser offer, override `offeredMinWidthAtAssignedWidth` to return that offer's minimum.
+
+When overriding `preferredSize` to query children directly, use `withOfferedMinWidth` to pass each child the minimum from its measurement constraints. The scope provides `offeredMinWidth` at a positive assigned width. A layout modifier whose `measure` drops the minimum passes `0`.
 
 ### Where constraints stop
 

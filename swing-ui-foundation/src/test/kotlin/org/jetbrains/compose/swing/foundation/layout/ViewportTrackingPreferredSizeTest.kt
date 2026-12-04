@@ -154,6 +154,30 @@ class ViewportTrackingPreferredSizeTest {
         }
 
     @Test
+    fun `a custom preferred size reads the policy's minimum offer at the tracked width`() =
+        runComposeSwingTest {
+            val policy =
+                object : MeasurePolicy by widthSensitivePolicy() {
+                    override fun offeredMinWidthAtAssignedWidth(width: Int): Int = width / 2
+
+                    override fun IntrinsicMeasureScope.preferredSize(
+                        measurables: List<IntrinsicMeasurable>,
+                        assignedWidth: Int?,
+                    ): Dimension = Dimension(POLICY_WIDTH, offeredMinWidth)
+                }
+            setContent {
+                QueryPane { Layout(policy, SwingModifier.tracksViewportWidth()) }
+            }
+            val host = onNodeWithTag("queryHost").fetch<ConstrainedPanel>()
+            val pane = onNodeWithTag("queryPane").fetch<JScrollPane>()
+            pane.border = BorderFactory.createEmptyBorder()
+            pane.viewportBorder = BorderFactory.createEmptyBorder(0, 10, 0, 10)
+            host.invalidate()
+
+            assertEquals(50, host.maxIntrinsicHeight(120), "half the 100-unit inner viewport width")
+        }
+
+    @Test
     fun `a tracking Box reports its bottom paint outset in its preferred height`() =
         runComposeSwingTest {
             var tracks by mutableStateOf(true)

@@ -46,6 +46,7 @@ import org.jetbrains.compose.swing.foundation.layout.MeasurePolicy
 import org.jetbrains.compose.swing.foundation.layout.MeasureResult
 import org.jetbrains.compose.swing.foundation.layout.MeasureScope
 import org.jetbrains.compose.swing.foundation.layout.RowScope
+import org.jetbrains.compose.swing.foundation.layout.withOfferedMinWidth
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.util.fastForEach
 import org.jetbrains.compose.swing.util.fastMap
@@ -559,7 +560,7 @@ private class AnimatedEnterExitMeasurePolicy(
     override fun IntrinsicMeasureScope.minIntrinsicHeight(
         measurables: List<IntrinsicMeasurable>,
         width: Int,
-    ): Int = measurables.fastMaxOfOrDefault(0) { it.minIntrinsicHeight(width) }
+    ): Int = measurables.fastMaxOfOrDefault(0) { it.withOfferedMinWidth(offeredMinWidth).minIntrinsicHeight(width) }
 
     override fun IntrinsicMeasureScope.maxIntrinsicWidth(
         measurables: List<IntrinsicMeasurable>,
@@ -569,7 +570,7 @@ private class AnimatedEnterExitMeasurePolicy(
     override fun IntrinsicMeasureScope.maxIntrinsicHeight(
         measurables: List<IntrinsicMeasurable>,
         width: Int,
-    ): Int = measurables.fastMaxOfOrDefault(0) { it.maxIntrinsicHeight(width) }
+    ): Int = measurables.fastMaxOfOrDefault(0) { it.withOfferedMinWidth(offeredMinWidth).maxIntrinsicHeight(width) }
 }
 
 /**
@@ -638,6 +639,8 @@ private class EnterExitContainerMeasurePolicy(
             placeables.fastForEach { it.place(layout.contentX, layout.contentY) }
         }
     }
+
+    override fun offeredMinWidthAtAssignedWidth(width: Int): Int = 0
 
     override fun IntrinsicMeasureScope.preferredSize(
         measurables: List<IntrinsicMeasurable>,

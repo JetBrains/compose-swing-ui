@@ -50,8 +50,9 @@ public fun interface MeasurePolicy {
      * measured child goes. A Swing parent that sets the container's bounds, or the container laying itself out, calls
      * this; a Foundation parent calls [measure]. [width] and [height] exclude the container's insets and paint outsets.
      * They are the container's own size, not an offer to its children: an override can offer its children any
-     * constraints and still return `layout(width, height)`. Like [measure], it measures each child at most once. The
-     * default calls [measure] with exact constraints for [width] and [height].
+     * constraints and still return `layout(width, height)`. An override that lays the content out under a looser offer
+     * than [width] states its minimum in [offeredMinWidthAtAssignedWidth]. Like [measure], it measures each child at
+     * most once. The default calls [measure] with exact constraints for [width] and [height].
      */
     public fun MeasureScope.measureAtAssignedSize(
         measurables: List<Measurable>,
@@ -60,14 +61,31 @@ public fun interface MeasurePolicy {
     ): MeasureResult = measure(measurables, Constraints(width, width, height, height))
 
     /**
-     * Returns the preferred size of this container for Swing's `getPreferredSize()`. [assignedWidth] is the inner width
-     * Swing has set on the container, or `null` where it has no positive width to offer, which includes every container
-     * under a Foundation parent; use it for height-for-width. The result excludes insets and paint outsets, which the
-     * container adds, and must be nonnegative, or `getPreferredSize()` throws IllegalArgumentException. Minimum size
-     * reads do not call this; they use the minimum intrinsic functions.
+     * The least width of the offer [measureAtAssignedSize] lays the content out under for the assigned inner [width]:
+     * the minimum width of the constraints it would pass to [measure]. The default, [width], matches the default
+     * [measureAtAssignedSize]; an override that lays the content out under a looser offer overrides this to match. The
+     * answer depends only on [width] and must be nonnegative; one above [width] reads as [width].
+     *
+     * Under a parent that is not a Foundation container, the default [preferredSize] and the minimum-size read run
+     * under this minimum as their [offeredMinWidth][IntrinsicMeasureScope.offeredMinWidth], and so do
+     * [ConstrainedPanel.minIntrinsicHeight] and [ConstrainedPanel.maxIntrinsicHeight]. At an unbounded width they run
+     * under 0. An override of [preferredSize] that reads its children directly gets this minimum in its scope at a
+     * positive assigned width. Pass each child the minimum its [measure] gives it through
+     * [IntrinsicMeasurable.withOfferedMinWidth].
+     */
+    public fun offeredMinWidthAtAssignedWidth(width: Int): Int = width
+
+    /**
+     * Returns the preferred size of this container for Swing's `getPreferredSize()`. Use [assignedWidth] for
+     * height-for-width. It is the container's current inner width, or the available inner width for a view that
+     * [tracksViewportWidth]. It is `null` under a Foundation parent or when no width is assigned.
+     *
+     * Return nonnegative dimensions excluding insets and paint outsets. Minimum-size queries use the minimum
+     * intrinsic functions.
      *
      * The default returns the natural maximum intrinsic width and the maximum intrinsic height at [assignedWidth]
-     * if positive, or at the natural width otherwise.
+     * if positive, or at the natural width otherwise. Under a parent that is not a Foundation container, it reads that
+     * height under the offer [offeredMinWidthAtAssignedWidth] gives at that width.
      */
     public fun IntrinsicMeasureScope.preferredSize(
         measurables: List<IntrinsicMeasurable>,
