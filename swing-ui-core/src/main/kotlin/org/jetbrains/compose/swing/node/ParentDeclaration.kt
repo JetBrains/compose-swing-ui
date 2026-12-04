@@ -9,6 +9,7 @@ import org.jetbrains.compose.swing.layout.ParentLayoutElement
 import org.jetbrains.compose.swing.layout.ParentLayoutNode
 import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
+import org.jetbrains.compose.swing.layout.ParentRequirementElement
 import org.jetbrains.compose.swing.layout.ParentSlotElement
 import org.jetbrains.compose.swing.layout.acceptedHost
 import org.jetbrains.compose.swing.layout.mayBeLeftOut
@@ -308,6 +309,9 @@ internal class OwnDeclaration private constructor(
     private val mutableDeclarations = declarations.toMutableList()
     val declarations: List<ParentElement> get() = mutableDeclarations
 
+    /** The retained [ParentRequirementElement]s, which only the parent check sees. */
+    private val requirements: List<ParentRequirementElement> = declarations.filterIsInstance<ParentRequirementElement>()
+
     /** This declaration as a node in no group declares it. */
     private var alone: MergedDeclaration? = null
 
@@ -373,7 +377,13 @@ internal class OwnDeclaration private constructor(
      */
     fun mergedWith(groups: List<ParentElement>): MergedDeclaration {
         if (groups.isEmpty()) {
-            return alone ?: MergedDeclaration(emptyList(), parentData, parentProtocol, layoutElements).also {
+            return alone ?: MergedDeclaration(
+                emptyList(),
+                parentData,
+                parentProtocol,
+                layoutElements,
+                requirements,
+            ).also {
                 alone = it
             }
         }
@@ -387,6 +397,7 @@ internal class OwnDeclaration private constructor(
             resolved.parentData,
             resolved.parentProtocol,
             layoutElements,
+            requirements,
         )
     }
 
@@ -469,12 +480,15 @@ private class RetainedLayoutDeclaration(
  * @property parentData the groups' and the node's parent data, folded together.
  * @property parentProtocol the family of [parentData].
  * @property ownElements the node's own non-data layout declarations.
+ * @property requirements the node's own [ParentRequirementElement]s, which are checked against the host and never
+ *   delivered to it.
  */
 internal class MergedDeclaration(
     val groupElements: List<ParentLayoutElement>,
     val parentData: Any?,
     val parentProtocol: ParentProtocol<*>?,
     val ownElements: List<ParentLayoutElement>,
+    val requirements: List<ParentRequirementElement> = emptyList(),
 ) {
     /** [groupElements], then the node's own. */
     val elements: List<ParentLayoutElement> = if (groupElements.isEmpty()) ownElements else groupElements + ownElements
@@ -500,6 +514,7 @@ internal class MergedDeclaration(
             }
         }
         received.fastForEach { checkElementAccepted(it, layoutHost) }
+        requirements.fastForEach { checkElementAccepted(it, layoutHost) }
         return slot?.let {
             checkNotNull(it.accept(host)) { wrongParentHost(host, SlotParentElement(it.parentProtocol, it.name)) }
         }
@@ -510,7 +525,13 @@ internal class MergedDeclaration(
         if (ownElements.fastFirstOrNull { it.isDetachedNode } == null) {
             this
         } else {
-            MergedDeclaration(groupElements, parentData, parentProtocol, ownElements.filterNot { it.isDetachedNode })
+            MergedDeclaration(
+                groupElements,
+                parentData,
+                parentProtocol,
+                ownElements.filterNot { it.isDetachedNode },
+                requirements,
+            )
         }
 }
 
@@ -612,6 +633,10 @@ private fun wrongParentHost(
     host: Container,
     element: ParentElement,
 ): String {
+    if (element is ParentRequirementElement) {
+        return "${element.name} can be declared only on ${element.parentProtocol.description}, " +
+            "but the actual host is ${host.declaredName}."
+    }
     val slotName =
         when (element) {
             is SlotElement<*> -> element.regionName

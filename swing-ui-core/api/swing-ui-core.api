@@ -224,6 +224,9 @@ public final class org/jetbrains/compose/swing/layout/ParentProtocolKt {
 	public static final fun parentProtocolOf (Ljava/lang/Class;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lorg/jetbrains/compose/swing/layout/ParentProtocol;
 }
 
+public abstract interface class org/jetbrains/compose/swing/layout/ParentRequirementElement : org/jetbrains/compose/swing/layout/ParentElement {
+}
+
 public abstract interface class org/jetbrains/compose/swing/layout/ParentSlotElement : org/jetbrains/compose/swing/layout/ParentElement {
 }
 

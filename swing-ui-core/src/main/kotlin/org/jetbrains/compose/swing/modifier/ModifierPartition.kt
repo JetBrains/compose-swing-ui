@@ -6,6 +6,7 @@ import org.jetbrains.compose.swing.layout.ParentElement
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
 import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
+import org.jetbrains.compose.swing.layout.ParentRequirementElement
 import org.jetbrains.compose.swing.layout.ParentSlotElement
 import org.jetbrains.compose.swing.layout.requireInheritableIsNotAdditive
 import org.jetbrains.compose.swing.modifier.layout.SlotElement
@@ -344,6 +345,13 @@ internal val SwingModifier.Element.isPositionalElement: Boolean
 
 /** Rejects an element that declares both component writes and parent layout data. */
 internal fun SwingModifier.Element.requireSingleElementRole() {
+    require(
+        this !is ParentRequirementElement ||
+            (this !is ParentLayoutElement && this !is ParentSlotElement && this !is SwingModifier.NodeElement<*, *>),
+    ) {
+        "${javaClass.name} is a parent requirement and cannot also be a layout element, parent data, a slot or " +
+            "a SwingModifier.NodeElement."
+    }
     require(this !is SwingModifier.NodeElement<*, *> || this !is ParentLayoutElement) {
         "A modifier entry cannot both write a component through SwingModifier.NodeElement and " +
             "declare layout data to its parent through ParentLayoutElement. " +

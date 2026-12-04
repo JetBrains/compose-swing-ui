@@ -6,7 +6,7 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import java.awt.Container
 
 /**
- * A declaration that the immediate parent interprets rather than a property of this component.
+ * A declaration that depends on the component's immediate parent.
  *
  * The runtime resolves declarations with the same [key] as a last-wins slot and retains [additive]
  * declarations in order. Every retained declaration's [parentProtocol] validates the actual parent before
@@ -16,7 +16,7 @@ import java.awt.Container
 public interface ParentElement :
     SwingModifier.Element,
     SwingModifier.InspectableElement {
-    /** The stable protocol identity that interprets this declaration. */
+    /** The stable protocol identity that checks the parent for this declaration. */
     public val parentProtocol: ParentProtocol<*>
 
     /** Identifies the declaration this element replaces, unless [additive] is true. */
@@ -65,12 +65,23 @@ internal fun ParentLayoutElement.requireInheritableIsNotAdditive() {
 public interface ParentSlotElement : ParentElement
 
 /**
+ * A declaration the component interprets itself, valid only under a placement host its [parentProtocol] accepts.
+ *
+ * The runtime checks the host before attaching the component and checks again when the component moves. For a named
+ * slot, the check uses the placement host even when the slot attaches the component to another container.
+ *
+ * A component that `ExistingSwingNode` claims cannot declare one, since its owner places it.
+ */
+@SwingComponentLibraryApi
+public interface ParentRequirementElement : ParentElement
+
+/**
  * An opaque protocol identity for an immediate parent of type [H].
  *
  * Protocols are compared by identity (`===`), not [equals]. Keep one instance per parent protocol and
  * reuse it for every declaration that belongs to it.
  *
- * [H] is the host type a parent must have for this protocol to interpret a declaration.
+ * [H] is the host type this protocol accepts.
  */
 @SwingComponentLibraryApi
 public interface ParentProtocol<H : Container> {

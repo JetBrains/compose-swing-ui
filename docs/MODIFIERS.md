@@ -42,7 +42,7 @@ fun SearchPanel(
 
 `a then b` combines the elements of `a` followed by those of `b`. Combining with the empty modifier on either side returns the other side. `foldIn` visits the elements in declaration order.
 
-A property element, such as a client property, writes one value. An additive element, such as a listener, installs something. A parent declaration is read by the component's parent instead: see [Parent declarations](#parent-declarations).
+A property element, such as a client property, writes one value. An additive element, such as a listener, installs something. A [parent declaration](#parent-declarations) depends on the component's immediate parent.
 
 A property of the component itself - a color, a font, an icon, a size - is not a modifier element. The component's `style` sets it, and a style writes after the modifier; see [Style or modifier](STYLES.md#style-or-modifier).
 
@@ -116,9 +116,9 @@ Keys apply to the whole modifier regardless of where they appear. `key(a).key(b)
 
 ## Parent declarations
 
-Some elements are read by the component's immediate parent rather than applied to the component: where it sits in a `BorderLayout`, its `GridBagConstraints`, a weight in a `Row`. Each such declaration names the family of parents that understands it, and one placed under any other parent is refused with an error naming that family. An inheritable declaration, one that a style property can write, is left out under such a parent instead, as Foundation's [`paintOutsets`](FOUNDATION.md#paint-outsets-taken-from-the-insets) is under a Swing parent. Writing a declaration of your own, and what the parent receives, is covered in [Parent data and layout modifiers](CUSTOM-CONTAINERS.md#parent-data-and-layout-modifiers).
+Parent declarations name the family of immediate parents that accepts them. A parent reads layout declarations such as `GridBagConstraints` or a weight in a `Row`. A parent requirement checks where the component is placed. A declaration under an incompatible parent is refused with an error naming the accepted family. An inheritable declaration, one that a style property can write, is left out under such a parent instead, as Foundation's [`paintOutsets`](FOUNDATION.md#paint-outsets-taken-from-the-insets) is under a Swing parent. Writing a declaration of your own, and what the parent receives, is covered in [Parent data and layout modifiers](CUSTOM-CONTAINERS.md#parent-data-and-layout-modifiers).
 
-A [`VirtualSwingNode`](CUSTOM-CONTAINERS.md#grouping-children-without-a-component) takes the same kind of declaration for a group of children, and has no component of its own to carry it.
+A [`VirtualSwingNode`](CUSTOM-CONTAINERS.md#grouping-children-without-a-component) takes stateless parent-layout declarations for a group of children, and has no component of its own to carry it.
 
 ## Node capabilities
 

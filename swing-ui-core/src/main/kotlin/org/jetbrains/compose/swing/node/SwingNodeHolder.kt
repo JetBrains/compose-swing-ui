@@ -10,6 +10,7 @@ import org.jetbrains.compose.swing.layout.ChildPlacement
 import org.jetbrains.compose.swing.layout.ParentElement
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
+import org.jetbrains.compose.swing.layout.ParentRequirementElement
 import org.jetbrains.compose.swing.layout.ParentSlotElement
 import org.jetbrains.compose.swing.layout.SlotAttachment
 import org.jetbrains.compose.swing.layout.acceptedHost
@@ -873,13 +874,21 @@ internal class ExistingNodeHolder<P : Component, T : Component>
             val parent = parentComponent
             val element =
                 declarations.fastFirstOrNull {
-                    it !is ParentSlotElement &&
+                    it !is ParentSlotElement && it !is ParentRequirementElement &&
                         !(it is ParentLayoutElement && parent is Container && it.isLeftOutUnder(parent))
-                } ?: return
+                }
+            if (element != null) {
+                error(
+                    "${declaredCall(element)} places a component in its parent, but this ExistingSwingNode " +
+                        "configures a ${component.declaredName} its parent ${parent.declaredName} placed. Declare " +
+                        "placement where the parent builds the component.",
+                )
+            }
+            val requirement = declarations.fastFirstOrNull { it is ParentRequirementElement } ?: return
             error(
-                "${declaredCall(element)} places a component in its parent, but this ExistingSwingNode configures a " +
-                    "${component.declaredName} its parent ${parent.declaredName} placed. Declare placement where the " +
-                    "parent builds the component.",
+                "${requirement.name} requires its parent to be ${requirement.parentProtocol.description}, but this " +
+                    "ExistingSwingNode configures a ${component.declaredName} its parent ${parent.declaredName} " +
+                    "placed, so the requirement cannot be checked. Declare it where the parent builds the component.",
             )
         }
 
