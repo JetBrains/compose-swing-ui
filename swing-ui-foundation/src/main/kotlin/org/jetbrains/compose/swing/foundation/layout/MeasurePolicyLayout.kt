@@ -140,7 +140,11 @@ internal class MeasurePolicyLayout(
         }
     }
 
-    override fun preferredLayoutSize(parent: Container): Dimension = measurables.askedSize(MeasureMode.Preferred)
+    /** A panel with a tracked viewport width answers its preferred height at that width. */
+    override fun preferredLayoutSize(parent: Container): Dimension {
+        val panel = measurables.panel
+        return measurables.askedSize(MeasureMode.Preferred, panel.trackedViewportWidth())
+    }
 
     /**
      * Minimum extents are read fresh every time. A measurable holds the preferred extent only, and a
@@ -463,6 +467,9 @@ internal class ChildMeasurables(
     private var askedWidth = 0
     private var askedHeight = 0
 
+    /** The width [askBlock] answers the preferred height at, in place of the held one; null where none is assigned. */
+    private var askedAtWidth: Int? = null
+
     /** Which block of its policy this container is running. */
     var layoutState: LayoutState = LayoutState.Idle
         internal set(value) {
@@ -522,7 +529,13 @@ internal class ChildMeasurables(
                 askedHeight =
                     scope.policyIntrinsic(owner.policy, children, IntrinsicSize.Min, IntrinsicWidthHeight.Height, width)
             } else {
-                val effectiveWidth = if (!foundationParent && held > 0) held else null
+                val assigned = askedAtWidth
+                val effectiveWidth =
+                    when {
+                        assigned != null -> assigned
+                        !foundationParent && held > 0 -> held
+                        else -> null
+                    }
                 val preferred = scope.preferredSize(children, effectiveWidth)
                 require(preferred.width >= 0 && preferred.height >= 0) {
                     "A preferred size must be nonnegative, but was ${preferred.width} by ${preferred.height}."
@@ -715,16 +728,30 @@ internal class ChildMeasurables(
      * `width(IntrinsicSize.Max).height(IntrinsicSize.Max)`: the width at an unbounded height, then the height
      * at that width. Under a parent that is not a Foundation container, preferred height follows the width the
      * container holds when it has one. Minimum size uses the natural intrinsic width.
+     *
+     * A [trackedWidth] is the panel width a viewport lays it out at: the preferred height is answered at that width,
+     * through the policy's [MeasurePolicy.preferredSize], and the preferred width is the width that answers at that
+     * width (the default policy answers its natural width).
      */
-    fun askedSize(mode: MeasureMode): Dimension =
+    fun askedSize(
+        mode: MeasureMode,
+        trackedWidth: Int? = null,
+    ): Dimension =
         readPolicyPreferences(maySizeStockChildrenForPreferences) { children ->
             val retainedMode = this@ChildMeasurables.mode
             this@ChildMeasurables.mode = mode
+            askedAtWidth =
+                trackedWidth?.let {
+                    val outsets = panel.decoration.heldPaintOutsets
+                    val insets = panel.borderInsets()
+                    innerExtent((it - outsets.left - outsets.right).coerceAtLeast(0), insets.left, insets.right)
+                }
             try {
                 val reads = if (mode == MeasureMode.Minimum) SizeReadKind.Minimum else SizeReadKind.Preferred
                 during(RunningCause.ReadingSizePreferences) { owner.observe(reads) { askBlock(children) } }
             } finally {
                 this@ChildMeasurables.mode = retainedMode
+                askedAtWidth = null
             }
             val insets = panel.insets
             Dimension(

@@ -13,6 +13,7 @@ import org.jetbrains.compose.swing.foundation.graphics.invalidateDraw
 import org.jetbrains.compose.swing.foundation.graphics.layoutHeight
 import org.jetbrains.compose.swing.foundation.graphics.layoutWidth
 import org.jetbrains.compose.swing.foundation.layout.fillsViewport
+import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.SwingNode
 import java.awt.Dimension
@@ -147,6 +148,13 @@ private class CanvasDrawNode(
     }
 }
 
+/** The [Canvas] case of the `tracksViewportWidth` modifier, declared here so [CanvasComponent] stays private. */
+internal val canvasTracksViewportWidth: ComponentPropertyDescriptor.ComponentPropertyAccessor<*, Boolean> =
+    ComponentPropertyDescriptor.accessor<CanvasComponent, Boolean>(
+        read = { it.tracksViewportWidth },
+        write = { canvas, value -> canvas.tracksViewportWidth = value },
+    )
+
 /** The backing Swing surface for [Canvas], which paints only through its decoration; see [Canvas]. */
 @Suppress("TooManyFunctions") // Every function overrides a JComponent or Scrollable member.
 private class CanvasComponent :
@@ -154,6 +162,13 @@ private class CanvasComponent :
     Scrollable,
     Decoratable {
     override var decoration: Decoration = Decoration.None
+
+    internal var tracksViewportWidth: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            revalidate()
+        }
 
     // Stored once, so a repaint or paintImmediately allocates nothing per call.
     private val superRepaint: (Long, Int, Int, Int, Int) -> Unit = { tm, x, y, width, height ->
@@ -242,7 +257,7 @@ private class CanvasComponent :
         direction: Int,
     ): Int = if (orientation == SwingConstants.VERTICAL) visibleRect.height else visibleRect.width
 
-    override fun getScrollableTracksViewportWidth(): Boolean = fillsViewport { it.width }
+    override fun getScrollableTracksViewportWidth(): Boolean = tracksViewportWidth || fillsViewport { it.width }
 
     override fun getScrollableTracksViewportHeight(): Boolean = fillsViewport { it.height }
 

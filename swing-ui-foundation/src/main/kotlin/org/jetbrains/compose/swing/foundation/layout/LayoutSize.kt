@@ -4,6 +4,7 @@ package org.jetbrains.compose.swing.foundation.layout
 import org.jetbrains.compose.swing.foundation.graphics.NoPaintOutsets
 import java.awt.Dimension
 import java.awt.Insets
+import javax.swing.text.JTextComponent
 
 /**
  * The preferred size less the paint outsets, or a preferred size set on the component as set: what a policy of this
@@ -75,4 +76,21 @@ internal fun ChildMeasurable.layoutBaseline(
  */
 internal fun ChildMeasurable.layOutMarkupIfWidthChanged(previousWidth: Int) {
     if (layoutWidth != previousWidth) layoutBaseline(layoutWidth, layoutHeight)
+}
+
+/**
+ * Swing text can retain its previous line layout when the offered width leaves no room inside its insets.
+ * Use the text UI's minimum width for that query. Placement still uses the width granted by the layout.
+ */
+internal fun ChildMeasurable.textPreferenceWidth(
+    width: Int,
+    maxWidth: Int,
+    maySizeStockChildren: Boolean,
+): Int {
+    val canSizeText = maySizeStockChildren && maxWidth != Constraints.Infinity && width > 0
+    val text = component as? JTextComponent
+    if (!canSizeText || text == null) return width
+    val insets = text.insets
+    val minimum = if (width <= insets.left + insets.right) text.ui?.getMinimumSize(text) else null
+    return minimum?.let { width.coerceAtLeast(layoutSize(it, set = false).width) } ?: width
 }

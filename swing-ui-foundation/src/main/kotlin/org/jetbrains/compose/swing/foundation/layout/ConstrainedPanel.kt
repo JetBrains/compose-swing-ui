@@ -32,6 +32,7 @@ import javax.accessibility.Accessible
 import javax.accessibility.AccessibleContext
 import javax.accessibility.AccessibleRole
 import javax.swing.JComponent
+import javax.swing.JScrollPane
 import javax.swing.JViewport
 import javax.swing.Scrollable
 import javax.swing.SwingConstants
@@ -80,6 +81,14 @@ public open class ConstrainedPanel internal constructor(
         measurePolicy: MeasurePolicy = maybeCachedBoxMeasurePolicy(Alignment.TopStart, propagateMinConstraints = true),
         parentDataProtocol: LayoutParentDataProtocol? = null,
     ) : this(MeasurePolicyLayout(measurePolicy, parentDataProtocol))
+
+    /** Declared by `tracksViewportWidth()`; the panel then answers [getScrollableTracksViewportWidth] `true`. */
+    internal var tracksViewportWidth: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            revalidate()
+        }
 
     override var decoration: Decoration = Decoration.None
 
@@ -457,7 +466,8 @@ public open class ConstrainedPanel internal constructor(
 
     /** The one scrollable child's answer plus this panel's insets, so a border or a shadow around it is not clipped. */
     override fun getPreferredScrollableViewportSize(): Dimension {
-        val content = content()?.preferredScrollableViewportSize ?: return preferredSize
+        val content =
+            (if (tracksViewportWidth) null else content()?.preferredScrollableViewportSize) ?: return preferredSize
         val insets = insets
         return Dimension(
             content.width.grownBy(insets.left + insets.right),
@@ -480,11 +490,29 @@ public open class ConstrainedPanel internal constructor(
             ?: if (orientation == SwingConstants.VERTICAL) visibleRect.height else visibleRect.width
 
     /**
-     * Whether the panel is laid out at the viewport's width: where its content asks for that, and where the viewport
-     * is wider than the panel asks to be, which is the stretch a pane gives a view that is no [Scrollable].
+     * Whether the panel is laid out at the viewport's width: while [tracksViewportWidth] is declared, when its content
+     * is, and when the viewport is wider than the panel's preferred width.
      */
     override fun getScrollableTracksViewportWidth(): Boolean =
-        content()?.scrollableTracksViewportWidth == true || fillsViewport { it.width }
+        tracksViewportWidth || content()?.scrollableTracksViewportWidth == true || fillsViewport { it.width }
+
+    /**
+     * The width a declared [tracksViewportWidth] lays the panel out at: the pane's viewport width less its viewport
+     * border; `null` when not declared, or when there is no viewport width to take yet.
+     */
+    internal fun trackedViewportWidth(): Int? {
+        val viewport = parent as? JViewport
+        if (!tracksViewportWidth || viewport == null) return null
+        val pane = viewport.parent as? JScrollPane
+        val width =
+            if (pane == null || pane.viewport !== viewport) {
+                viewport.width
+            } else {
+                val border = pane.viewportBorder?.getBorderInsets(pane)
+                pane.getViewportBorderBounds().width - (border?.let { it.left + it.right } ?: 0)
+            }
+        return width.takeIf { it > 0 }
+    }
 
     /** Whether the panel is laid out at the viewport's height; see [getScrollableTracksViewportWidth]. */
     override fun getScrollableTracksViewportHeight(): Boolean =

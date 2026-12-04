@@ -11,6 +11,7 @@ import org.jetbrains.compose.swing.components.style.horizontalAlignment
 import org.jetbrains.compose.swing.foundation.layout.Column
 import org.jetbrains.compose.swing.foundation.layout.ColumnScope
 import org.jetbrains.compose.swing.foundation.layout.fillMaxWidth
+import org.jetbrains.compose.swing.foundation.layout.tracksViewportWidth
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.samples.widgets.animation.AnimatedContainersSection
 import org.jetbrains.compose.swing.samples.widgets.animation.AnimationSection
@@ -133,7 +134,7 @@ internal fun SectionColumn(cards: @Composable ColumnScope.() -> Unit) {
         Viewport {
             Column(
                 modifier =
-                    SwingModifier.styleable {
+                    SwingModifier.tracksViewportWidth().styleable {
                         background(UIManager.getColor("Panel.background"))
                         opaque(true)
                     },

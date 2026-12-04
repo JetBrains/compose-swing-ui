@@ -3,6 +3,7 @@ package org.jetbrains.compose.swing.foundation.layout
 
 import org.jetbrains.compose.swing.foundation.graphics.NoPaintOutsets
 import java.awt.Dimension
+import javax.swing.JScrollPane
 
 /** What the component itself answers under [constraints], with no chain between. */
 internal fun ChildMeasurable.measureUnmodified(
@@ -90,6 +91,12 @@ private inline fun <T> ChildMeasurable.sizedTo(
     val previousWidth = layoutWidth
     return owner.during(RunningCause.ParentPlacement) {
         component.setSize(width.grownBy(outsets.left + outsets.right), height.grownBy(outsets.top + outsets.bottom))
+        // The pane's new size changes the width a tracking view is laid out at, which stales its cached preferred size.
+        val view = (component as? JScrollPane)?.viewport?.view as? ConstrainedPanel
+        // Within the view's own placement scope, so that this read schedules no validation at the width it asks.
+        if (view != null && view.tracksViewportWidth) {
+            view.policyLayout.measurables.during(RunningCause.ParentPlacement) { view.invalidate() }
+        }
         layOutMarkupIfWidthChanged(previousWidth)
         // Swing caches the preferred size computed before this child's layout, and that layout does not clear it.
         read().also { component.invalidate() }
@@ -144,7 +151,8 @@ private fun ChildMeasurable.stockHeightAt(
         }
 
     var widthRead: Dimension? = null
-    val width = widthForPreferences(minWidth, maxWidth) { read().also { widthRead = it } }
+    val offeredWidth = widthForPreferences(minWidth, maxWidth) { read().also { widthRead = it } }
+    val width = textPreferenceWidth(offeredWidth, maxWidth, maySizeStockChildren)
 
     // A text component lays its text out at the width it holds only when its preferred size is read or it is painted,
     // and returns a result

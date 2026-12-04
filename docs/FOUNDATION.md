@@ -308,6 +308,22 @@ Code compiled with Kotlin language version 2.2 or 2.3 needs the `-Xcontext-param
 
 <!--- CLEAR -->
 
+### Tracking the viewport width
+
+Apply `SwingModifier.tracksViewportWidth()` to a `Row`, `Column`, `Box`, `Layout` or `Canvas` composed as the direct content of a viewport. The view fits the viewport horizontally as it changes size. A Foundation layout also computes its preferred height at that width, so wrapping content can determine the vertical scroll extent.
+
+```kotlin
+ScrollPane {
+    Viewport {
+        Column(SwingModifier.tracksViewportWidth()) {
+            Label("Details")
+        }
+    }
+}
+```
+
+<!--- KNIT example-foundation-layout-content-05.kt -->
+
 ### Choosing a container
 
 - `Row`, `Column` or `Box` for single-axis or stacked layouts with Compose-style weights, arrangements and alignments.
