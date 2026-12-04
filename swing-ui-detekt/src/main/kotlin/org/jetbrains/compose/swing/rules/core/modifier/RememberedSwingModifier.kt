@@ -32,11 +32,13 @@ import org.jetbrains.kotlin.psi.KtContainerNodeForControlStructureBody
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
+import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtObjectDeclaration
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtPrefixExpression
 import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtPropertyAccessor
 import org.jetbrains.kotlin.psi.KtPsiUtil
 import org.jetbrains.kotlin.psi.KtReturnExpression
 import org.jetbrains.kotlin.psi.KtThrowExpression
@@ -64,12 +66,14 @@ import org.jetbrains.kotlin.psi.psiUtil.parents
  * as one, and so do reads under a condition and its negation when that condition is one `val` or parameter, and so
  * does a read in a branch that ends in `return` or `throw` with one in a later statement of the same block.
  *
- * Not reported are a result type that is a `SwingModifier.Element`, which a value-taking builder memoizes for its
- * own arguments; a `remember` of state, a listener object or a lambda, which is what a modifier is built from; a
- * property with a getter and no backing field, which builds the chain on each read; a property of a class that is
- * itself a `SwingModifier`, where the chain implementation holds the chains it combines; and a local that one node
- * reads. A local counts only where it is itself the modifier a node takes, directly or as a branch result or an
- * operand of `then`: a chain derived from it, as in `base.padding(1)`, and a read in a condition do not count. A
+ * Not reported are a `remember`, `rememberSaveable` or `retain` of a `SwingModifier.Element` in a builder, a function
+ * that extends `SwingModifier` and returns one, which can keep an element for its own arguments (the nearest enclosing
+ * `fun` decides: a lambda in between is skipped, and a property accessor in between ends the search); a top-level or
+ * member property that holds an element; a `remember` of state, a listener object or a lambda, which is what a modifier
+ * is built from; a property with a getter and no backing field, which builds the chain on each read; a property of a
+ * class that is itself a `SwingModifier`, where the chain implementation holds the chains it combines; and a local that
+ * one node reads. A local counts only where it is itself the modifier a node takes, directly or as a branch result or
+ * an operand of `then`: a chain derived from it, as in `base.padding(1)`, and a read in a condition do not count. A
  * local `by` delegate is declared afresh on each pass and is left alone, and a `remember` of a state that wraps a
  * modifier is not seen through.
  *
@@ -132,7 +136,19 @@ internal object RememberedSwingModifier : ComposeSwingRule {
                 ?.successfulFunctionCallOrNull()
                 ?.symbol
                 ?.callableId ?: return false
-        return id.asSingleFqName() in rememberers && holdsNonElementModifier(call.expressionType)
+        val type = call.expressionType
+        return id.asSingleFqName() in rememberers &&
+            holdsModifier(type) &&
+            !(holdsElement(type) && isInBuilder(call))
+    }
+
+    /** Whether the nearest `fun` around [call], skipping lambdas and stopping at a property accessor, is a builder. */
+    private fun KaSession.isInBuilder(call: KtCallExpression): Boolean {
+        val function =
+            PsiTreeUtil.getParentOfType(call, KtNamedFunction::class.java, KtPropertyAccessor::class.java)
+                as? KtNamedFunction ?: return false
+        val symbol = function.symbol
+        return holdsModifier(symbol.receiverParameter?.returnType) && holdsModifier(symbol.returnType)
     }
 
     private fun KaSession.sharedMessage(property: KtProperty): String? =
@@ -174,8 +190,10 @@ private val swingModifierElement = ClassId(FqName(SWING_MODIFIER_PACKAGE), FqNam
 private fun KaSession.holdsModifier(type: KaType?): Boolean =
     (type?.fullyExpandedType as? KaClassType)?.isSubtypeOf(swingModifier) == true
 
-private fun KaSession.holdsNonElementModifier(type: KaType?): Boolean =
-    holdsModifier(type) && (type?.fullyExpandedType as? KaClassType)?.isSubtypeOf(swingModifierElement) == false
+private fun KaSession.holdsElement(type: KaType?): Boolean =
+    (type?.fullyExpandedType as? KaClassType)?.isSubtypeOf(swingModifierElement) == true
+
+private fun KaSession.holdsNonElementModifier(type: KaType?): Boolean = holdsModifier(type) && !holdsElement(type)
 
 /** The reads of a local modifier that hand it to a composable call, and whether two of them can run in one pass. */
 private object LocalApplications {

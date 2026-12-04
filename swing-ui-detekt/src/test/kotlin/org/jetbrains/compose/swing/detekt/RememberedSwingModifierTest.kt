@@ -532,11 +532,6 @@ fun chain(): SwingModifier = SwingModifier.padding(1)
                         "Node(build()) }".trimIndent(),
                 ),
                 Arguments.of(
-                    "a remembered element",
-                    "@Composable fun Show(a: Float) { val kept = remember(a) { AlphaElement(a) }; " +
-                        "Node(kept) }".trimIndent(),
-                ),
-                Arguments.of(
                     "a chain built in place",
                     "@Composable fun Show() { Node(SwingModifier.padding(4)) }".trimIndent(),
                 ),
