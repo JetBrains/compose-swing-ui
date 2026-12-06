@@ -34,9 +34,11 @@ import org.jetbrains.compose.swing.modifier.retainedParentDeclarations
  * a later one replaces is not checked.
  * Declarations reach no further: the children of a child are added to the child's container and never receive them.
  *
- * A changed [modifier] reaches each component this node places in composition order, once the pass's other changes
- * have been applied; a child added in that pass is added to the container then, with its final declaration. A
- * declaration the container refuses fails the pass, and the components declared before it keep the new one.
+ * A changed [modifier] is available to observed-read callbacks before the container receives the merged declarations
+ * in composition order. A child added in that pass joins the container with its final declaration. A declaration the
+ * container refuses fails the pass, and the components declared before it keep the new one.
+ * A child moving between compositions is checked with the destination group's declarations when it joins
+ * the destination host.
  *
  * A group is refused under a container that places children in named regions, including a composition root
  * with a single-content slot. An ordinary `setContent` root accepts groups among its indexed children.
@@ -75,10 +77,9 @@ public inline fun VirtualSwingNode(
 }
 
 /**
- * Gives the components of each group whose update stored a different declaration in this apply that declaration,
- * after the apply's node lifecycle callbacks have let deactivated and released children leave their hosts. Only a
- * group's update records such a change, and that update runs only in a pass that runs this effect too: it is not
- * restartable, so the pass never skips it.
+ * Drains observations against the group inputs stored during apply, then settles the affected hosts. The effect runs
+ * after lifecycle callbacks have let deactivated and released children leave their hosts. A pass that updates a
+ * group's declarations also schedules this effect because it is non-restartable.
  */
 @PublishedApi
 @Composable

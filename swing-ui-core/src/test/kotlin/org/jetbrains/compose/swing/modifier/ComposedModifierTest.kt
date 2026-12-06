@@ -3,34 +3,23 @@ package org.jetbrains.compose.swing.modifier
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import org.jetbrains.compose.swing.assertPixelColor
 import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.components.layout.ScrollPane
 import org.jetbrains.compose.swing.components.menu.MenuItem
 import org.jetbrains.compose.swing.composeMenu
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.fixtures.modifier.ComposedFixture
 import org.jetbrains.compose.swing.modifier.appearance.name
-import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.rawSwingTests
-import org.jetbrains.compose.swing.style.OpaqueDescriptor
-import org.jetbrains.compose.swing.style.background
-import org.jetbrains.compose.swing.style.preferredSize
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
-import org.jetbrains.compose.swing.test.screenshot.captureToImage
 import org.junit.jupiter.api.TestFactory
-import java.awt.Color
 import java.util.concurrent.atomic.AtomicInteger
 import javax.swing.JComponent
 import javax.swing.JLabel
-import javax.swing.JScrollPane
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertSame
 
 /**
  * [composed] entries are materialized in the composition of the node they reach: the factory's state
@@ -59,55 +48,10 @@ class ComposedModifierTest {
     }
 
     @Test
-    fun aPropertyAFactoryReturnsIsPaintedAndLeavesWithTheEntry() = runComposeSwingTest {
-        var declared by mutableStateOf(false)
-        setContent {
-            val base = SwingModifier.testTag("composed")
-            Label(
-                "",
-                modifier = if (declared) base.composed { property(OpaqueDescriptor, true) } else base,
-                style = {
-                    preferredSize(32, 32)
-                    background(Color.RED)
-                },
-            )
-        }
-        val undecorated = onNodeWithTag("composed").captureToImage().getRGB(16, 16)
-
-        declared = true
-        awaitIdle()
-        onNodeWithTag("composed").captureToImage().assertPixelColor(Color.RED, 16, 16)
-
-        declared = false
-        awaitIdle()
-        assertEquals(
-            undecorated,
-            onNodeWithTag("composed").captureToImage().getRGB(16, 16),
-            "the opacity the entry declared is restored once the entry leaves the modifier",
-        )
-    }
-
-    @Test
     fun aMenuItemMaterializesAFactory() = runComposeSwingTest {
         val popup = composeMenu { MenuItem("Cut", onClick = { }, modifier = SwingModifier.composed { name("cut") }) }
 
         assertEquals("cut", popup.getComponent(0).name, "a menu node applies what the factory returns")
-    }
-
-    @Test
-    fun aScrollPaneTakesARegionDeclaredThroughAFactory() = runComposeSwingTest {
-        val tag = "pane"
-        setContent {
-            ScrollPane(modifier = SwingModifier.testTag(tag)) {
-                Label("", modifier = SwingModifier.composed { rowHeader() }, style = { preferredSize(32, 32) })
-            }
-        }
-
-        assertSame(
-            onNodeOfType<JLabel>().fetch(),
-            onNodeWithTag(tag).fetch<JScrollPane>().rowHeader?.view,
-            "the label the factory declares a row header is the pane's row header",
-        )
     }
 
     @Test

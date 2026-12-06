@@ -297,9 +297,9 @@ private enum class Constructor(
     ) -> OnDemandComposition,
 ) {
     Unplaced({ parent, host, content ->
-        OnDemandComposition(parent, content).also { composition -> composition.recompose {}?.let(host::add) }
+        OnDemandComposition(parent, content = content).also { composition -> composition.recompose {}?.let(host::add) }
     }),
-    Placed({ parent, host, content -> OnDemandComposition(parent, host, addingTo(host), content) }),
+    Placed({ parent, host, content -> OnDemandComposition(parent, host, addingTo(host), content = content) }),
 }
 
 /** Whether a disposal callback in the content throws while the composition is torn down. */

@@ -29,6 +29,8 @@ private object InitialFocusElement : SwingModifier.NodeElement<Component, Initia
     override val targetType: Class<Component> get() = Component::class.java
     override val additive: Boolean get() = true
 
+    override val heldProperties: Set<String> get() = emptySet()
+
     override fun create(): Node = Node()
 
     override fun update(node: Node): Unit = Unit

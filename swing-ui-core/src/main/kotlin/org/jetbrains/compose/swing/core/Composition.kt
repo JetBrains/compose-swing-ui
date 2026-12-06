@@ -13,7 +13,10 @@ import kotlinx.coroutines.cancel
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.AfterValidationActions
 import org.jetbrains.compose.swing.node.ComponentUpdateBatch
+import org.jetbrains.compose.swing.node.DemandOrder
+import org.jetbrains.compose.swing.node.ImplicitProviders
 import org.jetbrains.compose.swing.node.NodeHolder
+import org.jetbrains.compose.swing.node.ObservedChanges
 import org.jetbrains.compose.swing.node.OwnerSnapshotObserver
 import org.jetbrains.compose.swing.node.SwingComponentNode
 import org.jetbrains.compose.swing.node.SwingCompositionOwner
@@ -21,7 +24,6 @@ import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.node.attachedTo
 import org.jetbrains.compose.swing.node.deliverSnapshotChanges
 import org.jetbrains.compose.swing.node.sharedAfterValidationCoordinator
-import org.jetbrains.compose.swing.style.StyleCollector
 import org.jetbrains.compose.swing.tooling.InspectedContent
 import org.jetbrains.compose.swing.tooling.InspectionGate
 import org.jetbrains.compose.swing.tooling.publishCompositionData
@@ -33,6 +35,7 @@ import java.awt.Component
 import javax.swing.JComponent
 import javax.swing.SwingUtilities
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * Client property key under which a component's [CompositionContext] is stored, so nested
@@ -140,6 +143,7 @@ internal class SwingContentComposition internal constructor(
     private val parent: CompositionContext,
     private val root: SwingNodeHolder<*>,
     private val compositionDataHost: JComponent?,
+    effectContext: CoroutineContext = EmptyCoroutineContext,
     applierFactory: () -> AbstractApplier<out NodeHolder>,
 ) : SwingCompositionOwner,
     RootForTest {
@@ -156,9 +160,8 @@ internal class SwingContentComposition internal constructor(
         private set
 
     /**
-     * The observer's callbacks run on the event dispatch thread: inline when the change is published
-     * there, which is where [GlobalSnapshotManager] publishes an ordinary write, and posted with
-     * `invokeLater` when a snapshot is applied on another thread.
+     * Snapshot notifications are collected on the event dispatch thread, inline when already there.
+     * Node callbacks wait for any pending apply to make its inputs available.
      */
     override val snapshotObserver: OwnerSnapshotObserver =
         OwnerSnapshotObserver { onChanged ->
@@ -169,7 +172,20 @@ internal class SwingContentComposition internal constructor(
             }
         }
 
-    override val styleCollector: StyleCollector by lazy(LazyThreadSafetyMode.NONE) { StyleCollector() }
+    override var traversableNodeCount: Int = 0
+
+    override var demandOrder: DemandOrder? = null
+        private set
+
+    override fun enableDemandOrder() {
+        if (demandOrder == null) demandOrder = DemandOrder(this)
+    }
+
+    override var implicitProvidersOrNull: ImplicitProviders? = null
+        private set
+
+    override val implicitProviders: ImplicitProviders
+        get() = implicitProvidersOrNull ?: ImplicitProviders().also { implicitProvidersOrNull = it }
 
     private val afterValidationActions = AfterValidationActions(this, sharedAfterValidationCoordinator)
 
@@ -192,14 +208,16 @@ internal class SwingContentComposition internal constructor(
         afterValidationActions.cancelAfterValidation(node)
 
     override fun settleNow() {
-        if (!updateBatch.isDrainingRestyles) parent.swingFrameClock()?.settleInPlace()
+        val clock = parent.swingFrameClock() ?: return
+        ObservedChanges.settle(clock::settleInPlace)
     }
 
     override val updateBatch: ComponentUpdateBatch = ComponentUpdateBatch()
 
     override val diagnostics: SwingCompositionDiagnostics? = parent.effectCoroutineContext[SwingCompositionDiagnostics]
 
-    override val coroutineContext: CoroutineContext = parent.effectCoroutineContext
+    // The job and dispatcher are the parent's: a node's scope is a child of that job on that dispatcher.
+    override val coroutineContext: CoroutineContext = parent.effectCoroutineContext + effectContext
 
     // Built after everything a node reads through this owner, because the root attaches to this owner here and
     // the composition inserts nodes against it from its first pass. A construction that throws hands its caller
@@ -211,6 +229,9 @@ internal class SwingContentComposition internal constructor(
         }
 
     private val composition = Composition(applier, parent)
+
+    override val hasPendingChanges: Boolean
+        get() = (composition as? ControlledComposition)?.hasPendingChanges == true
 
     /** Whether this composition records where it declared each component. */
     private val inspection = InspectionGate()
@@ -305,15 +326,6 @@ internal class SwingContentComposition internal constructor(
     }
 
     /**
-     * Tells [listener] this composition exists. From here on [release] tells it the composition is gone, also
-     * when [listener] itself throws, so the diagnostics never hold a root they were not told ended.
-     */
-    private fun announceTo(listener: SwingCompositionDiagnostics) {
-        announcedTo = listener
-        listener.onRootForTestCreated(this)
-    }
-
-    /**
      * Detaches the root, ends what this owner holds for its nodes and withdraws this composition from the
      * diagnostics it was announced to, each even when an earlier one throws; the first failure stands. Runs its
      * steps once: a later call does nothing.
@@ -348,7 +360,12 @@ internal class SwingContentComposition internal constructor(
             applierFactory: (root: SwingNodeHolder<T>) -> AbstractApplier<out NodeHolder>,
         ): SwingContentComposition {
             val composition = SwingContentComposition(parent, root, compositionDataHost) { applierFactory(root) }
-            composition.diagnostics?.let { disposingOnFailure(composition::dispose) { composition.announceTo(it) } }
+            composition.diagnostics?.let { listener ->
+                disposingOnFailure(composition::dispose) {
+                    composition.announcedTo = listener
+                    listener.onRootForTestCreated(composition)
+                }
+            }
             return composition
         }
     }

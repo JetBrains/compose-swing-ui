@@ -2,12 +2,17 @@
 package org.jetbrains.compose.swing.node
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.setValue
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.spyk
 import io.mockk.verify
 import io.mockk.verifyOrder
 import org.jetbrains.compose.swing.LayoutDeclaration
+import org.jetbrains.compose.swing.NestedContentHost
 import org.jetbrains.compose.swing.RecordingLayout
 import org.jetbrains.compose.swing.RecordingMeasurementLayout
 import org.jetbrains.compose.swing.components.Label
@@ -22,6 +27,7 @@ import org.jetbrains.compose.swing.layout.SlotAttachment
 import org.jetbrains.compose.swing.layout.parentProtocolOf
 import org.jetbrains.compose.swing.modifier.ResolvedParentDeclarations
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.appearance.name
 import org.jetbrains.compose.swing.modifier.applyModifierDiff
 import org.jetbrains.compose.swing.modifier.layout.RawParentProtocol
 import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
@@ -30,6 +36,7 @@ import org.jetbrains.compose.swing.modifier.resolveParentDeclarations
 import org.jetbrains.compose.swing.test.interaction.assertIsOfType
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.interaction.onChild
+import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -39,6 +46,7 @@ import java.awt.Component
 import java.awt.Container
 import java.awt.FlowLayout
 import java.awt.LayoutManager
+import java.beans.PropertyChangeListener
 import javax.swing.JButton
 import javax.swing.JLabel
 import javax.swing.JLayeredPane
@@ -52,9 +60,36 @@ import kotlin.test.assertTrue
 
 /** Holds the parent-layout protocol to the core runtime behavior without depending on Foundation. */
 class ParentDeclarationTest {
+    @Test
+    fun anEventDeclaredLayoutSurvivesACompositionMove() = runComposeSwingTest {
+        val source = InsetLayout()
+        val destination = InsetLayout()
+        var inDestination by mutableStateOf(false)
+        val moved = movableContentOf { SwingNode(factory = { JLabel() }, modifier = SwingModifier then EventLayout) }
+        setContent {
+            val context = rememberCompositionContext()
+            NestedContentHost(layout = source, parent = context) { if (!inDestination) moved() }
+            SwingNode(factory = { JPanel(destination) }) { if (inDestination) moved() }
+        }
+        awaitIdle()
+        val label = onNodeOfType<JLabel>().fetch()
+
+        label.name = "declare"
+        awaitIdle()
+        assertEquals(1, source.elementsOf(label).filterIsInstance<InsetNode>().size)
+        assertEquals(true, source.elementsOf(label).contains(MeasuredAnywhere))
+
+        inDestination = true
+        awaitIdle()
+
+        val arrived = destination.elementsOf(label)
+        assertEquals(true, arrived.contains(MeasuredAnywhere), "the destination parent should receive MeasuredAnywhere")
+        assertEquals(1, arrived.filterIsInstance<InsetNode>().size, "the destination parent should receive the inset")
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("layoutNodeChanges")
-    fun aModifierUpdatePublishesOnDetachAndAfterTheUpdate(
+    fun aModifierUpdatePublishesOnceAtPassEndAndBeforeAComponentUpdate(
         case: String,
         initial: SwingModifier,
         updated: SwingModifier,
@@ -88,6 +123,35 @@ class ParentDeclarationTest {
     }
 
     @Test
+    fun aLayoutRedeclaredDuringPublicationReachesTheParentOnTheNextPass() = runComposeSwingTest {
+        val first = TestParentLayoutElement("first")
+        val replacement = TestParentLayoutElement("replacement")
+        lateinit var declarer: LayoutDeclaringNode
+        val layout = spyk(RecordingMeasurementLayout())
+        setContent {
+            SwingNode(factory = { JPanel(layout) }) {
+                Label("child", modifier = SwingModifier then LayoutDeclarer { declarer = it })
+            }
+        }
+        awaitIdle()
+        val child = onNodeOfType<JLabel>().fetch()
+        layout.declarations.clear()
+        every { layout.declareComponentLayout(child, null, listOf(first)) } answers {
+            callOriginal()
+            declarer.declare(replacement)
+        }
+
+        declarer.declare(first)
+        awaitIdle()
+        assertEquals(listOf(listOf(first)), layout.declarations.map { it.elements })
+
+        declarer.declare(replacement)
+        awaitIdle()
+        assertEquals(listOf(listOf(first), listOf(replacement)), layout.declarations.map { it.elements })
+        assertEquals(listOf(replacement), layout.elementsOf(child))
+    }
+
+    @Test
     fun attachmentAndChangesDeclareConstraintAndElementsAtomicallyInOrder() {
         val layout = RecordingMeasurementLayout()
         val root = JPanel(layout)
@@ -97,7 +161,6 @@ class ParentDeclarationTest {
 
         child.declaration.applyComponentLayout(
             resolvedDeclaration("first constraint", RawParentProtocol, listOf(first, second)),
-            listOf(first, second),
         )
         root.add(child.component)
         child.declaration.attachedUnder(root, child.declaration.checkAttachableUnder(root))
@@ -111,7 +174,6 @@ class ParentDeclarationTest {
 
         child.declaration.applyComponentLayout(
             resolvedDeclaration("second constraint", RawParentProtocol, listOf(first, second)),
-            listOf(first, second),
         )
 
         assertEquals(
@@ -122,7 +184,6 @@ class ParentDeclarationTest {
 
         child.declaration.applyComponentLayout(
             resolvedDeclaration("second constraint", RawParentProtocol, listOf(second, first)),
-            listOf(second, first),
         )
 
         assertEquals(
@@ -143,7 +204,6 @@ class ParentDeclarationTest {
         val element = TestParentLayoutElement("padding")
         child.declaration.applyComponentLayout(
             resolvedDeclaration("constraint", RawParentProtocol, listOf(element)),
-            listOf(element),
         )
 
         try {
@@ -198,12 +258,10 @@ class ParentDeclarationTest {
 
         child.declaration.applyComponentLayout(
             resolvedDeclaration("constraint", RawParentProtocol, declaration),
-            declaration,
         )
         val calls = layout.declarations.size
         child.declaration.applyComponentLayout(
             resolvedDeclaration("constraint", RawParentProtocol, declaration),
-            declaration,
         )
 
         assertEquals(calls, layout.declarations.size)
@@ -217,7 +275,6 @@ class ParentDeclarationTest {
 
         child.declaration.applyComponentLayout(
             resolvedDeclaration("constraint", RawParentProtocol, elements),
-            elements,
         )
         elements.clear()
 
@@ -230,7 +287,6 @@ class ParentDeclarationTest {
         val child = CreatedNodeHolder(JButton("child"))
         child.declaration.applyComponentLayout(
             resolvedDeclaration(null, null, listOf(TestParentLayoutElement("padding"))),
-            listOf(TestParentLayoutElement("padding")),
         )
         root.add(child.component)
 
@@ -245,7 +301,6 @@ class ParentDeclarationTest {
         assertFailsWith<IllegalStateException> {
             child.declaration.applyComponentLayout(
                 resolvedDeclaration(null, null, listOf(TestParentLayoutElement("padding"))),
-                listOf(TestParentLayoutElement("padding")),
             )
         }
         assertTrue(child.declaration.parentLayoutElements.isEmpty(), "a rejected declaration must not be retained")
@@ -259,7 +314,6 @@ class ParentDeclarationTest {
 
         child.declaration.applyComponentLayout(
             resolvedDeclaration("replacement", RawParentProtocol, emptyList()),
-            emptyList(),
         )
 
         assertSame(child.component, layout.removals.single())
@@ -273,7 +327,6 @@ class ParentDeclarationTest {
 
         child.declaration.applyComponentLayout(
             resolvedDeclaration(null, RawParentProtocol, emptyList()),
-            emptyList(),
         )
 
         verifyOrder {
@@ -471,7 +524,6 @@ class ParentDeclarationTest {
         val child = CreatedNodeHolder(JButton("child"))
         child.declaration.applyComponentLayout(
             resolvedDeclaration(200, RawParentProtocol, emptyList()),
-            emptyList(),
         )
 
         try {
@@ -488,6 +540,47 @@ class ParentDeclarationTest {
         }
     }
 
+    private class LayoutDeclarer(
+        private val onCreate: (LayoutDeclaringNode) -> Unit,
+    ) : SwingModifier.NodeElement<JLabel, LayoutDeclaringNode>() {
+        override val targetType: Class<JLabel> get() = JLabel::class.java
+        override val heldProperties: Set<String> get() = emptySet()
+
+        override fun create(): LayoutDeclaringNode = LayoutDeclaringNode().also(onCreate)
+
+        override fun update(node: LayoutDeclaringNode) = Unit
+
+        override fun equals(other: Any?): Boolean = other is LayoutDeclarer
+
+        override fun hashCode(): Int = LayoutDeclarer::class.hashCode()
+    }
+
+    private class LayoutDeclaringNode : DelegatingNode<JLabel>() {
+        fun declare(element: ParentLayoutElement) = declareLayoutElements(listOf(element))
+    }
+
+    private data object EventLayout : SwingModifier.NodeElement<JLabel, EventLayoutNode>() {
+        override val targetType: Class<JLabel> get() = JLabel::class.java
+        override val heldProperties: Set<String> get() = emptySet()
+        override val name: String get() = "eventLayout"
+
+        override fun create(): EventLayoutNode = EventLayoutNode()
+
+        override fun update(node: EventLayoutNode) = Unit
+    }
+
+    private class EventLayoutNode : DelegatingNode<JLabel>() {
+        private val listener = PropertyChangeListener { declareLayoutElements(listOf(MeasuredAnywhere, Inset(3))) }
+
+        override fun onAttach() {
+            component.addPropertyChangeListener("name", listener)
+        }
+
+        override fun onDetach() {
+            component.removePropertyChangeListener("name", listener)
+        }
+    }
+
     companion object {
         @JvmStatic
         fun layoutNodeChanges(): List<Arguments> = listOf(
@@ -496,23 +589,30 @@ class ParentDeclarationTest {
                 SwingModifier then RecordingLayoutNodeElement("a", mutableListOf(), key = "first") then
                     RecordingLayoutNodeElement("b", mutableListOf(), key = "second"),
                 SwingModifier then RecordingLayoutNodeElement("c", mutableListOf(), key = "first"),
-                listOf(1, 1),
-                listOf(null, null),
+                listOf(1),
+                listOf(null),
             ),
             Arguments.of(
                 "remove all layout nodes",
                 SwingModifier then RecordingLayoutNodeElement("a", mutableListOf()) then
                     RecordingLayoutNodeElement("b", mutableListOf()),
                 SwingModifier,
-                listOf(1, 0),
-                listOf(null, null),
+                listOf(0),
+                listOf(null),
+            ),
+            Arguments.of(
+                "remove the only parent data declaration",
+                SwingModifier then Data("old", 1, MeasuringProtocol),
+                SwingModifier,
+                listOf(0),
+                listOf(null),
             ),
             Arguments.of(
                 "remove a layout node and replace the parent data",
                 SwingModifier then NodeMark("own") then Data("old", 1, MeasuringProtocol),
                 SwingModifier then Data("new", 1, MeasuringProtocol),
-                listOf(0, 0),
-                listOf(listOf("old"), listOf("new")),
+                listOf(0),
+                listOf(listOf("new")),
             ),
             Arguments.of(
                 "replace a layout node type and update another",
@@ -520,6 +620,15 @@ class ParentDeclarationTest {
                     RecordingLayoutNodeElement("a", mutableListOf(), key = "second"),
                 SwingModifier then RecordingLayoutNodeElement("first", mutableListOf()) then
                     RecordingLayoutNodeElement("c", mutableListOf(), key = "second"),
+                listOf(2),
+                listOf(null),
+            ),
+            Arguments.of(
+                "update a layout node, update a component record, and add a layout node",
+                (SwingModifier then RecordingLayoutNodeElement("a", mutableListOf(), key = "first"))
+                    .name("old"),
+                (SwingModifier then RecordingLayoutNodeElement("b", mutableListOf(), key = "first"))
+                    .name("new") then RecordingLayoutNodeElement("c", mutableListOf(), key = "second"),
                 listOf(1, 2),
                 listOf(null, null),
             ),

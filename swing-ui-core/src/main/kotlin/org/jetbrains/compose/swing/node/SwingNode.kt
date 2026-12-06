@@ -31,20 +31,28 @@ import java.awt.Component
  * A node that parks - because the reusable content around it went inactive (see
  * [androidx.compose.runtime.ReusableContentHost]), or because it moved into a parked `movableContent`
  * holder - is released for good, and the content that reactivates it gets a fresh node built by a fresh
- * call to [factory] rather than the [Component] the parked node was driving. Code outside the node that
- * has to reach the backing component therefore takes it from the node on every pass instead of holding
+ * call to [factory] rather than the [Component] the parked node was driving. The parked component leaves
+ * its Swing parent before its modifier nodes reset and detach. Code outside the node that has to
+ * reach the backing component therefore takes it from the node on every pass instead of holding
  * on to the instance it once saw: only the component the node currently holds is the one the composition
  * is driving.
  *
  * @param factory builds and returns a new backing Swing component on every call, never one built elsewhere.
  *   To show a component the caller builds and keeps, use [movableComponentOf]. To configure a component a
  *   parent already built and keeps, use [ExistingSwingNode].
- * @param modifier the [SwingModifier] applied after component property updates. Forward the chain the
- *   enclosing composable took; defaults to [SwingModifier], the empty chain.
- * @param update typed update block; see [SwingNodeUpdater]. Install listeners through the modifier
- *   mechanism - see [org.jetbrains.compose.swing.modifier.listener].
- * @param onRelease optional teardown run when the node leaves the composition for good. A throw from it is reported
- *   to the thread's uncaught-exception handler and the node is released as if it had returned.
+ * @param modifier the [SwingModifier]. A changed modifier element is applied after
+ *   [update], so its write to the same property wins on that pass. Forward the chain the enclosing
+ *   composable took; defaults to [SwingModifier], the empty chain.
+ * @param update typed update block that writes component values when they change. See [SwingNodeUpdater].
+ *   An unchanged declaration is skipped, so a later write from [update] stays in place.
+ *   An unchanged modifier or style can still override a value set by [update] when an earlier property
+ *   writer changes, moves, joins, or leaves the modifier chain.
+ *   For a property with a rewrite event, such as `opaque`, the declaration immediately writes its value
+ *   back if [update] fires that event. Removing an earlier modifier element that writes the same property
+ *   also reapplies later declarations of that property. Put an overridable default before the caller's modifiers.
+ *   Install listeners through the modifier mechanism - see [org.jetbrains.compose.swing.modifier.listener].
+ * @param onRelease optional teardown run once per node, when the node leaves the composition for good or parks.
+ *   If it throws, the thread's uncaught-exception handler receives the failure and the node is still released.
  * @param childPlacement how children composed under this node are held; see [ChildPlacement]. Defaults
  *   to [ChildPlacement.Indexed].
  */
@@ -105,12 +113,19 @@ public inline fun <reified T : Component> SwingNode(
  * @param factory builds and returns a new backing Swing container on every call, never one built elsewhere.
  *   To show a component the caller builds and keeps, use [movableComponentOf]. To configure a component a
  *   parent already built and keeps, use [ExistingSwingNode].
- * @param modifier the [SwingModifier] applied after component property updates. Forward the chain the
- *   enclosing composable took; defaults to [SwingModifier], the empty chain.
- * @param update typed update block; see [SwingNodeUpdater]. Install listeners through the modifier
- *   mechanism - see [org.jetbrains.compose.swing.modifier.listener].
- * @param onRelease optional teardown run when the node leaves the composition for good. A throw from it is reported
- *   to the thread's uncaught-exception handler and the node is released as if it had returned.
+ * @param modifier the [SwingModifier]. A changed modifier element is applied after
+ *   [update], so its write to the same property wins on that pass. Forward the chain the enclosing
+ *   composable took; defaults to [SwingModifier], the empty chain.
+ * @param update typed update block that writes component values when they change. See [SwingNodeUpdater].
+ *   An unchanged declaration is skipped, so a later write from [update] stays in place.
+ *   An unchanged modifier or style can still override a value set by [update] when an earlier property
+ *   writer changes, moves, joins, or leaves the modifier chain.
+ *   For a property with a rewrite event, such as `opaque`, the declaration immediately writes its value
+ *   back if [update] fires that event. Removing an earlier modifier element that writes the same property
+ *   also reapplies later declarations of that property. Put an overridable default before the caller's modifiers.
+ *   Install listeners through the modifier mechanism - see [org.jetbrains.compose.swing.modifier.listener].
+ * @param onRelease optional teardown run once per node, when the node leaves the composition for good or parks.
+ *   If it throws, the thread's uncaught-exception handler receives the failure and the node is still released.
  * @param childPlacement how children composed under this node are held; see [ChildPlacement]. Defaults
  *   to [ChildPlacement.Indexed].
  * @param content the composables this component holds as its children.

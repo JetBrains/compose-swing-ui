@@ -53,7 +53,7 @@ public inline fun <T> List<T>.fastForEach(action: (T) -> Unit) {
  */
 public inline fun <T> List<T>.fastForEachReversed(action: (T) -> Unit) {
     contract { callsInPlace(action) }
-    for (index in indices.reversed()) {
+    for (index in lastIndex downTo 0) {
         val item = get(index)
         action(item)
     }

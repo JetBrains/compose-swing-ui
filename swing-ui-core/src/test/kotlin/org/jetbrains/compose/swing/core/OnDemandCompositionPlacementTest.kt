@@ -257,7 +257,7 @@ class OnDemandCompositionPlacementTest {
                     runComposeSwingTest {
                         val failure =
                             failureOf(pass, refusal.content) { parentContext, content ->
-                                OnDemandComposition(parentContext, content)
+                                OnDemandComposition(parentContext, content = content)
                             }
 
                         assertIs<IllegalStateException>(failure)
@@ -503,7 +503,7 @@ private suspend fun ComposeSwingTest.failureOf(
         @Composable @SwingComposable
         (failing: Boolean) -> Unit,
 ): Throwable = failureOf(pass, content) { parentContext, composed ->
-    OnDemandComposition(parentContext, host, placement, composed)
+    OnDemandComposition(parentContext, host, placement, content = composed)
 }
 
 /** [failureOf] for a composition that [create] builds from the parent context and the content. */

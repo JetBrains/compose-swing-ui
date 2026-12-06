@@ -111,6 +111,7 @@ internal inline fun <T> ChildMeasurables.readPolicyPreferences(
     read: MeasurePolicy.(List<Measurable>) -> T,
 ): T =
     synchronized(panel.treeLock) {
+        withdrawDetachedNodes()
         val children = intrinsicChildren.map { OfferedMinWidthMeasurable(it, maySizeStockChildren) }
         val retained = measured
         measured = null

@@ -29,9 +29,9 @@ class ModifierNodeReattachTest {
                 }
             }
         assertEquals(
-            listOf("create(layout)", "onAttach", "update(layout)", "onAttach property", "update property"),
+            listOf("create(layout)", "onAttach property", "update property", "onAttach", "update(layout)"),
             events,
-            "the initial attach creates and attaches layout nodes before component nodes",
+            "the initial attach creates every node, then attaches them in declaration order",
         )
         assertEquals(listOf(listOf("additive", "layout")), sightings, "the first pass visits from onAttach")
         events.clear()
@@ -43,17 +43,17 @@ class ModifierNodeReattachTest {
 
         assertEquals(
             listOf(
-                "onDetach property",
                 "onDetach",
-                "onAttach",
-                "update(layout)",
+                "onDetach property",
                 "onAttach property",
                 "update property",
+                "onAttach",
+                "update(layout)",
             ),
             events,
-            "the move detaches component nodes first and reattaches layout nodes first without recreating them",
+            "the move detaches in reverse declaration order and reattaches in declaration order without recreating",
         )
-        assertEquals(listOf(listOf("additive", "layout")), sightings, "a move visits from onAttach as the first pass")
+        assertEquals(listOf(listOf("additive", "layout")), sightings, "a move visits from onAttach")
         assertEquals(
             listOf("additive", "layout"),
             buildList { visiting.visitDeclaredNodes { add(it.label) } },
@@ -83,7 +83,7 @@ class ModifierNodeReattachTest {
     }
 
     private class EventNode(
-        private val name: String,
+        val name: String,
         private val events: MutableList<String>,
     ) : SwingModifier.ComponentNode<JComponent>() {
         override fun onAttach() {
@@ -118,7 +118,7 @@ class ModifierNodeReattachTest {
         private val sightings: MutableList<List<String>>,
     ) : SwingModifier.ComponentNode<JComponent>() {
         override fun onAttach() {
-            sightings.add(buildList { visitDeclaredNodes { add(it.label) } })
+            sightings.add(buildList { visitDeclaredNodes { add(if (it is EventNode) it.name else it.label) } })
         }
     }
 }

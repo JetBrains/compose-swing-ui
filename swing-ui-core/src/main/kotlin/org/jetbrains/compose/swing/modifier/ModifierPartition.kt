@@ -1,6 +1,7 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.modifier
 
+import org.jetbrains.compose.swing.core.collectFailure
 import org.jetbrains.compose.swing.layout.ParentDataModifier
 import org.jetbrains.compose.swing.layout.ParentElement
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
@@ -10,67 +11,65 @@ import org.jetbrains.compose.swing.layout.ParentRequirementElement
 import org.jetbrains.compose.swing.layout.ParentSlotElement
 import org.jetbrains.compose.swing.layout.requireInheritableIsNotAdditive
 import org.jetbrains.compose.swing.modifier.layout.SlotElement
+import org.jetbrains.compose.swing.node.DemandScope
+import org.jetbrains.compose.swing.node.ImplicitElementKey
+import org.jetbrains.compose.swing.node.ImplicitProviders
+import org.jetbrains.compose.swing.node.OccurrenceCounter
 import org.jetbrains.compose.swing.node.SwingNodeHolder
-import org.jetbrains.compose.swing.style.ComponentStyleScope
-import org.jetbrains.compose.swing.style.OrderedStyleElement
-import org.jetbrains.compose.swing.style.StyleElement
-import org.jetbrains.compose.swing.style.collectsNothingUnder
-import org.jetbrains.compose.swing.style.requireKindTarget
+import org.jetbrains.compose.swing.node.providersAbove
+import org.jetbrains.compose.swing.util.fastAny
+import org.jetbrains.compose.swing.util.fastFirstOrNull
 import org.jetbrains.compose.swing.util.fastForEach
+import org.jetbrains.compose.swing.util.fastForEachIn
+import org.jetbrains.compose.swing.util.fastForEachIndexed
 
-/**
- * One modifier taken apart as the walk over it reaches each entry: the elements the diff has nodes for,
- * split into the keyed ones and the additive ones, and the declarations the node holder reads instead.
- *
- * Built by the walk and dropped after it, so nothing of one pass outlives the pass that made it.
- *
- * @param keyedCapacity how many keyed elements the modifier is expected to declare, which [keyed] is sized for.
- * @param positionalCapacity how many elements the modifier is expected to hold records for, which [positional] is
- *   sized for.
- * @param holder the node the modifier is applied to; a style declaration that can collect nothing under its
- *   ancestors is counted without a slot. `null` takes every style declaration.
- */
+/** Routes a modifier's component and layout elements in declaration order and resolves its parent declarations. */
 internal class ModifierPartition(
-    keyedCapacity: Int = 0,
-    positionalCapacity: Int = 0,
+    capacity: Int = 0,
     private val holder: SwingNodeHolder<*>? = null,
-) {
-    /** The keyed (last-wins) elements of the modifier being applied, by [SwingModifier.NodeElement.key]. */
-    val keyed: List<SwingModifier.NodeElement<*, *>> get() = keyedElements
+    internal val reask: Boolean = false,
+    private val demandProbe: DemandProbe? = null,
+) : PartitionEntries(capacity) {
+    /** The implicit suffix, including entries kept to wind down, or `null` when the suffix is empty. */
+    var implicit: ImplicitEntries? = null
+        private set
 
-    /** Keyed declarations mutated only while this partition takes elements. */
-    private val keyedElements = ArrayList<SwingModifier.NodeElement<*, *>>(keyedCapacity)
-
-    /**
-     * The elements whose nodes hold a place in the modifier, in declaration order: every additive (subscription)
-     * [SwingModifier.NodeElement], and every [ParentLayoutNodeElement] among [parentLayoutElements]; see
-     * [isPositionalElement].
-     */
-    val positional: List<SwingModifier.Element> get() = positionalElements
-
-    /** Positional declarations mutated only while this partition takes elements. */
-    private val positionalElements = ArrayList<SwingModifier.Element>(positionalCapacity)
-
-    /** The family of each of [positional], at the same index, stated where the element entered this partition. */
-    val positionalFamilies: List<ModifierNodeType<*>> get() = positionalFamilyList
-
-    /** Families mutated only while this partition takes elements. */
-    private val positionalFamilyList = ArrayList<ModifierNodeType<*>>(positionalCapacity)
+    /** The retained component and layout elements, excluding parent data and empty style positions. */
+    val elements: List<SwingModifier.Element>
+        get() = reconciliationElements.filterNot { it is ParentDataModifier || it is UnneededElement }
 
     /**
-     * How many of [positional] are declared in [family].
-     *
-     * @param family the family counted.
+     * The entries the reconciliation encounters, including layout values that carry no record and the
+     * [UnneededElement]s that hold a node only while it winds down.
      */
-    fun positionalCount(family: ModifierNodeType<*>): Int {
-        var count = 0
-        positionalFamilyList.fastForEach { if (it === family) count++ }
-        return count
+    internal val reconciliationElements: List<SwingModifier.Element> get() = this
+
+    var hasDemand = false
+        private set
+
+    private var demand: ModifierDemand? = null
+
+    /** A demand or target failure that the pass throws after detaching departed nodes. */
+    internal var rejection: Throwable? = null
+        private set
+
+    internal var rejectedTarget = false
+        private set
+
+    /** An incomplete walk cannot establish which records departed. */
+    internal fun throwIfIncomplete(failure: Throwable?) {
+        if (failure == null) return
+        val target = rejection ?: throw failure
+        if (failure !== target) target.addSuppressed(failure)
+        throw target
     }
 
     private val pendingParentDeclarations = ArrayList<ParentElement>()
 
-    private var resolvedParentDeclarations: ResolvedParentDeclarations? = null
+    internal val hasParentDeclarations: Boolean
+        get() = pendingParentDeclarations.isNotEmpty() || reconciliationElements.fastAny { it is ParentElement }
+
+    private var resolvedParentDeclarations: ResolvedParentDeclarations? = NoParentDeclarations
 
     /** The parent-layout declarations retained after their [key][ParentElement.key] resolution. */
     val parentDeclarations: List<ParentElement>
@@ -106,12 +105,16 @@ internal class ModifierPartition(
      * Routes one entry of the modifier being applied to whatever reads it.
      *
      * @param element the entry to route.
+     * @param previousDemand the demand answers accepted for this delegator's earlier declarations.
      */
-    fun take(element: SwingModifier.Element) {
+    fun take(
+        element: SwingModifier.Element,
+        previousDemand: List<DemandProbe> = emptyList(),
+    ) {
         element.requireSingleElementRole()
         when (element) {
             is SwingModifier.NodeElement<*, *> -> {
-                takeElement(element)
+                takeElement(element, previousDemand)
             }
 
             is ParentElement -> {
@@ -133,75 +136,103 @@ internal class ModifierPartition(
         }
     }
 
-    /** How many style declarations the walk has counted, taken or not; the next one's ordinal. */
-    var styleCount: Int = 0
-        private set
-
-    /** Counts a style declaration that holds no slot, so the declarations after it keep their ordinals. */
-    fun skipStyle() {
-        styleCount++
+    private fun takeElement(
+        given: SwingModifier.NodeElement<*, *>,
+        previousDemand: List<DemandProbe>,
+    ) {
+        val asked = demandOrNull()
+        asked?.encounter(given)
+        val occurrence = asked?.occurrence ?: 0
+        val previous = previousDemand.fastFirstOrNull { it.matches(given, occurrence) }
+        val needed = previous?.needed ?: evaluateNeedsNode(given, asked, occurrence)
+        if (previous != null) hasDemand = true
+        takeComponentElement(given, needed, previous?.readsContext ?: (asked?.readsContext == true))
     }
 
-    private fun takeElement(given: SwingModifier.NodeElement<*, *>) {
-        if (given is StyleElement<*, *> && holder != null && given.collectsNothingUnder(holder)) {
-            requireKindTarget(given.kind, holder.component)
-            skipStyle()
-            return
+    /** The demand of this walk, made when the partition encounters its first node declaration. */
+    private fun demandOrNull(): ModifierDemand? =
+        demand ?: holder?.let { ModifierDemand(it, demandProbe).also { created -> demand = created } }
+
+    private fun takeComponentElement(
+        element: SwingModifier.NodeElement<*, *>,
+        needed: Boolean,
+        askedByScope: Boolean,
+    ) {
+        if (!element.additive && !element.repeats) {
+            val previous = reconciliationElements.findSingleKeyedSlot(element)
+            val replaced = if (previous >= 0) reconciliationElements[previous].declaredElement() else null
+            element.checkPreviousDeclaration(replaced)
+            element.requireRedeclarationAllowed(replaced)
+            val component = holder?.component
+            if (replaced != null && component != null) {
+                val failure = collectFailure(rejection) { checkedTarget(replaced, component) }
+                if (rejection == null && failure != null) rejectedTarget = true
+                rejection = failure
+            }
+            if (previous >= 0) removeAt(previous)
         }
-        if (given is StyleElement<*, *>) takeStyleAt(given, styleCount++) else takeKeyedOrPositional(given)
+        append(if (needed) element else UnneededElement(element), askedByScope)
     }
 
-    private fun <S : ComponentStyleScope, T> takeStyleAt(
-        given: StyleElement<S, T>,
-        ordinal: Int,
-    ) = takeKeyedOrPositional(
-        if (ordinal == 0) given else OrderedStyleElement(given.kind, given.style, given.state, ordinal),
-    )
-
-    private fun takeKeyedOrPositional(element: SwingModifier.NodeElement<*, *>) {
-        if (element.isPositionalElement) {
-            positionalElements.add(element)
-            positionalFamilyList.add(ComponentNodeType)
-            return
+    /** Appends the inherited declarations and keeps a departing node available to wind down. */
+    internal fun takeImplicit(previous: List<ImplicitElementKey>?) {
+        val provided = inheritedImplicitKeys()
+        if (provided.isEmpty() && previous == null) return
+        val keys = ImplicitElementKeys(provided.size + (previous?.size ?: 0))
+        provided.fastForEach { if (!masks(it)) keys.add(it) }
+        val activeCount = keys.size
+        previous?.fastForEach { if (it !in provided && !masks(it)) keys.add(it) }
+        if (keys.isEmpty()) return
+        implicit = ImplicitEntries(reconciliationElements.size, keys, activeCount)
+        keys.fastForEachIn(0 until activeCount) { key ->
+            val element = key.element
+            val asked = demandOrNull()
+            val needed = evaluateNeedsNode(element, asked, 0)
+            append(if (needed) element else UnneededElement(element), asked?.readsContext == true)
         }
-        // Last wins the place as well as the value: the modifier settles two writes of one property by its
-        // own order, so a key declared again later stands where it was declared last.
-        val key = element.key
-        val previous = keyedElements.indexOfFirst { it.key == key }
-        val replaced = if (previous >= 0) keyedElements[previous] else null
-        element.checkPreviousDeclaration(replaced)
-        element.requireRedeclarationAllowed(replaced)
-        if (previous >= 0) {
-            keyedElements.removeAt(previous)
-        }
-        keyedElements.add(element)
+        keys.fastForEachIn(activeCount until keys.size) { append(UnneededElement(it.element)) }
     }
 
-    /**
-     * Records every parent declaration so keyed and additive declarations share one order. A node-backed layout
-     * declaration also takes its place in [positional], which it gives up to a later declaration of its key, as
-     * [retainedParentDeclarations] does. A layout declaration is
-     * [refused where inheritable and additive][requireInheritableIsNotAdditive].
-     */
+    private fun inheritedImplicitKeys(): List<ImplicitElementKey> =
+        holder
+            ?.let { node ->
+                node.owner
+                    ?.takeIf { it.implicitProvidersOrNull?.isEmpty == false }
+                    ?.let(node::providersAbove)
+            }.orEmpty()
+
+    private fun evaluateNeedsNode(
+        element: SwingModifier.NodeElement<*, *>,
+        demand: ModifierDemand?,
+        occurrence: Int,
+    ): Boolean {
+        if (demand == null) return true
+        // An ancestor may invalidate a predicate that reads its published value without using the scope.
+        hasDemand = true
+        var needed = true
+        rejection = collectFailure(rejection) { needed = demand.needsNode(element, occurrence) }
+        return needed
+    }
+
     private fun takeParentElement(element: ParentElement) {
         if (element is ParentLayoutElement) element.requireInheritableIsNotAdditive()
         resolvedParentDeclarations = null
         pendingParentDeclarations.add(element)
         if (!element.additive) {
-            // A non-additive layout node declaration of one key is never held twice, so at most one is stale.
+            val key = element.key
             val stale =
-                positionalElements.indexOfLast { previous ->
-                    previous is ParentLayoutNodeElement<*> && !previous.additive && previous.key == element.key
+                run {
+                    reconciliationElements.fastForEachIndexed { index, previous ->
+                        if (previous !is ParentElement) return@fastForEachIndexed
+                        if (previous.isParentPlacementElement && !previous.additive && previous.key == key) {
+                            return@run index
+                        }
+                    }
+                    -1
                 }
-            if (stale >= 0) {
-                positionalElements.removeAt(stale)
-                positionalFamilyList.removeAt(stale)
-            }
+            if (stale >= 0) removeAt(stale)
         }
-        if (element.isPositionalElement) {
-            positionalElements.add(element)
-            positionalFamilyList.add(ParentLayoutNodeType)
-        }
+        if (element.isParentPlacementElement) append(element)
     }
 
     /** Folds the retained parent data only after key resolution, so replaced declarations cannot contribute. */
@@ -211,6 +242,12 @@ internal class ModifierPartition(
         resolvedParentDeclarations = resolved
         return resolved
     }
+
+    internal val slots: List<ParentSlotElement>
+        get() {
+            if (pendingParentDeclarations.isEmpty()) return emptyList()
+            return pendingParentDeclarations.filterIsInstance<ParentSlotElement>()
+        }
 
     /**
      * Declaring again adds keys, so a builder tying its own writes to a key keeps its caller's. One
@@ -223,14 +260,216 @@ internal class ModifierPartition(
     }
 }
 
-/** This modifier's parent declarations, resolved by [resolveParentDeclarations]. Reads no other entry's key. */
-internal fun SwingModifier.resolvedParentDeclarations(): ResolvedParentDeclarations =
-    resolveParentDeclarations(
-        foldIn(ArrayList<ParentElement>()) { declarations, element ->
-            if (element is ParentElement) declarations.add(element)
-            declarations
-        },
-    )
+/** Asks the elements of one modifier walk whether they need a node, counting the occurrence of each repeating key. */
+internal class ModifierDemand(
+    private val holder: SwingNodeHolder<*>,
+    private val previousProbe: DemandProbe? = null,
+) {
+    private var scope: DemandScope? = null
+    private var occurrences: OccurrenceCounter? = null
+
+    /** The occurrence of the element met last. */
+    var occurrence: Int = 0
+        private set
+
+    var readsContext = false
+        private set
+
+    var probe: DemandProbe? = null
+        private set
+
+    fun encounter(element: SwingModifier) {
+        if (element !is SwingModifier.NodeElement<*, *>) return
+        occurrence =
+            if (!element.repeats || element.additive) {
+                0
+            } else {
+                val counter = occurrences ?: OccurrenceCounter().also { occurrences = it }
+                counter.next(element.key)
+            }
+    }
+
+    fun needsNode(
+        element: SwingModifier.NodeElement<*, *>,
+        at: Int = occurrence,
+    ): Boolean {
+        val previous = previousProbe
+        if (previous != null && previous.element === element && previous.occurrence == at) {
+            readsContext = previous.readsContext
+            return previous.needed
+        }
+        val scope = scope ?: DemandScope(holder).also { this.scope = it }
+        return scope.ask(element, at).also { readsContext = scope.readsContext }
+    }
+
+    fun canReuseDormant(
+        applied: SwingModifier.Element,
+        next: SwingModifier.Element,
+        checking: Boolean,
+        last: Boolean,
+    ): Boolean {
+        if (!checking) return true
+        return when {
+            !last || applied !is SwingModifier.NodeElement<*, *> || next !is SwingModifier.NodeElement<*, *> -> {
+                false
+            }
+
+            applied == next -> {
+                true
+            }
+
+            else -> {
+                probe == null && next.key == applied.key &&
+                    next.targetType.isInstance(holder.component) && !probe(next)
+            }
+        }
+    }
+
+    fun keepsDemand(
+        record: NodeRecord<*, *>,
+        next: SwingModifier.Element,
+    ): Boolean =
+        next !is SwingModifier.NodeElement<*, *> ||
+            (probe == null && probe(next) == record.demanded && readsContext == record.askedByScope)
+
+    private fun probe(element: SwingModifier.NodeElement<*, *>): Boolean {
+        val needed = needsNode(element)
+        probe = DemandProbe(element, occurrence, needed, readsContext)
+        return needed
+    }
+}
+
+/** A demand answer that can be reused for the same declaration and occurrence. */
+internal class DemandProbe(
+    val element: SwingModifier.NodeElement<*, *>,
+    val occurrence: Int,
+    val needed: Boolean,
+    val readsContext: Boolean,
+) {
+    fun matches(
+        next: SwingModifier.NodeElement<*, *>,
+        at: Int,
+    ): Boolean = occurrence == at && element == next && element.hasSameDemandSlot(next)
+}
+
+private fun SwingModifier.NodeElement<*, *>.hasSameDemandSlot(next: SwingModifier.NodeElement<*, *>): Boolean =
+    javaClass === next.javaClass && recordRepeated == next.recordRepeated && recordKey == next.recordKey
+
+/** Holds the ordered entries alongside their demand answers. */
+internal open class PartitionEntries(
+    private val capacity: Int,
+) : ArrayList<SwingModifier.Element>(0) {
+    private var scopedEntries: BooleanArray? = null
+
+    fun append(
+        element: SwingModifier.Element,
+        askedByScope: Boolean = false,
+    ) {
+        if (isEmpty()) ensureCapacity(capacity)
+        if (askedByScope || scopedEntries != null) {
+            val flags = scopedEntries?.takeIf { size < it.size } ?: growScopedEntries(size)
+            flags[size] = askedByScope
+        }
+        add(element)
+    }
+
+    override fun removeAt(index: Int): SwingModifier.Element {
+        scopedEntries?.let { it.copyInto(it, index, index + 1, size) }
+        return super.removeAt(index)
+    }
+
+    private fun growScopedEntries(size: Int): BooleanArray {
+        val grown =
+            scopedEntries?.copyOf(maxOf(MIN_SCOPED_ENTRIES, size * 2))
+                ?: BooleanArray(maxOf(MIN_SCOPED_ENTRIES, size + 1))
+        scopedEntries = grown
+        return grown
+    }
+
+    protected fun masks(key: ImplicitElementKey): Boolean = fastAny { it.declaredElement()?.key == key.element.key }
+
+    fun delegateDemand(
+        occurrences: IntArray?,
+        declared: List<SwingModifier.Element>,
+    ): List<DemandProbe> =
+        buildList {
+            this@PartitionEntries.fastForEachIndexed { index, entry ->
+                // A refused repeated slot has a placeholder in the declaration, not an accepted demand answer.
+                if (entry is UnneededElement && entry in declared) return@fastForEachIndexed
+                val element = entry.declaredElement() ?: return@fastForEachIndexed
+                add(
+                    DemandProbe(
+                        element,
+                        occurrences?.get(index) ?: 0,
+                        entry !is UnneededElement,
+                        scopedEntries?.get(index) == true,
+                    ),
+                )
+            }
+        }
+
+    fun recordDemand(
+        index: Int,
+        record: NodeRecord<*, *>?,
+    ) {
+        if (record is ComponentNodeRecord<*, *>) {
+            record.askedByScope = scopedEntries?.get(index) == true
+            if (!record.demanded && this[index] is SwingModifier.NodeElement<*, *>) record.needsUpdate = true
+        }
+    }
+}
+
+private const val MIN_SCOPED_ENTRIES = 4
+
+/** The suffix of the partition that belongs to implicit declarations. */
+internal class ImplicitEntries(
+    private val start: Int,
+    private val keys: ImplicitElementKeys,
+    private val activeCount: Int,
+) {
+    fun retained(records: List<NodeRecord<*, *>?>): ImplicitElementKeys? {
+        var retained = activeCount
+        repeat(keys.size - activeCount) { offset ->
+            val index = activeCount + offset
+            if (records.getOrNull(start + index) != null) {
+                keys[retained] = keys[index]
+                retained++
+            }
+        }
+        repeat(keys.size - retained) { keys.removeAt(keys.lastIndex) }
+        return keys.takeIf { it.isNotEmpty() }
+    }
+}
+
+/** A holder's implicit element keys and the provider registry that counts them. */
+internal class ImplicitElementKeys(
+    capacity: Int,
+) : ArrayList<ImplicitElementKey>(capacity) {
+    var countedIn: ImplicitProviders? = null
+}
+
+/** The node element this entry declares, held by a node or not, or `null` for a layout entry. */
+internal fun SwingModifier.declaredElement(): SwingModifier.NodeElement<*, *>? =
+    if (this is UnneededElement) element else this as? SwingModifier.NodeElement<*, *>
+
+private fun List<SwingModifier.Element>.findSingleKeyedSlot(element: SwingModifier.NodeElement<*, *>): Int {
+    val key = element.key
+    fastForEachIndexed { index, candidate ->
+        val declared = candidate.declaredElement() ?: return@fastForEachIndexed
+        val single = !declared.additive && !declared.repeats
+        if (single && declared.key == key) return index
+    }
+    return -1
+}
+
+/**
+ * An element whose [needsNode][SwingModifier.NodeElement.needsNode] answers `false`: core holds the declaration, and a
+ * node it matches winds down instead of being updated or created. It sits in the partition only so the reconciliation
+ * finds it; the layout walk sees it only while it holds the node it winds down.
+ */
+internal class UnneededElement(
+    val element: SwingModifier.NodeElement<*, *>,
+) : SwingModifier.Element
 
 /**
  * [declarations] resolved by [key][ParentElement.key]: each non-additive key keeps its last declaration, and the
@@ -293,12 +532,20 @@ private fun parentProtocol(declarations: List<ParentElement>): ParentProtocol<*>
 }
 
 /** Keeps each non-additive key's final declaration without moving it across additive declarations. */
-internal fun retainedParentDeclarations(declarations: List<ParentElement>): List<ParentElement> {
+internal fun retainedParentDeclarations(declarations: List<ParentElement>): List<ParentElement> =
+    retainedParentDeclarations(declarations) { it }
+
+/** Resolves the keys of [declarations] while retaining their associated values. */
+internal inline fun <T> retainedParentDeclarations(
+    declarations: List<T>,
+    declarationOf: (T) -> ParentElement,
+): List<T> {
     if (declarations.isEmpty()) return emptyList()
-    val retained = ArrayList<ParentElement>(declarations.size)
+    val retained = ArrayList<T>(declarations.size)
     val seenKeys = HashSet<Any>()
-    declarations.asReversed().fastForEach { element ->
-        if (element.additive || seenKeys.add(element.key)) retained.add(element)
+    declarations.asReversed().fastForEach { value ->
+        val element = declarationOf(value)
+        if (element.additive || seenKeys.add(element.key)) retained.add(value)
     }
     retained.reverse()
     return retained
@@ -342,6 +589,16 @@ internal val SwingModifier.Element.isPositionalElement: Boolean
         } else {
             this is ParentLayoutNodeElement<*> && this !is ParentDataModifier
         }
+
+/** Whether the modifier keeps this element in the ordered parent-placement pass. */
+internal val SwingModifier.Element.isParentPlacementElement: Boolean
+    get() = this is ParentLayoutElement || this is ParentRequirementElement
+
+/** Whether the layout walk consumes this entry without applying a modifier node. */
+internal val SwingModifier.Element.isLayoutOnlyElement: Boolean
+    get() =
+        this is ParentDataModifier || this is ParentRequirementElement ||
+            (this is ParentLayoutElement && this !is ParentLayoutNodeElement<*>)
 
 /** Rejects an element that declares both component writes and parent layout data. */
 internal fun SwingModifier.Element.requireSingleElementRole() {

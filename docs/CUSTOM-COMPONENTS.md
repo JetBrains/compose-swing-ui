@@ -41,8 +41,7 @@ public fun MyWidget(
 Use [`modifier`](MODIFIERS.md) for placement, listeners and decoration, and `style` for the component's own properties. Declare it with `modifier.styleable(MyWidgetKind, style)`, last in the modifier, so the style applies after the caller's modifier. [Styles](STYLES.md) covers the scope, the kind and the keys. See [Choosing the signature](#choosing-the-signature) for the rest of the signature.
 
 - `factory` runs once per node. Create a fresh component and any models or layout managers it owns in each call. A caller can supply an existing model or declare a layout policy as an input. When parked content reactivates, a new node creates a new component. Use `ExistingSwingNode` to configure a component its parent already owns.
-- `update` applies values from the composable to the component. Apply every declared input for the component's whole life, including a change back to the default. Read Compose state in the composable body and pass the values to `update`. A modifier element or style that sets the same property takes precedence over a value written directly in `update`. See [Styles](ARCHITECTURE.md#styles).
-- `onRelease` runs **once**, when the node leaves the composition for good. A throw from it is reported to the thread's uncaught-exception handler, and the node is released as if it had returned.
+- `update` applies values from the composable to the component. Apply every declared input for the component's whole life, including a change back to the default. Read Compose state in the composable body and pass the values to `update`. See [Styles](ARCHITECTURE.md#styles).
 
 `SwingNode` is `inline` and `reified` on the component type, so inside `update` the component is available as the strongly-typed `this`.
 
@@ -354,7 +353,7 @@ init { selectAll() }
 
 ## `onRelease` for cleanup
 
-If your component holds a resource that must be released - a timer, a native handle, a registration on a shared bus - release it in `onRelease`. It runs once, when the node leaves the composition for good (the typed component is `this`):
+If your component holds a resource that must be released - a timer, a native handle, a registration on a shared bus - release it in `onRelease`.
 
 ```kotlin
 SwingNode(

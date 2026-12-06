@@ -1,0 +1,160 @@
+// Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
+package org.jetbrains.compose.swing.style
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.jetbrains.compose.swing.animation.core.LinearEasing
+import org.jetbrains.compose.swing.animation.core.tween
+import org.jetbrains.compose.swing.components.Label
+import org.jetbrains.compose.swing.components.layout.Panel
+import org.jetbrains.compose.swing.test.interaction.assertProperty
+import org.jetbrains.compose.swing.test.interaction.onChild
+import org.jetbrains.compose.swing.test.onNodeOfType
+import org.jetbrains.compose.swing.test.runComposeSwingTest
+import java.awt.Color
+import java.awt.Font
+import javax.swing.JLabel
+import javax.swing.UIManager
+import javax.swing.plaf.UIResource
+import kotlin.test.Test
+import kotlin.time.Duration.Companion.milliseconds
+
+class StyleAnimationInheritanceTest {
+    @Test
+    fun descendantsInheritTheAnimatedForegroundAndFont() = runComposeSwingTest {
+        val smallFont = Font(Font.DIALOG, Font.PLAIN, 12)
+        val largeFont = Font(Font.DIALOG, Font.PLAIN, 24)
+        var changed by mutableStateOf(false)
+        setContent {
+            Panel(style = {
+                enabled(!changed)
+                animate(tween(RAMP_MILLIS, easing = LinearEasing)) {
+                    foreground(if (changed) Color.WHITE else Color.BLACK)
+                    font(if (changed) largeFont else smallFont)
+                }
+            }) {
+                Label("inherited")
+            }
+        }
+        val label = onNodeOfType<JLabel>()
+        mainClock.autoAdvance = false
+        changed = true
+        awaitIdle()
+        label.assertProperty(false) { parent.isEnabled }
+        label.assertProperty(Color.BLACK) { foreground }
+        label.assertProperty(smallFont) { font }
+        mainClock.advanceTimeByFrame()
+        mainClock.advanceTimeBy((RAMP_MILLIS / 2).milliseconds)
+        label.assertProperty(false) { foreground == Color.BLACK }
+        label.assertProperty(false) { foreground == Color.WHITE }
+        label.assertProperty(true) { foreground == parent.foreground }
+        label.assertProperty(true) { font.size in (smallFont.size + 1) until largeFont.size }
+        label.assertProperty(true) { font == parent.font }
+        mainClock.advanceTimeBy((RAMP_MILLIS * 2).milliseconds)
+        label.assertProperty(true) { foreground === Color.WHITE }
+        label.assertProperty(true) { font === largeFont }
+    }
+
+    @Test
+    fun descendantsFollowALocalAnimatingOutOfTheStyle() = runComposeSwingTest {
+        var accented by mutableStateOf(false)
+        setContent {
+            Panel(style = { if (accented) animate(tween(RAMP_MILLIS)) { foreground(Color.RED) } }) {
+                Label("inherited")
+            }
+        }
+        val label = onNodeOfType<JLabel>()
+        val original = UIManager.getColor("Label.foreground")
+        accented = true
+        awaitIdle()
+        label.assertProperty(true) { foreground === Color.RED }
+        mainClock.autoAdvance = false
+        accented = false
+        mainClock.advanceTimeByFrame()
+        mainClock.advanceTimeBy((RAMP_MILLIS / 2).milliseconds)
+        label.assertProperty(false) { foreground == Color.RED }
+        label.assertProperty(false) { foreground == original }
+        label.assertProperty(true) { foreground == parent.foreground }
+        mainClock.advanceTimeBy((RAMP_MILLIS * 2).milliseconds)
+        label.assertProperty(true) { foreground === original }
+    }
+
+    @Test
+    fun detachingAnInheritingDescendantKeepsTheAncestorsAnimationRunning() = runComposeSwingTest {
+        var target by mutableStateOf(Color.BLACK)
+        var child by mutableStateOf(true)
+        setContent {
+            Panel(style = { animate(tween(RAMP_MILLIS)) { foreground(target) } }) {
+                if (child) Label("inherited")
+            }
+        }
+        val panel = onRoot().onChild()
+        mainClock.autoAdvance = false
+        target = Color.WHITE
+        mainClock.advanceTimeByFrame()
+        mainClock.advanceTimeBy((RAMP_MILLIS / 3).milliseconds)
+        child = false
+        mainClock.advanceTimeByFrame()
+        onNodeOfType<JLabel>().assertDoesNotExist()
+        mainClock.advanceTimeBy((RAMP_MILLIS / 3).milliseconds)
+        panel.assertProperty(false) { foreground == Color.BLACK }
+        panel.assertProperty(false) { foreground == Color.WHITE }
+        mainClock.advanceTimeBy((RAMP_MILLIS * 2).milliseconds)
+        panel.assertProperty(true) { foreground === Color.WHITE }
+    }
+
+    @Test
+    fun anInheritedNullEndpointSwitchesAtTheEndAndRestoresTheDescendantsOwnValue() = runComposeSwingTest {
+        var target: Color? by mutableStateOf(null)
+        setContent {
+            Panel(style = { animate(tween(RAMP_MILLIS, easing = LinearEasing)) { foreground(target) } }) {
+                Label("inherited")
+            }
+        }
+        val label = onNodeOfType<JLabel>()
+        val original = UIManager.getColor("Label.foreground")
+        target = Color.RED
+        awaitIdle()
+        label.assertProperty(true) { foreground === Color.RED }
+        mainClock.autoAdvance = false
+        target = null
+        awaitIdle()
+        label.assertProperty(true, "inheritance keeps the displayed value before a frame") {
+            foreground === Color.RED
+        }
+        mainClock.advanceTimeByFrame()
+        mainClock.advanceTimeBy((RAMP_MILLIS / 3).milliseconds)
+        label.assertProperty(true, "the null endpoint holds at a third") { foreground === Color.RED }
+        mainClock.advanceTimeBy((RAMP_MILLIS / 3).milliseconds)
+        label.assertProperty(true, "the null endpoint holds past halfway") { foreground === Color.RED }
+        mainClock.advanceTimeBy(RAMP_MILLIS.milliseconds)
+        label.assertProperty(true, "the null endpoint switches at the end") { foreground === original }
+    }
+
+    @Test
+    fun aNewDescendantInheritsALocalStillAnimatingOutOfTheStyle() = runComposeSwingTest {
+        var accented by mutableStateOf(false)
+        var child by mutableStateOf(false)
+        setContent {
+            Panel(style = { if (accented) animate(tween(RAMP_MILLIS)) { foreground(Color.RED) } }) {
+                if (child) Label("inherited")
+            }
+        }
+        val original = UIManager.getColor("Panel.foreground")
+        accented = true
+        awaitIdle()
+        mainClock.autoAdvance = false
+        accented = false
+        mainClock.advanceTimeByFrame()
+        mainClock.advanceTimeBy((RAMP_MILLIS / 3).milliseconds)
+        child = true
+        mainClock.advanceTimeByFrame()
+        val label = onNodeOfType<JLabel>()
+        label.assertProperty(true, "a newly attached child reads the current frame") {
+            parent.foreground != Color.RED && parent.foreground != original && foreground == parent.foreground
+        }
+        mainClock.advanceTimeBy((RAMP_MILLIS * 2).milliseconds)
+        label.assertProperty(true) { foreground is UIResource }
+    }
+}

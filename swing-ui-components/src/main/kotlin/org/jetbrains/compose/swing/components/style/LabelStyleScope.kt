@@ -7,7 +7,11 @@ package org.jetbrains.compose.swing.components.style
 import org.jetbrains.compose.swing.style.NestedStyleKey
 import org.jetbrains.compose.swing.style.SwingComponentStyleScope
 
-/** Label: the properties of a `JLabel`. */
+/**
+ * Label: the properties of a `JLabel`.
+ *
+ * Animated changes to [iconTextGap] interpolate between present values.
+ */
 public interface LabelStyleScope : SwingComponentStyleScope
 
 /** Styles provided for every Label. */

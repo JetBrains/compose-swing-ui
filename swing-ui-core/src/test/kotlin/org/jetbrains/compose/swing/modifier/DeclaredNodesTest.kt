@@ -13,19 +13,21 @@ import org.jetbrains.compose.swing.layout.ParentLayoutNode
 import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.node.CompositionLocalConsumerModifierNode
+import org.jetbrains.compose.swing.node.DelegatingNode
 import org.jetbrains.compose.swing.node.SwingComponentNode
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.TestCompositionOwner
 import org.jetbrains.compose.swing.node.TestMeasurementParentProtocol
 import org.jetbrains.compose.swing.node.attachedChild
 import org.jetbrains.compose.swing.node.currentValueOf
-import org.jetbrains.compose.swing.style.OpaqueDescriptor
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onAllNodesOfType
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import java.awt.Component
 import java.util.concurrent.atomic.AtomicInteger
+import javax.swing.JComponent
+import javax.swing.JLabel
 import javax.swing.JPanel
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -36,6 +38,13 @@ import kotlin.test.assertTrue
 private val LocalStatic = staticCompositionLocalOf { "default" }
 
 private val LocalDynamic = compositionLocalOf { "default" }
+
+private val Opaque =
+    ComponentPropertyDescriptor<JComponent, Boolean>(
+        name = "opaque",
+        read = { it.isOpaque },
+        write = { component, value -> component.isOpaque = value },
+    )
 
 /** Which modifier nodes a component is handed, in what order, and when. */
 class DeclaredNodesTest {
@@ -49,7 +58,7 @@ class DeclaredNodesTest {
             SwingModifier
                 .then(Layout("l1"))
                 .then(Additive("a1"))
-                .property(OpaqueDescriptor, false)
+                .property(Opaque, false)
                 .then(Layout("l2"))
                 .then(Layout("l3"))
                 .then(Additive("a2")),
@@ -88,6 +97,9 @@ class DeclaredNodesTest {
         assertEquals(listOf(listOf("l", "a"), listOf("b", "l")), child.component.received)
         owner.dispose()
     }
+
+    @Test
+    fun movingAKeyedDelegatorAfterAReaderHandsTheListenerTheReaderFirst() = verifyKeyedDelegatorMoveOrder()
 
     @Test
     fun aLayoutNodeUpdatedAsItMovesAcrossAnAdditiveNodeVisitsTheDeclaredOrder() {
@@ -167,7 +179,9 @@ class DeclaredNodesTest {
         child.applyModifierDiff(SwingModifier.then(additive).then(Additive("b")))
 
         assertFailsWith<IllegalStateException> {
-            child.applyModifierDiff(SwingModifier.then(additive).then(FailingToAttach(additive = false)))
+            child.applyModifierDiff(
+                SwingModifier.then(additive).then(Additive("b")).then(FailingToAttach(additive = false)),
+            )
         }
 
         assertEquals(listOf("a", "b"), visitedLabels(additive.created.single()))
@@ -191,9 +205,9 @@ class DeclaredNodesTest {
     fun aPassThatLeavesTheNodesInPlaceHandsNothingOver() {
         val owner = TestCompositionOwner()
         val child = attachedChild(owner, ListeningPanel())
-        child.applyModifierDiff(SwingModifier.then(Additive("a")).then(Layout("l")).property(OpaqueDescriptor, false))
+        child.applyModifierDiff(SwingModifier.then(Additive("a")).then(Layout("l")).property(Opaque, false))
 
-        child.applyModifierDiff(SwingModifier.then(Additive("a")).then(Layout("l")).property(OpaqueDescriptor, true))
+        child.applyModifierDiff(SwingModifier.then(Additive("a")).then(Layout("l")).property(Opaque, true))
 
         assertEquals(1, child.component.received.size, "only the attaching pass hands the nodes over")
         owner.dispose()
@@ -205,7 +219,7 @@ class DeclaredNodesTest {
         val child = attachedChild(owner, ListeningPanel())
         child.applyModifierDiff(SwingModifier.then(Additive("a")).then(Layout("l")))
 
-        child.applyModifierDiff(SwingModifier.then(Additive("a")).then(Layout("l")).property(OpaqueDescriptor, false))
+        child.applyModifierDiff(SwingModifier.then(Additive("a")).then(Layout("l")).property(Opaque, false))
 
         assertEquals(listOf(listOf("a", "l")), child.component.received, "only the attaching pass hands the nodes over")
         owner.dispose()
@@ -304,11 +318,11 @@ class DeclaredNodesTest {
         val child = attachedChild(owner, ListeningPanel())
         val writes = AtomicInteger()
         child.applyDeclaredModifier(
-            SwingModifier.then(CountingElement("kept", writes)).then(Additive("a")).property(OpaqueDescriptor, false),
+            SwingModifier.then(CountingElement("kept", writes)).then(Additive("a")).property(Opaque, false),
         )
 
         child.applyDeclaredModifier(
-            SwingModifier.then(CountingElement("kept", writes)).then(Additive("b")).property(OpaqueDescriptor, true),
+            SwingModifier.then(CountingElement("kept", writes)).then(Additive("b")).property(Opaque, true),
         )
 
         assertTrue(child.component.isOpaque, "the keyed slot must be written with its new value")
@@ -326,9 +340,9 @@ class DeclaredNodesTest {
         val owner = TestCompositionOwner()
         val child = attachedChild(owner, ListeningPanel())
         val keyed = KeyReadingElement()
-        child.applyDeclaredModifier(SwingModifier.then(keyed).then(Additive("a")).property(OpaqueDescriptor, false))
+        child.applyDeclaredModifier(SwingModifier.then(keyed).then(Additive("a")).property(Opaque, false))
 
-        child.applyDeclaredModifier(SwingModifier.then(keyed).then(Additive("a")).property(OpaqueDescriptor, true))
+        child.applyDeclaredModifier(SwingModifier.then(keyed).then(Additive("a")).property(Opaque, true))
 
         assertTrue(child.component.isOpaque, "the keyed slot must be written with its new value")
         owner.dispose()
@@ -350,16 +364,20 @@ class DeclaredNodesTest {
     @Test
     fun aCompositionLocalChangeThatRewritesANodeHandsTheNodesOver() = runComposeSwingTest {
         var value by mutableStateOf("a")
+        val nodes = mutableListOf<ConsumingLabelNode>()
         setContent {
             CompositionLocalProvider(LocalStatic provides value) {
                 Panel {
                     SwingNode(
                         factory = { ListeningPanel() },
-                        modifier = SwingModifier.then(ConsumingAdditive("a")),
+                        modifier = SwingModifier.then(ConsumingAdditive("a", onCreate = nodes::add)),
                     )
                     SwingNode(
                         factory = { ListeningPanel() },
-                        modifier = SwingModifier.then(ConsumingAdditive("a", autoInvalidates = false)),
+                        modifier =
+                            SwingModifier.then(
+                                ConsumingAdditive("a", autoInvalidates = false, onCreate = nodes::add),
+                            ),
                     )
                 }
             }
@@ -376,6 +394,7 @@ class DeclaredNodesTest {
             listOf(listOf("a")),
             "the node owns its update invalidation",
         ) { received }
+        assertEquals(listOf("changed", "changed"), nodes.map { it.seen }, "a map change reaches a node that reads")
     }
 
     @Test
@@ -461,271 +480,105 @@ class DeclaredNodesTest {
         onNodeOfType<ListeningPanel>().assertProperty(listOf(listOf("step"), listOf("step"))) { received }
         assertEquals("changed", node.label)
     }
+}
 
-    @Test
-    fun aLayoutNodeStandsWithItsStateThroughAKeyChange() {
-        val owner = TestCompositionOwner()
-        val child = attachedChild(owner, ListeningPanel())
-        val additive = Additive("a")
-        val layout = Layout("l")
-        child.applyModifierDiff(
-            SwingModifier
-                .key(1)
-                .then(additive)
-                .then(layout)
-                .then(Additive("b")),
+private fun verifyKeyedDelegatorMoveOrder() = runComposeSwingTest {
+    val delegator = WriterDelegationElement(Writer())
+    val reader = DeclaredReaderElement()
+    var delegatorFirst by mutableStateOf(true)
+    setContent {
+        SwingNode(
+            factory = { ListeningLabel() },
+            modifier =
+                if (delegatorFirst) {
+                    SwingModifier.then(delegator).then(reader)
+                } else {
+                    SwingModifier.then(reader).then(delegator)
+                },
         )
-        val node = layout.created.single()
-        node.state = "kept"
-
-        child.applyModifierDiff(
-            SwingModifier
-                .key(2)
-                .then(additive)
-                .then(layout)
-                .then(Additive("b")),
-        )
-
-        assertEquals(1, layout.created.size, "a key change must not create the layout node again")
-        assertEquals(listOf(1, 0), listOf(node.attaches, node.detaches), "the layout node must stay attached")
-        assertEquals("kept", node.state)
-        assertEquals(2, additive.created.size, "the key change attaches the component node again")
-        assertEquals(2, child.component.received.size)
-        assertEquals(listOf("a", "l", "b"), child.component.received.last())
-        owner.dispose()
     }
+    val label = onNodeOfType<ListeningLabel>().fetch()
+    val (delegate, readerNode) = label.handoffs.last()
+    assertSame(reader.node, readerNode)
 
-    @Test
-    fun aLayoutNodeStandsWithItsStateWhileAComponentElementBeforeItComesAndGoes() {
-        val owner = TestCompositionOwner()
-        val child = attachedChild(owner, ListeningPanel())
-        val layout = Layout("l")
-        child.applyModifierDiff(SwingModifier.then(Additive("a")).then(layout))
-        val node = layout.created.single()
-        node.state = "kept"
+    delegatorFirst = false
+    awaitIdle()
 
-        child.applyModifierDiff(SwingModifier.then(layout))
-        child.applyModifierDiff(SwingModifier.then(Additive("a")).then(layout))
-
-        assertEquals(1, layout.created.size, "the component element leaving or entering must not recreate the node")
-        assertEquals(listOf(1, 0), listOf(node.attaches, node.detaches), "the layout node must stay attached")
-        assertEquals("kept", node.state)
-        assertEquals(listOf(listOf("a", "l"), listOf("l"), listOf("a", "l")), child.component.received)
-        owner.dispose()
+    onNodeOfType<ListeningLabel>().assertProperty(
+        listOf(readerNode, delegate),
+        "the listener is handed the nodes in declaration order",
+    ) {
+        assertSame(label, this)
+        handoffs.last()
     }
+}
 
-    @Test
-    fun aComponentNodeStandsWhileALayoutElementBeforeItComesAndGoes() {
-        val owner = TestCompositionOwner()
-        val child = attachedChild(owner, ListeningPanel())
-        val additive = Additive("a")
-        child.applyModifierDiff(SwingModifier.then(Layout("l")).then(additive))
-        val node = additive.created.single()
+private data class WriterDelegationElement(
+    val writer: Writer,
+) : SwingModifier.NodeElement<JLabel, DelegatorNode>() {
+    override val targetType: Class<JLabel> get() = JLabel::class.java
+    override val heldProperties: Set<String> get() = emptySet()
+    override val name: String get() = "delegator"
 
-        child.applyModifierDiff(SwingModifier.then(additive))
-        child.applyModifierDiff(SwingModifier.then(Layout("l")).then(additive))
+    override fun create(): DelegatorNode = DelegatorNode()
 
-        assertEquals(
-            listOf(node),
-            additive.created,
-            "the layout element leaving or entering must not recreate the node",
-        )
-        assertEquals(1, node.attaches, "the component node must stay attached")
-        assertEquals(listOf(listOf("l", "a"), listOf("a"), listOf("l", "a")), child.component.received)
-        owner.dispose()
+    override fun update(node: DelegatorNode) {
+        node.write(writer)
     }
+}
 
-    @Test
-    fun nodesNeverHandedOverAreNotTakenBackOnRelease() {
-        val owner = TestCompositionOwner()
-        val child = attachedChild(owner, ListeningPanel())
-        assertFailsWith<IllegalStateException> {
-            child.applyModifierDiff(SwingModifier.then(Additive("a")).then(FailingToAttach()))
+private class DelegatorNode : DelegatingNode<JLabel>() {
+    private var delegated = false
+
+    fun write(element: Writer) {
+        if (!delegated) {
+            delegate(element)
+            delegated = true
         }
-
-        child.onRelease()
-
-        assertEquals(emptyList(), child.component.received, "a component handed no nodes is handed no empty list")
-        owner.dispose()
     }
+}
 
-    @Test
-    fun nodesAttachedByAPassThatThrewAreHandedOverByTheNextPass() {
-        val owner = TestCompositionOwner()
-        val child = attachedChild(owner, ListeningPanel())
-        val failing = Additive("a", failsOnce = true)
-        assertFailsWith<IllegalStateException> { child.applyModifierDiff(SwingModifier.then(failing)) }
+private data class Writer(
+    val value: String = "delegate",
+) : SwingModifier.NodeElement<JLabel, WriterNode>() {
+    override val targetType: Class<JLabel> get() = JLabel::class.java
+    override val heldProperties: Set<String> get() = emptySet()
+    override val name: String get() = "writer"
+    override val additive: Boolean get() = true
 
-        child.applyModifierDiff(SwingModifier.then(failing))
+    override fun create(): WriterNode = WriterNode()
 
-        assertEquals(listOf(listOf("a")), child.component.received)
-        owner.dispose()
+    override fun update(node: WriterNode) = Unit
+}
+
+private class WriterNode : SwingModifier.ComponentNode<JLabel>() {
+    override val shouldAutoInvalidate: Boolean get() = true
+}
+
+private class ListeningLabel :
+    JLabel(),
+    DeclaredNodesListener {
+    val handoffs = mutableListOf<List<SwingModifier.Node>>()
+
+    override fun onDeclaredNodesChanged(
+        componentNode: SwingComponentNode<*>,
+        nodes: List<SwingModifier.Node>,
+    ) {
+        handoffs += nodes
     }
+}
 
-    @Test
-    fun aKeyChangeHandsOverTheNodesAttachedAgain() {
-        val owner = TestCompositionOwner()
-        val child = attachedChild(owner, ListeningPanel())
-        val additive = Additive("a")
-        child.applyModifierDiff(SwingModifier.key(1).then(additive))
+private data class DeclaredReaderElement(
+    val node: SwingModifier.ComponentNode<JLabel> = SwingModifier.ComponentNode(),
+) : SwingModifier.NodeElement<JLabel, SwingModifier.ComponentNode<JLabel>>() {
+    override val targetType: Class<JLabel> get() = JLabel::class.java
+    override val additive: Boolean get() = true
+    override val heldProperties: Set<String> get() = emptySet()
+    override val name: String get() = "reader"
 
-        child.applyModifierDiff(SwingModifier.key(2).then(additive))
+    override fun create(): SwingModifier.ComponentNode<JLabel> = node
 
-        assertEquals(listOf(listOf("a"), listOf("a")), child.component.received)
-        assertEquals(2, additive.created.size, "the key change attaches the slot again")
-        owner.dispose()
-    }
-
-    @Test
-    fun aSlotTakingAnotherKindOfElementHandsOverItsNewNode() {
-        val owner = TestCompositionOwner()
-        val child = attachedChild(owner, ListeningPanel())
-        child.applyModifierDiff(SwingModifier.then(Additive("a")).then(Layout("l")))
-
-        child.applyModifierDiff(SwingModifier.then(OtherAdditive("b")).then(Layout("l")))
-
-        assertEquals(listOf(listOf("a", "l"), listOf("b", "l")), child.component.received)
-        owner.dispose()
-    }
-
-    @Test
-    fun aSlotTakingAnElementOfASubclassHandsOverANewNode() {
-        val owner = TestCompositionOwner()
-        val child = attachedChild(owner, ListeningPanel())
-        val additive = Additive("a")
-        child.applyModifierDiff(SwingModifier.then(additive).then(Layout("l")))
-        val node = additive.created.single()
-
-        child.applyModifierDiff(SwingModifier.then(SubAdditive("b")).then(Layout("l")))
-
-        assertEquals(listOf(listOf("a", "l"), listOf("b", "l")), child.component.received)
-        assertEquals(1, node.detachVisits.size, "the node built for the other class detaches")
-        owner.dispose()
-    }
-
-    @Test
-    fun aNodeReplacingAnotherKindFindsItselfInItsPlaceAsItAttaches() {
-        val owner = TestCompositionOwner()
-        val child = attachedChild(owner, ListeningPanel())
-        val layout = Layout("l")
-        child.applyModifierDiff(SwingModifier.then(layout).then(Additive("a")))
-        val replacing = VisitingOnAttach()
-
-        child.applyModifierDiff(SwingModifier.then(layout).then(replacing))
-
-        val node = replacing.created.single()
-        assertEquals(listOf(layout.created.single(), node), node.attachVisits)
-        owner.dispose()
-    }
-
-    @Test
-    fun aNodeFindsItselfInItsPlaceAsItAttaches() {
-        val owner = TestCompositionOwner()
-        val child = attachedChild(owner, ListeningPanel())
-        val layout = Layout("l")
-        val first = VisitingOnAttach()
-        child.applyModifierDiff(SwingModifier.then(first).then(layout))
-        val entering = VisitingOnAttach()
-        child.applyModifierDiff(SwingModifier.then(first).then(layout).then(entering))
-        child.applyModifierDiff(
-            SwingModifier
-                .key(1)
-                .then(first)
-                .then(layout)
-                .then(entering),
-        )
-
-        val l = layout.created.single()
-        val (a, keyedA) = first.created
-        val (e, keyedE) = entering.created
-        assertEquals(listOf(a, l), a.attachVisits, "attached whole")
-        assertEquals(listOf(a, l, e), e.attachVisits, "entering a standing chain")
-        assertEquals(listOf(keyedA, l), keyedA.attachVisits, "attached whole again by a key change")
-        assertEquals(listOf(keyedA, l, keyedE), keyedE.attachVisits, "attached whole again by a key change")
-        owner.dispose()
-    }
-
-    @Test
-    fun aNodeEnteringAStandingChainThatFailsToAttachLeavesNoSlot() {
-        val owner = TestCompositionOwner()
-        val child = attachedChild(owner, ListeningPanel())
-        val additive = Additive("a")
-        child.applyModifierDiff(SwingModifier.then(additive))
-
-        assertFailsWith<IllegalStateException> {
-            child.applyModifierDiff(SwingModifier.then(additive).then(FailingToAttach()))
-        }
-
-        assertEquals(listOf("a"), visitedLabels(additive.created.single()))
-        owner.dispose()
-    }
-
-    @Test
-    fun aSlotWhoseReplacementFailsToAttachKeepsItsNode() {
-        val owner = TestCompositionOwner()
-        val child = attachedChild(owner, ListeningPanel())
-        val additive = Additive("a")
-        child.applyModifierDiff(SwingModifier.then(additive))
-        val node = additive.created.single()
-
-        assertFailsWith<IllegalStateException> { child.applyModifierDiff(SwingModifier.then(FailingToAttach())) }
-
-        assertEquals(listOf("a"), visitedLabels(node))
-        child.onRelease()
-        assertEquals(listOf(listOf("a")), node.detachVisits, "the kept node detaches once, on release")
-        owner.dispose()
-    }
-
-    @Test
-    fun nodesHandedOverAreTakenBackOnReleaseAfterAPassThatThrewHavingDetachedThem() {
-        val owner = TestCompositionOwner()
-        val child = attachedChild(owner, ListeningPanel())
-        child.applyModifierDiff(SwingModifier.key(1).then(Additive("a")))
-        assertFailsWith<IllegalStateException> {
-            child.applyModifierDiff(SwingModifier.key(2).then(FailingToAttach()))
-        }
-
-        child.onRelease()
-
-        assertEquals(listOf(listOf("a"), emptyList()), child.component.received)
-        owner.dispose()
-    }
-
-    @Test
-    fun reusingOrDeactivatingTheComponentHandsOverNoNodes() {
-        val owner = TestCompositionOwner()
-        val reused = attachedChild(owner, ListeningPanel())
-        val deactivated = attachedChild(owner, ListeningPanel())
-        reused.applyModifierDiff(SwingModifier.then(Additive("a")))
-        deactivated.applyModifierDiff(SwingModifier.then(Additive("a")))
-
-        reused.onReuse()
-        deactivated.onDeactivate()
-
-        assertEquals(
-            listOf(listOf("a"), emptyList()),
-            reused.component.received,
-            "a reused component is handed no nodes",
-        )
-        assertEquals(
-            listOf(listOf("a"), emptyList()),
-            deactivated.component.received,
-            "a deactivated component is handed no nodes",
-        )
-        owner.dispose()
-    }
-
-    @Test
-    fun releasingTheComponentHandsOverNoNodes() {
-        val owner = TestCompositionOwner()
-        val child = attachedChild(owner, ListeningPanel())
-        child.applyModifierDiff(SwingModifier.then(Additive("a")).then(Layout("l")))
-
-        child.onRelease()
-
-        assertEquals(listOf(listOf("a", "l"), emptyList()), child.component.received)
-        owner.dispose()
-    }
+    override fun update(node: SwingModifier.ComponentNode<JLabel>) = Unit
 }
 
 private val SwingModifier.Node.label: String
@@ -752,10 +605,12 @@ internal class ListeningPanel :
     }
 }
 
-/** Labels what [visitDeclaredNodes][SwingModifier.Node.visitDeclaredNodes] visits from [node]. */
-private fun visitedLabels(node: SwingModifier.Node): List<String> {
+/** Labels what [visitDeclaredNodes][SwingModifier.Node.visitDeclaredNodes] visits from [node]; other nodes by class. */
+internal fun visitedLabels(node: SwingModifier.Node): List<String> {
     val labels = ArrayList<String>()
-    node.visitDeclaredNodes { labels += it.label }
+    node.visitDeclaredNodes {
+        labels += if (it is LabelNode || it is LabelLayoutNode) it.label else it.javaClass.simpleName
+    }
     return labels
 }
 
@@ -778,6 +633,8 @@ internal open class Additive(
 
     override val additive: Boolean get() = true
 
+    override val heldProperties: Set<String> get() = emptySet()
+
     override val targetType: Class<Component> get() = Component::class.java
 
     override fun create(): LabelNode = LabelNode(autoInvalidates).also { created += it }
@@ -795,11 +652,6 @@ internal open class Additive(
 
     override fun hashCode(): Int = label.hashCode()
 }
-
-/** An [Additive] of its own class, whose node a slot holding an [Additive] cannot host. */
-private class SubAdditive(
-    label: String,
-) : Additive(label)
 
 /** A non-additive element written in place while [label] stays equal; each write increments [writes]. */
 private class CountingElement(
@@ -824,17 +676,19 @@ private class CountingElement(
 }
 
 /** An additive element of its own class whose [additive] a declaration can also decide, keyed by [label]. */
-private class KeyableAdditive(
+internal class KeyableAdditive(
     private val label: String,
     override val additive: Boolean,
 ) : SwingModifier.NodeElement<Component, LabelNode>() {
+    val created = ArrayList<LabelNode>()
+
     override val declaredValues: Map<String, Any?> get() = mapOf("label" to label, "additive" to additive)
 
     override val targetType: Class<Component> get() = Component::class.java
 
     override val key: Any get() = label
 
-    override fun create(): LabelNode = LabelNode()
+    override fun create(): LabelNode = LabelNode().also { created += it }
 
     override fun update(node: LabelNode) {
         node.label = label
@@ -846,10 +700,11 @@ private class KeyableAdditive(
     override fun hashCode(): Int = 31 * label.hashCode() + additive.hashCode()
 }
 
-/** An additive element whose node is a [CompositionLocalConsumerModifierNode], so a local refresh rewrites it. */
+/** An additive element whose node reads [LocalStatic] in `update`, so a local refresh rewrites it. */
 private class ConsumingAdditive(
     private val label: String,
     private val autoInvalidates: Boolean = true,
+    private val onCreate: (ConsumingLabelNode) -> Unit = {},
 ) : SwingModifier.NodeElement<Component, ConsumingLabelNode>() {
     override val declaredValues: Map<String, Any?> get() = mapOf("label" to label, "autoInvalidates" to autoInvalidates)
 
@@ -857,10 +712,11 @@ private class ConsumingAdditive(
 
     override val targetType: Class<Component> get() = Component::class.java
 
-    override fun create(): ConsumingLabelNode = ConsumingLabelNode(autoInvalidates)
+    override fun create(): ConsumingLabelNode = ConsumingLabelNode(autoInvalidates).also(onCreate)
 
     override fun update(node: ConsumingLabelNode) {
         node.label = label
+        node.seen = node.currentValueOf(LocalStatic)
     }
 
     override fun equals(other: Any?): Boolean = other is ConsumingAdditive && other.label == label
@@ -871,7 +727,9 @@ private class ConsumingAdditive(
 private class ConsumingLabelNode(
     autoInvalidates: Boolean,
 ) : LabelNode(autoInvalidates),
-    CompositionLocalConsumerModifierNode
+    CompositionLocalConsumerModifierNode {
+    var seen: String? = null
+}
 
 /** An additive element whose node reads [LocalDynamic] in `update`, so a change of its value rewrites it. */
 private class DynamicConsumingAdditive(
@@ -940,53 +798,6 @@ private class KeyedDynamicConsumerNode :
     LabelNode(),
     CompositionLocalConsumerModifierNode
 
-/** An additive element of another kind than [Additive], whose node a slot holding an [Additive] cannot host. */
-private class OtherAdditive(
-    private val label: String,
-) : SwingModifier.NodeElement<Component, LabelNode>() {
-    override val declaredValues: Map<String, Any?> get() = mapOf("label" to label)
-
-    override val additive: Boolean get() = true
-
-    override val targetType: Class<Component> get() = Component::class.java
-
-    override fun create(): LabelNode = LabelNode()
-
-    override fun update(node: LabelNode) {
-        node.label = label
-    }
-
-    override fun equals(other: Any?): Boolean = other is OtherAdditive && other.label == label
-
-    override fun hashCode(): Int = label.hashCode()
-}
-
-/** An additive element of another kind than [Additive], whose node records what it visits in `onAttach`. */
-private class VisitingOnAttach : SwingModifier.NodeElement<Component, VisitingOnAttach.Node>() {
-    val created = ArrayList<Node>()
-
-    override val additive: Boolean get() = true
-
-    override val targetType: Class<Component> get() = Component::class.java
-
-    override fun create(): Node = Node().also { created += it }
-
-    override fun update(node: Node) = Unit
-
-    override fun equals(other: Any?): Boolean = other === this
-
-    override fun hashCode(): Int = System.identityHashCode(this)
-
-    class Node : LabelNode() {
-        val attachVisits = ArrayList<SwingModifier.Node>()
-
-        override fun onAttach() {
-            super.onAttach()
-            visitDeclaredNodes { attachVisits += it }
-        }
-    }
-}
-
 internal open class LabelNode(
     override val shouldAutoInvalidate: Boolean = true,
 ) : SwingModifier.ComponentNode<Component>() {
@@ -1007,7 +818,7 @@ internal open class LabelNode(
 }
 
 /** An element whose node fails to attach; additive unless [additive] says otherwise. */
-private class FailingToAttach(
+internal class FailingToAttach(
     override val additive: Boolean = true,
 ) : SwingModifier.NodeElement<Component, LabelNode>() {
     override val declaredValues: Map<String, Any?> get() = mapOf("additive" to additive)

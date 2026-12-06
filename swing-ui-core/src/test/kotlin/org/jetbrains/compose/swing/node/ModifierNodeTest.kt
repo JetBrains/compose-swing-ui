@@ -23,12 +23,12 @@ import org.jetbrains.compose.swing.NestedContentHost
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.menu.MenuItem
 import org.jetbrains.compose.swing.composeMenu
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.modifier.applyModifier
 import org.jetbrains.compose.swing.modifier.key
-import org.jetbrains.compose.swing.style.background
-import org.jetbrains.compose.swing.style.styleable
+import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.test.ComposeSwingTest
 import org.jetbrains.compose.swing.test.interaction.assertIsOfType
 import org.jetbrains.compose.swing.test.interaction.assertProperty
@@ -82,9 +82,15 @@ class ModifierNodeTest {
         val watched = mutableIntStateOf(0)
         var changes = 0
         var present by mutableStateOf(true)
-        val observing = SwingModifier then ObservingElement(watched::intValue) { changes++ }
         setContent {
-            Panel(modifier = if (present) observing else SwingModifier) {}
+            Panel(
+                modifier =
+                    if (present) {
+                        SwingModifier then ObservingElement(watched::intValue) { changes++ }
+                    } else {
+                        SwingModifier
+                    },
+            ) {}
         }
 
         watched.intValue = 1
@@ -261,14 +267,21 @@ class ModifierNodeTest {
         val watched = mutableIntStateOf(0)
         var changes = 0
         var present by mutableStateOf(true)
-        val observing =
-            SwingModifier then
-                ObservingElement(watched::intValue, onDetach = {
-                    CompletableFuture.runAsync { Snapshot.withMutableSnapshot { watched.intValue = 1 } }.join()
-                }) { changes++ }
         val other = mutableIntStateOf(0)
         setContent {
-            Panel(modifier = if (present) observing else SwingModifier) {}
+            Panel(
+                modifier =
+                    if (present) {
+                        SwingModifier then
+                            ObservingElement(watched::intValue, onDetach = {
+                                CompletableFuture
+                                    .runAsync { Snapshot.withMutableSnapshot { watched.intValue = 1 } }
+                                    .join()
+                            }) { changes++ }
+                    } else {
+                        SwingModifier
+                    },
+            ) {}
             Panel(modifier = SwingModifier then ObservingElement(other::intValue) {}) {}
         }
 
@@ -319,12 +332,11 @@ class ModifierNodeTest {
     fun aComponentNodeIsResetThenDetachedWhenItsHolderIsReused() = runComposeSwingTest {
         val events = mutableListOf<String>()
         var item by mutableIntStateOf(0)
-        val modifier = SwingModifier then RecordingElement(events)
         setContent {
             ReusableContent(item) {
                 ReusableComposeNode<SwingNodeHolder<JPanel>, SwingApplier>(
                     factory = { CreatedNodeHolder(JPanel()) },
-                    update = { SwingNodeUpdater(this).applyModifier(modifier) },
+                    update = { SwingNodeUpdater(this).applyModifier(SwingModifier then RecordingElement(events)) },
                 )
             }
         }
@@ -383,9 +395,9 @@ class ModifierNodeTest {
 
         assertEquals(
             listOf(
+                "onDetach third: 3 of 3",
                 "onDetach second: 3 of 3",
                 "onDetach first: 3 of 3",
-                "onDetach third: 3 of 3",
                 "onAttach first: 3 of 3",
                 "onAttach second: 3 of 3",
                 "onAttach third: 3 of 3",
@@ -396,7 +408,7 @@ class ModifierNodeTest {
     }
 
     @Test
-    fun nodesEnteringAStandingChainAreEachMarkedAndRunOnTheirOwn() = runComposeSwingTest {
+    fun nodesEnteringAStandingChainAreAllAttachedWhenOnAttachRuns() = runComposeSwingTest {
         val chain = mutableListOf<ChainNode>()
         val sightings = mutableListOf<String>()
         var grown by mutableStateOf(false)
@@ -417,9 +429,9 @@ class ModifierNodeTest {
         awaitIdle()
 
         assertEquals(
-            listOf("onAttach first: 1 of 1", "onAttach second: 2 of 2"),
+            listOf("onAttach first: 2 of 2", "onAttach second: 2 of 2"),
             sightings,
-            "a node entering a standing chain must run onAttach before the next one is created and marked",
+            "both incoming nodes are attached throughout the callbacks",
         )
     }
 
@@ -473,9 +485,15 @@ class ModifierNodeTest {
         val watched = mutableIntStateOf(0)
         val events = mutableListOf<String>()
         var changes = 0
-        val modifier =
-            SwingModifier then RecordingElement(events) then ObservingElement(watched::intValue) { changes++ }
-        val nested = composeInNestedComposition { Panel(modifier = modifier) {} }
+        val nested =
+            composeInNestedComposition {
+                Panel(
+                    modifier =
+                        SwingModifier then
+                            RecordingElement(events) then
+                            ObservingElement(watched::intValue) { changes++ },
+                ) {}
+            }
 
         nested.moveContentOut()
         awaitIdle()
@@ -537,11 +555,6 @@ class ModifierNodeTest {
         val events = mutableListOf<String>()
         var changes = 0
         var probe: ProbeNode? = null
-        val modifier =
-            SwingModifier then
-                RecordingElement(events) then
-                ObservingElement(watched::intValue) { changes++ } then
-                ProbeElement { probe = it }
         var calls = 0
         val action: (ProbeNode) -> Unit = { calls++ }
         val nested =
@@ -552,7 +565,15 @@ class ModifierNodeTest {
                     synchronized(node.component.treeLock) { node.requestAfterValidation(action) }
                 },
             ) {
-                Panel { Panel(modifier = modifier) {} }
+                Panel {
+                    Panel(
+                        modifier =
+                            SwingModifier then
+                                RecordingElement(events) then
+                                ObservingElement(watched::intValue) { changes++ } then
+                                ProbeElement { probe = it },
+                    ) {}
+                }
             }
         val node = checkNotNull(probe)
 
@@ -590,7 +611,7 @@ class ModifierNodeTest {
                 Panel(
                     modifier =
                         if (declared) {
-                            SwingModifier.testTag(movedTag).styleable { background(Color.RED) }
+                            SwingModifier.testTag(movedTag).property(ComponentProperties.background, Color.RED)
                         } else {
                             SwingModifier.testTag(movedTag)
                         },

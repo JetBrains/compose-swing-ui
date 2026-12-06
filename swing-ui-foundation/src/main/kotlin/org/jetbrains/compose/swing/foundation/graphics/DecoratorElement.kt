@@ -21,6 +21,7 @@ internal class DecoratorElement(
     override val name: String get() = "decoration"
 
     override val additive: Boolean get() = true
+    override val heldProperties: Set<String> get() = emptySet()
 
     // isInstance/cast/isAssignableFrom only test Decoratable; anything passing them is still a Component.
     @Suppress("UNCHECKED_CAST")

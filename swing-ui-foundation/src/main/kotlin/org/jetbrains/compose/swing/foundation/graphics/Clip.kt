@@ -46,6 +46,8 @@ private data class ClipElement(
 
     override val additive: Boolean get() = true
 
+    override val heldProperties: Set<String> get() = emptySet()
+
     override val targetType: Class<Component> get() = Component::class.java
 
     override val declaredValues: Map<String, Any?> get() = mapOf("shape" to shape, "antialias" to antialias)

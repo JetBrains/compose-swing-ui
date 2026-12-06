@@ -5,6 +5,8 @@ import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
 import org.jetbrains.compose.swing.core.collectFailure
 import org.jetbrains.compose.swing.core.runEveryStep
 import org.jetbrains.compose.swing.node.SwingNodeHolder
+import org.jetbrains.compose.swing.util.fastAny
+import org.jetbrains.compose.swing.util.fastFilter
 import org.jetbrains.compose.swing.util.fastForEach
 
 /**
@@ -12,71 +14,72 @@ import org.jetbrains.compose.swing.util.fastForEach
  * the nodes run [SwingModifier.Node.onDetach] as [detachAll] does, and only then is any node marked detached. Every
  * record stays standing, for [attachNodes] to attach the same nodes again.
  *
+ * @param holder whose parent declaration changes when layout nodes detach.
  * @param diagnostics where a failing callback is reported, or `null` for none.
  */
-internal fun SwingModifierState.detachNodes(diagnostics: SwingCompositionDiagnostics?): Unit =
-    standingInUnwindOrder().detachAll(diagnostics)
+internal fun SwingModifierState.detachNodes(
+    holder: SwingNodeHolder<*>,
+    diagnostics: SwingCompositionDiagnostics?,
+) {
+    holder.declaration.duringLayoutPass(keepDetachedLayout = true) {
+        standingInUnwindOrder().detachAll(diagnostics)
+    }
+}
 
-/**
- * Attaches the nodes [detachNodes] detached to the composition [holder] belongs to, as a chain attaching whole
- * does: every node is marked attached, then the parent-layout nodes, the property nodes and the additive
- * component nodes in turn run [SwingModifier.Node.onAttach] and their element's `update`. If `onAttach` throws, the
- * node is detached and the failure propagates. A failure in a step does not skip the cleanup after it: every node
- * that never attached is detached and the chain is put back in order, and the first failure propagates with the
- * later ones suppressed on it.
- *
- * @param holder the holder whose component the nodes target and whose owner supplies the update batch.
- * @param diagnostics where a failing callback is reported, or `null` for none.
- */
+/** Reattaches retained records after a composition move. */
 internal fun SwingModifierState.attachNodes(
     holder: SwingNodeHolder<*>,
     diagnostics: SwingCompositionDiagnostics?,
 ) {
-    val held = startWrite()
-    val keys = ArrayList<ComponentNodeRecord<*, *>>()
-    records?.fastForEach { record ->
-        if (record.isStandingFor(ComponentNodeType, null) && record.key != null) {
-            keys.add(ComponentNodeType.typed(record))
-        }
+    val standing = records?.fastFilter { it.isStanding && !it.isAttached }.orEmpty()
+    if (standing.isEmpty()) return
+    standing.fastForEach { record ->
+        if (record is ComponentNodeRecord<*, *>) checkedTarget(record.element, holder.component)
     }
-    // A copy: the withdrawals below take these records out of the store while the steps still need them.
-    val positional = ArrayList<NodeRecord<*, *>>(positionalCount)
-    records?.fastForEach { if (it.isStandingFor(null, null) && it.key == null) positional.add(it) }
-    val marked =
-        MarkedChain(
-            keys,
-            positional.filterIsInstance<ComponentNodeRecord<*, *>>(),
-            positional.filterIsInstance<ParentLayoutNodeRecord>(),
-        )
-    keys.fastForEach { records?.withdraw(it) }
-    positional.fastForEach { records?.withdraw(it) }
-    marked.markAttached(holder)
     val batch = holder.owner?.updateBatch
     val outerState = batch?.diffingState
-    val outerDeclaration = batch?.diffingDeclaration
     batch?.diffingState = this
-    batch?.diffingDeclaration =
-        ArrayList<SwingModifier.Element>(positional.size).also { elements ->
-            positional.fastForEach { elements.add(it.element) }
+    val previous = beginWrite()
+    var failure =
+        collectFailure(null) {
+            holder.declaration.duringLayoutPass {
+                val attachFailure =
+                    collectFailure(null) reattach@{
+                        val replay = WriterReplay()
+                        standing.fastForEach { it.markAttachment(holder) }
+                        standing.fastForEach { record ->
+                            record.runAttachLifecycle(this, diagnostics, replay)
+                            if (record.node.delegatingNode
+                                    ?.declarations
+                                    ?.hasPending == true
+                            ) {
+                                return@reattach
+                            }
+                        }
+                    }
+                if (attachFailure != null) {
+                    collectFailure(attachFailure) { MarkedChain.detachOrphaned(standing, records) }
+                    throw attachFailure
+                }
+            }
         }
-    try {
-        runEveryStep(
-            {
-                marked.runLayoutLifecycles(this, diagnostics)
-                marked.runComponentLifecycles(this, diagnostics)
-                adopt(held)
-            },
-            { marked.detachOrphaned(this) },
-            {
-                val ordered = ArrayList<NodeRecord<*, *>>(positional.size)
-                positional.fastForEach { if (it.isStanding) ordered.add(it) }
-                records?.order?.replace(null, null, ordered)
-            },
-        )
-    } finally {
-        batch?.diffingState = outerState
-        batch?.diffingDeclaration = outerDeclaration
+    batch?.diffingState = outerState
+    if (failure == null) {
+        endWrite(previous, null)
+        if (standing.fastAny { it.node.delegatingNode != null }) {
+            failure =
+                collectFailure(null) {
+                    holder.applyModifierDiff(declared, declarationOnly = true, notifyNodes = false)
+                }
+        }
+    } else {
+        failure = collectFailure(failure) { MarkedChain.detachOrphaned(standing, records) }
     }
+    failure =
+        collectFailure(failure) {
+            holder.notifyDeclaredNodes(chainChanged = true, handedNodes = false, initialAttachment = true)
+        }
+    failure?.let { throw it }
 }
 
 /**
@@ -104,6 +107,10 @@ internal fun NodeRecords.detachAndRemove(
     record: NodeRecord<*, *>,
     diagnostics: SwingCompositionDiagnostics?,
 ) {
+    if (record.pendingAttach) {
+        removeOrphan(record)
+        return
+    }
     withdraw(record)
     val node = record.node
     try {
@@ -111,33 +118,24 @@ internal fun NodeRecords.detachAndRemove(
     } finally {
         clear(ComponentNodeType, node)
         clear(ParentLayoutNodeType, node)
+        remove(record)
         record.clear()
     }
 }
 
-/**
- * Removes excess positional records before any retained declaration is updated.
- *
- * @param nodeType the family whose excess records are removed.
- * @param declared how many positional records of [nodeType] the modifier declares.
- * @param diagnostics where a failing callback is reported, or `null` for none.
- */
-internal fun NodeRecords.trimPositionalNodes(
-    nodeType: ModifierNodeType<*>,
-    declared: Int,
-    diagnostics: SwingCompositionDiagnostics?,
-): ModifierChanges {
-    var existing = 0
-    fastForEach { if (it.isStandingFor(nodeType, null) && it.key == null) existing++ }
-    if (existing <= declared) return ModifierChanges.None
-    var changes = ModifierChanges.None
-    // A copy: detaching a record takes it, and the records of its node, out of the store being walked.
-    toList().asReversed().fastForEach { record ->
-        if (existing > declared && record.isStandingFor(nodeType, null) && record.key == null) {
-            detachAndRemove(record, diagnostics)
-            changes += ModifierChanges.NodesAddedOrRemoved
-            existing--
-        }
-    }
-    return changes
+internal fun NodeRecords.removeOrphan(record: NodeRecord<*, *>) {
+    if (!record.isAttached || !record.pendingAttach) return
+    val node = record.node
+    withdraw(record)
+    remove(record)
+    record.declaringNode
+        ?.delegatingNode
+        ?.declarations
+        ?.removeFailedRecord(record)
+    runEveryStep(
+        { node.detach() },
+        { clear(ComponentNodeType, node) },
+        { clear(ParentLayoutNodeType, node) },
+        record::clear,
+    )
 }

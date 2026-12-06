@@ -1,6 +1,6 @@
 # Module swing-ui-core
 
-The core composition engine over Swing: Jetpack Compose's composition runtime wired to Swing, `setContent`, windowing, layout, decoration, styles, generic modifiers, and the test harness runtime. Your UI is real `java.awt.Component`s; Compose drives state and composition.
+The core composition engine over Swing: Jetpack Compose's composition runtime wired to Swing, `setContent`, windowing, layout, decoration, generic modifiers, and the test harness runtime. Your UI is real `java.awt.Component`s; Compose drives state and composition.
 
 ## Usage
 

@@ -2,9 +2,12 @@
 package org.jetbrains.compose.swing.node
 
 import androidx.compose.runtime.CompositionLocalMap
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import kotlinx.coroutines.Job
 import org.jetbrains.annotations.VisibleForTesting
+import org.jetbrains.compose.swing.core.collectFailure
+import org.jetbrains.compose.swing.core.disposingOnFailure
 import org.jetbrains.compose.swing.core.runEveryStep
 import org.jetbrains.compose.swing.layout.ChildPlacement
 import org.jetbrains.compose.swing.layout.ParentElement
@@ -18,11 +21,9 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.SwingModifierState
 import org.jetbrains.compose.swing.modifier.attachNodes
 import org.jetbrains.compose.swing.modifier.detachNodes
+import org.jetbrains.compose.swing.modifier.duringFreshAttachment
 import org.jetbrains.compose.swing.modifier.layout.SlotElement
 import org.jetbrains.compose.swing.modifier.resetModifierState
-import org.jetbrains.compose.swing.style.StyleElement
-import org.jetbrains.compose.swing.style.StyleNode
-import org.jetbrains.compose.swing.style.collectsNothingUnder
 import org.jetbrains.compose.swing.tooling.NODE_KEY
 import org.jetbrains.compose.swing.tooling.isDebugInspectorInfoEnabled
 import org.jetbrains.compose.swing.util.fastFirstOrNull
@@ -32,6 +33,7 @@ import org.jetbrains.compose.swing.util.set
 import java.awt.Component
 import java.awt.Container
 import java.awt.Rectangle
+import java.util.IdentityHashMap
 import javax.swing.JComponent
 import javax.swing.SwingUtilities
 
@@ -95,7 +97,7 @@ internal sealed interface Installation {
     )
 
     /**
-     * Takes [component] out of the container it stands in as its node is parked. No batch runs then, so the
+     * Takes [component] out of the container it stands in before its modifier nodes detach. No batch runs then, so the
      * container it leaves revalidates and repaints the area it covered itself: `Container.remove` only
      * invalidates.
      */
@@ -134,8 +136,7 @@ internal sealed interface Installation {
         }
 
         override fun park(component: Component) {
-            val childHost = component.parent?.childHost ?: return
-            childHost.takeOut(component, component.bounds)
+            component.parent?.takeOut(component, component.bounds)
         }
     }
 
@@ -164,8 +165,7 @@ internal sealed interface Installation {
             // viewport the pane let go of - so it is taken out of the one it stood in as well.
             val parent = component.parent
             val area = component.bounds
-            uninstall()
-            parent?.takeOut(component, area)
+            runEveryStep(uninstall) { parent?.takeOut(component, area) }
         }
 
         override fun release(): Installation? {
@@ -251,14 +251,36 @@ internal sealed class SwingNodeHolder<T : Component> :
     internal var compositionLocalMap: CompositionLocalMap = CompositionLocalMap.Empty
         set(value) {
             field = value
-            modifierState?.forEachStyle(this) { it.localMap = value }
+            observedLocalMap?.value = value
         }
+
+    internal var observedLocalMap: MutableState<CompositionLocalMap>?
+        get() = heldExtras?.observedLocalMap
+        set(value) {
+            extras.observedLocalMap = value
+        }
+
+    /** Outside apply, a sweep from onDetach can run once the leaving node has been unregistered. */
+    internal fun drainProviderChanges() {
+        val owner = owner ?: return
+        val batch = owner.updateBatch
+        if (owner.isReleased || modifierState?.detaching == true) return
+        if (!batch.holdsObservedChanges && batch.observedChanges.hasPending) owner.deliverSnapshotChanges {}
+    }
 
     override val modifier: SwingModifier
         get() {
-            val declared = modifierState?.declared ?: return SwingModifier
-            return declared.foldIn<SwingModifier>(SwingModifier) { chain, element ->
-                if (element is StyleElement<*, *> && element.collectsNothingUnder(this)) chain else chain.then(element)
+            val state = modifierState ?: return SwingModifier
+            var occurrences: OccurrenceCounter? = null
+            return state.declared.foldIn<SwingModifier>(SwingModifier) { chain, element ->
+                if (element !is SwingModifier.NodeElement<*, *>) return@foldIn chain.then(element)
+                val occurrence =
+                    if (!element.repeats || element.additive) {
+                        0
+                    } else {
+                        (occurrences ?: OccurrenceCounter().also { occurrences = it }).next(element.key)
+                    }
+                if (state.holdsNode(element, occurrence)) chain.then(element) else chain
             }
         }
 
@@ -296,6 +318,13 @@ internal sealed class SwingNodeHolder<T : Component> :
      */
     internal var installation: Installation? = null
 
+    @JvmInline
+    internal value class ChildList(
+        val entries: MutableList<NodeHolder>?,
+    )
+
+    internal var childList = ChildList(null)
+
     /**
      * The children the applier holds for this component, in composition order.
      *
@@ -307,21 +336,7 @@ internal sealed class SwingNodeHolder<T : Component> :
      * A child stands here from the moment the applier takes it in, which for a relocated child is
      * before its component is attached - see [attachmentWait].
      */
-    override val children: MutableList<NodeHolder> = ArrayList()
-
-    /**
-     * The nearest node above this one in its composition whose style provides a key or a local. A group between them
-     * has no style and is passed through.
-     */
-    internal val publisherAbove: SwingNodeHolder<*>?
-        get() {
-            var ancestor = parent?.componentHost
-            while (ancestor != null) {
-                if (ancestor.providesStyles) return ancestor
-                ancestor = ancestor.parent?.componentHost
-            }
-            return null
-        }
+    override val children: List<NodeHolder> get() = childList.entries.orEmpty()
 
     /**
      * Whether the host holding this node in its [children] has yet to attach the component.
@@ -374,12 +389,39 @@ internal sealed class SwingNodeHolder<T : Component> :
      * or fails to build.
      */
     final override var owner: SwingCompositionOwner? = null
-        private set
+        private set(value) {
+            if (field !== value) {
+                field?.demandOrder?.topologyChanged()
+                value?.demandOrder?.topologyChanged()
+            }
+            field = value
+        }
 
     override var parent: NodeHolder? = null
 
-    internal val styleNode: StyleNode?
-        get() = modifierState?.styleNode
+    internal class ProvidedKeys {
+        val counts = LinkedHashMap<ImplicitElementKey, Int>()
+    }
+
+    internal class HolderExtras {
+        var observedLocalMap: MutableState<CompositionLocalMap>? = null
+        var implicitProvided: ProvidedKeys? = null
+        var publications: IdentityHashMap<SwingModifier.Node, ImplicitPublication>? = null
+    }
+
+    internal var heldExtras: HolderExtras? = null
+
+    internal val extras: HolderExtras get() = heldExtras ?: HolderExtras().also { heldExtras = it }
+
+    /** The publications the nodes attached here keep, or null while none does. */
+    internal var publications: IdentityHashMap<SwingModifier.Node, ImplicitPublication>?
+        get() = heldExtras?.publications
+        set(value) {
+            if (value != null) extras.publications = value else heldExtras?.publications = null
+        }
+
+    internal val implicitProvided: LinkedHashMap<ImplicitElementKey, Int>?
+        get() = heldExtras?.implicitProvided?.counts
 
     final override val componentHost: SwingNodeHolder<*> get() = this
 
@@ -411,8 +453,12 @@ internal sealed class SwingNodeHolder<T : Component> :
             attachmentWait = AttachmentWait.None
             return
         }
-        if (joinHostIfWaiting(parent, index, container, regions)) return
-        if (standsByCompositionIn(container.childHost)) declaration.reapply()
+        disposingOnFailure<Unit>({ declaration.refuseLayout() }) {
+            if (joinHostIfWaiting(parent, index, container, regions)) return
+            if (standsByCompositionIn(container.childHost) && declaration.reapply()) {
+                owner?.updateBatch?.changedGroups?.placed(this)
+            }
+        }
     }
 
     final override fun checkUpdatedPlacement(
@@ -454,11 +500,12 @@ internal sealed class SwingNodeHolder<T : Component> :
         val previous = this.owner
         if (owner === previous) return
         if (previous != null) {
+            previous.updateBatch.changedGroups.discardCompletions(this)
             runEveryStep(
                 {
                     if (!deactivated) {
                         tellComponentDetached()
-                        if (forGood) resetModifierState() else modifierState?.detachNodes(previous.diagnostics)
+                        if (forGood) resetModifierState() else modifierState?.detachNodes(this, previous.diagnostics)
                     }
                 },
                 { previous.snapshotObserver.clear(this) },
@@ -471,7 +518,13 @@ internal sealed class SwingNodeHolder<T : Component> :
             this.owner = owner
             if (!deactivated) {
                 tellComponentAttached()
-                modifierState?.attachNodes(this, owner.diagnostics)
+                modifierState?.let { state ->
+                    if (state.records != null) {
+                        state.duringFreshAttachment { state.attachNodes(this, owner.diagnostics) }
+                    }
+                    if (state.hasIdleRetiring()) recheckDemand()
+                    if (state.implicitElements != null && !owner.hasProviderWork) recheckDemand()
+                }
             }
             moveChildrenTo(owner, forGood)
         }
@@ -538,41 +591,40 @@ internal sealed class SwingNodeHolder<T : Component> :
      *
      * A parked node is never driven again - the runtime releases it and the content that reactivates
      * inserts a fresh node in its place - so nothing here is kept for a later pass to restore. The
-     * component is removed from its Swing parent, and the region it filled, if any, is released, whether or
-     * not the reset throws. A component [ExistingSwingNode] claims stays where its parent holds it.
+     * component leaves its Swing parent and gives up its region before its modifier nodes reset and detach.
+     * A component [ExistingSwingNode] claims stays where its parent holds it.
      */
     override fun onDeactivate() {
         val wasActive = !usedUp
-        // Told before deactivated is set, so the node reports attached to the listener, as on release.
-        if (wasActive) tellComponentDetached()
-        deactivated = true
-        try {
-            if (wasActive) reset(resetNodes = true, detaching = false)
-        } finally {
-            try {
-                val installed = installation
-                installation = null
-                installed?.park(component)
-            } finally {
-                release()
+        val installed = installation
+        installation = null
+        var failure = collectFailure(null) { installed?.park(component) }
+        failure =
+            collectFailure(failure) {
+                // The component listener still sees an attached node during its callback.
+                if (wasActive) tellComponentDetached()
+                deactivated = true
+                owner?.demandOrder?.topologyChanged()
+                if (wasActive) reset(resetNodes = true, detaching = false)
             }
-        }
+        failure = collectFailure(failure) { release() }
+        failure?.let { throw it }
     }
+}
 
-    /**
-     * Runs this terminal node's teardown once, whether removal or parking ends its lifetime. What the teardown
-     * records through this node in its owner is dropped after it.
-     */
-    private fun release() {
-        try {
-            runReportingUncaught { callerRelease?.invoke() }
-            releaseBlock?.invoke()
-        } finally {
-            owner?.snapshotObserver?.clear(this)
-            owner?.cancelAfterValidation(this)
-            callerRelease = null
-            releaseBlock = null
-        }
+/**
+ * Runs this terminal node's teardown once, whether removal or parking ends its lifetime. What the teardown
+ * records through this node in its owner is dropped after it.
+ */
+private fun SwingNodeHolder<*>.release() {
+    try {
+        runReportingUncaught { callerRelease?.invoke() }
+        releaseBlock?.invoke()
+    } finally {
+        owner?.snapshotObserver?.clear(this)
+        owner?.cancelAfterValidation(this)
+        callerRelease = null
+        releaseBlock = null
     }
 }
 
@@ -599,6 +651,7 @@ private fun SwingNodeHolder<*>.reset(
     resetNodes: Boolean,
     detaching: Boolean,
 ) {
+    owner?.updateBatch?.changedGroups?.discardCompletions(this)
     if (detaching) tellComponentDetached()
     try {
         runEveryStep(::clearPublishedNode) { resetModifierState(resetNodes) }
@@ -709,9 +762,9 @@ internal class CallerComponentNodeHolder(
 
     override fun onDeactivate() {
         try {
-            finishUse(resetNodes = true)
-        } finally {
             super.onDeactivate()
+        } finally {
+            endUse()
         }
     }
 
@@ -720,16 +773,14 @@ internal class CallerComponentNodeHolder(
      * installation put it - a region through its undo, the host's container otherwise - and
      * the claim is cleared. The node is deactivated after, so the later callbacks of the runtime find nothing to
      * do. Every step is attempted; the first failure propagates.
-     *
-     * @param resetNodes whether the modifier is reset as on deactivation rather than as on release.
      */
-    internal fun finishUse(resetNodes: Boolean = false) {
+    internal fun finishUse() {
         if (usedUp) return
         val installed = installation
         installation = null
         try {
             runEveryStep(
-                { reset(resetNodes, detaching = isAttached) },
+                { reset(resetNodes = false, detaching = isAttached) },
                 {
                     val stoodIn = component.parent
                     val area = component.bounds
@@ -737,7 +788,7 @@ internal class CallerComponentNodeHolder(
                     if (installed?.release() != null) {
                         (parent?.componentHost?.component as? Container)?.childHost?.remove(component)
                     }
-                    // No batch runs for a takeover or a deactivation, and `Container.remove` only invalidates.
+                    // A takeover runs outside the old owner's batch, and `Container.remove` only invalidates.
                     if (stoodIn != null && component.parent !== stoodIn) {
                         stoodIn.revalidate()
                         stoodIn.repaint(area.x, area.y, area.width, area.height)
@@ -745,10 +796,15 @@ internal class CallerComponentNodeHolder(
                 },
             )
         } finally {
-            usedUp = true
-            deactivated = true
-            movable.release(this)
+            endUse()
         }
+    }
+
+    private fun endUse() {
+        usedUp = true
+        deactivated = true
+        owner?.demandOrder?.topologyChanged()
+        movable.release(this)
     }
 }
 

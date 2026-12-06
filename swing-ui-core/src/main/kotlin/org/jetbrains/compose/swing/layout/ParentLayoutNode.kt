@@ -1,6 +1,7 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.layout
 
+import org.jetbrains.compose.swing.annotations.InternalSwingUiApi
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import java.awt.Component
 
@@ -37,4 +38,48 @@ public abstract class ParentLayoutNode :
     ParentLayoutElement {
     /** The component whose modifier declares this node. Reading it while the node is not attached fails. */
     public val component: Component get() = checkNotNull(holder) { "Node is not attached" }.component
+
+    internal var departureListeners: LayoutNodeDepartureListener? = null
+
+    final override val affectsLayout: Boolean get() = true
+
+    final override fun markDeparture() {
+        var listener = departureListeners
+        while (listener != null) {
+            listener.markPending()
+            listener = listener.next
+        }
+    }
+}
+
+/** Marks a retained measuring declaration when a node it still holds departs. */
+@InternalSwingUiApi
+public abstract class LayoutNodeDepartureListener {
+    internal var next: LayoutNodeDepartureListener? = null
+
+    /** Marks the declaration pending without running layout or user code. */
+    protected abstract fun onDeparture()
+
+    internal fun markPending(): Unit = onDeparture()
+
+    /** Watches [node] for as long as this listener's declaration retains it. */
+    public fun watch(node: ParentLayoutNode) {
+        next = node.departureListeners
+        node.departureListeners = this
+    }
+
+    /** Stops watching [node] when this listener's declaration gives it up. */
+    public fun unwatch(node: ParentLayoutNode) {
+        var previous: LayoutNodeDepartureListener? = null
+        var current = node.departureListeners
+        while (current != null) {
+            if (current === this) {
+                if (previous == null) node.departureListeners = next else previous.next = next
+                next = null
+                return
+            }
+            previous = current
+            current = current.next
+        }
+    }
 }

@@ -35,9 +35,6 @@ import org.jetbrains.compose.swing.node.observeReads
 import org.jetbrains.compose.swing.reportedUncaught
 import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.setContent
-import org.jetbrains.compose.swing.style.TestButtonKind
-import org.jetbrains.compose.swing.style.stylePropertyOf
-import org.jetbrains.compose.swing.style.styleable
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.jetbrains.compose.swing.tooling.isDebugInspectorInfoEnabled
@@ -51,13 +48,13 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ModifierChainFailureTest {
     @Test
-    fun failedDetachStillWithdrawsParentDeclarationAndNodeHandover() = runComposeSwingTest {
+    fun aFailedNodeHandoverOnParkingStillDetachesEveryNodeOfAComponentAlreadyOutOfItsParent() = runComposeSwingTest {
         val declarationFailure = IllegalArgumentException("parent declaration failed")
         val handoverFailure = UnsupportedOperationException("node handover failed")
         var failEmptyDeclaration = false
@@ -111,16 +108,13 @@ class ModifierChainFailureTest {
         val reported = assertFailsWith<UnsupportedOperationException> { awaitIdle() }
 
         assertSame(handoverFailure, reported)
-        val declaration = reported.suppressed.single()
-        assertIs<IllegalArgumentException>(declaration)
-        assertEquals(declarationFailure.message, declaration.message)
-        assertTrue(declaration.suppressed.isEmpty())
+        assertTrue(reported.suppressed.isEmpty(), "a component out of its parent is not declared to")
+        assertNull(component.parent)
         assertEquals(listOf(true, true), node.peersAttachedOnDetach, "both declared nodes are attached")
         assertFalse(node.isAttached)
         assertFalse(layoutNode.isAttached)
         assertTrue(checkNotNull(node.attachedJob).isCancelled)
-        val withdrawal = layout.declarations.last()
-        assertTrue(withdrawal.elements.isEmpty(), "the measuring parent holds no retired node")
+        assertTrue(layout.declarations.none { it.elements.isEmpty() }, "no declaration withdraws a node after removal")
         assertEquals(1, component.emptyHandovers)
     }
 
@@ -418,24 +412,6 @@ class ModifierChainFailureTest {
             content.dispose()
             recomposer.dispose()
         }
-    }
-
-    @Test
-    fun aNodeRefusedOnAttachThrowsTheRefusalWithTheRollbacksRepeatOfItSuppressed() = runComposeSwingTest {
-        val refusal = IllegalStateException("attach refused")
-        val repeat = IllegalStateException("detach refused again")
-        val node = AttachRefusingNode(refusal, repeat)
-        val refusingProperty = stylePropertyOf<Unit> { NodeOf(node, additive = false) }
-        val failure =
-            assertFailsWith<IllegalStateException> {
-                setContent {
-                    Panel(
-                        modifier = SwingModifier.styleable(TestButtonKind) { refusingProperty.provide(Unit) },
-                    ) {}
-                }
-            }
-        assertSame(refusal, failure)
-        assertSame(repeat, failure.suppressed.single())
     }
 
     @Test

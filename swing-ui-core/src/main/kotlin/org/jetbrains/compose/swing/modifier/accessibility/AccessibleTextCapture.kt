@@ -1,22 +1,27 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.modifier.accessibility
 
+import org.jetbrains.compose.swing.annotations.InternalSwingUiApi
 import javax.accessibility.AccessibleContext
 
 /**
- * The accessible name this context was given, or `null` where it is deriving one.
+ * Returns the name explicitly set on this context, or `null` if it derives its name.
+ * Clears an explicit name that matches the derived name and returns `null`.
  *
- * @see explicitOrNull for how the two are told apart.
+ * Call on the Event Dispatch Thread. The context can notify property change listeners during this call.
  */
-internal fun AccessibleContext.declaredAccessibleName(): String? =
+@InternalSwingUiApi
+public fun AccessibleContext.declaredAccessibleName(): String? =
     explicitOrNull({ accessibleName }, { accessibleName = it })
 
 /**
- * The accessible description this context was given, or `null` where it is deriving one.
+ * Returns the description explicitly set on this context, or `null` if it derives its description.
+ * Clears an explicit description that matches the derived description and returns `null`.
  *
- * @see explicitOrNull for how the two are told apart.
+ * Call on the Event Dispatch Thread. The context can notify property change listeners during this call.
  */
-internal fun AccessibleContext.declaredAccessibleDescription(): String? =
+@InternalSwingUiApi
+public fun AccessibleContext.declaredAccessibleDescription(): String? =
     explicitOrNull({ accessibleDescription }, { accessibleDescription = it })
 
 /**

@@ -1,10 +1,8 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.modifier
 
-import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.node.SwingComponentNode
 import org.jetbrains.compose.swing.node.SwingNodeHolder
-import org.jetbrains.compose.swing.node.forEachStyle
 import org.jetbrains.compose.swing.node.runReportingUncaught
 import org.jetbrains.compose.swing.util.fastForEach
 
@@ -14,12 +12,12 @@ import org.jetbrains.compose.swing.util.fastForEach
  */
 public interface DeclaredNodesListener {
     /**
-     * Receives [componentNode] and the nodes [SwingModifier.Node.visitDeclaredNodes] visits on the event
-     * dispatch thread, after a modifier pass in which one of them attached, detached, changed place, or was
+     * Receives [componentNode] and its additive component nodes and layout nodes on the event dispatch thread,
+     * after a modifier pass in which one of them attached, detached, changed place, or was
      * written with a new element whose node [automatically invalidates][SwingModifier.Node.shouldAutoInvalidate],
-     * after a composition-local refresh that rewrote such a node, or after a layout node the component's style
-     * declares attached, detached or was written; an empty list when none is declared. Every node handed over is
-     * attached.
+     * or after a composition-local refresh that rewrote such a node. Delegates are handed over at their
+     * delegator's position. The list is empty when there are no declared nodes. Every node handed over is
+     * attached. If a replacement fails after nodes depart, the listener receives the nodes that are still declared.
      *
      * A throw is reported to the thread's uncaught-exception handler, as if this had returned.
      *
@@ -35,59 +33,37 @@ public interface DeclaredNodesListener {
 /**
  * Visits the nodes [SwingModifier.Node.visitDeclaredNodes] visits, for this holder's modifier.
  *
+ * @param includeLifecycleNodes whether a lifecycle callback also sees attached additive nodes that do not stand.
  * @param block receives each visited node.
  */
-internal fun SwingNodeHolder<*>.visitDeclaredNodes(block: (SwingModifier.Node) -> Unit) {
-    val records = modifierState?.records ?: return
-    val batch = owner?.updateBatch
-    val declaring = if (batch != null && batch.diffingState === modifierState) batch.diffingDeclaration else null
-    if (declaring == null) {
-        records.fastForEach { if (it.isStandingFor(null, null) && it.key == null) block(it.node) }
-        modifierState?.forEachStyle(this) { it.layoutNodes.fastForEach(block) }
-        return
+internal fun SwingNodeHolder<*>.visitDeclaredNodes(
+    includeLifecycleNodes: Boolean = false,
+    block: (SwingModifier.Node) -> Unit,
+) {
+    val state = modifierState ?: return
+    val includeEntering = includeLifecycleNodes && state.inNodeLifecycleCallback
+    state.records?.fastForEach { record ->
+        val visible = record.key == null && (includeEntering || record.isStanding)
+        if (record.isAttached && visible) block(record.node)
     }
-    // Mid-pass, each family's records are standing in declared order: walk the declaration, taking each element's
-    // record from its own family's cursor. An element whose record has yet to attach has none.
-    var layoutIndex = 0
-    var componentIndex = 0
-    declaring.fastForEach { element ->
-        val layout = element is ParentLayoutNodeElement<*>
-        val family = if (layout) ParentLayoutNodeType else ComponentNodeType
-        val index = records.nextPositionalIndex(if (layout) layoutIndex else componentIndex, family)
-        if (layout) layoutIndex = index + 1 else componentIndex = index + 1
-        if (index < records.size && records[index].isAttached) block(records[index].node)
-    }
-    modifierState?.forEachStyle(this) { it.layoutNodes.fastForEach(block) }
 }
 
 /**
  * Notifies a [DeclaredNodesListener] component after a pass in which [chainChanged] is true.
- * Includes the layout nodes declared by the component's style. Sends an empty list only when [handedNodes]
- * is true, meaning the previous notification included nodes.
+ * An empty list clears a previous handoff or starts a fresh attachment.
  */
 internal fun SwingNodeHolder<*>.notifyDeclaredNodes(
     chainChanged: Boolean,
     handedNodes: Boolean,
+    initialAttachment: Boolean = false,
 ) {
-    if (modifierState == null || !chainChanged) return
-    val listener = component as? DeclaredNodesListener ?: return
+    val state = modifierState
+    val listener = component as? DeclaredNodesListener
+    if (state == null || listener == null || !chainChanged) return
     val nodes = ArrayList<SwingModifier.Node>()
     visitDeclaredNodes { nodes += it }
-    if (nodes.isNotEmpty() || handedNodes) {
+    if (nodes.isNotEmpty() || handedNodes || initialAttachment) {
+        state.handedNodes = nodes.isNotEmpty()
         runReportingUncaught { listener.onDeclaredNodesChanged(this, nodes) }
     }
-}
-
-/**
- * Hands a [DeclaredNodesListener] component the nodes its modifier declares, after the layout nodes its style
- * declares detached; an empty list where none is declared. Inside a modifier pass of this holder, the pass hands them
- * over as it ends, so a pass that also changes the modifier's nodes hands them once.
- */
-internal fun SwingNodeHolder<*>.handDeclaredNodes() {
-    val listener = component as? DeclaredNodesListener ?: return
-    val state = modifierState
-    if (state != null && owner?.updateBatch?.diffingState === state) return
-    val nodes = ArrayList<SwingModifier.Node>()
-    visitDeclaredNodes { nodes += it }
-    runReportingUncaught { listener.onDeclaredNodesChanged(this, nodes) }
 }

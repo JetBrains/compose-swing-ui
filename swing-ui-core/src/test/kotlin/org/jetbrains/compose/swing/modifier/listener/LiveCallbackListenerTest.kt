@@ -10,12 +10,13 @@ import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.modifier.listener.actionListener
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.fixtures.modifier.listener.ListenerCallbackFixture
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.DeclaredNodesListener
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.node.SwingComponentNode
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.rawSwingTests
-import org.jetbrains.compose.swing.style.toolTip
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.interaction.performClick
 import org.jetbrains.compose.swing.test.interaction.performSetValue
@@ -411,8 +412,8 @@ class LiveCallbackListenerTest {
                     modifier =
                         SwingModifier
                             .actionListener { first += captured }
-                            .actionListener { second += captured },
-                    style = { toolTip("steady") },
+                            .actionListener { second += captured }
+                            .property(ComponentProperties.toolTipText, "steady"),
                 )
             }
         }
@@ -471,8 +472,8 @@ class LiveCallbackListenerTest {
                     // the callback has to arrive through the diff as well as around it.
                     modifier =
                         SwingModifier
-                            .listener(recording(pressed, declared), counted),
-                    style = { toolTip(declared) },
+                            .listener(recording(pressed, declared), counted)
+                            .property(ComponentProperties.toolTipText, declared),
                 )
             }
         }

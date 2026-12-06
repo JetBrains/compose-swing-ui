@@ -6,11 +6,11 @@ package org.jetbrains.compose.swing.modifier
 
 import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import java.awt.Component
+import javax.swing.plaf.UIResource
 
 /**
  * Declares [descriptor] on the component, [value] for as long as this declaration stands. A style declares a
- * property through [org.jetbrains.compose.swing.style.stylePropertyOf] or
- * [org.jetbrains.compose.swing.style.styleLocalOf], with the same rules. The property is
+ * property through `stylePropertyOf` or `styleLocalOf`, with the same rules. The property is
  * read as the declaration arrives and written back when the declaration leaves, so a widget that
  * outlives it carries what it did before.
  *
@@ -74,41 +74,41 @@ public fun <T : Component, V> SwingModifier.property(
  *
  * Two elements are equal when they declare the *same* [descriptor] - identity, so a pair allocated once,
  * beside the builder or on the property object, compares equal across passes - and carry an equal
- * [value]. [restores], [rewriteEvent] and [alsoOverwrites] take no part in equality.
+ * [value] - one that is `equals` and is a [UIResource] on both sides or on neither, so a color and an
+ * equal `ColorUIResource` differ and the change of ownership is written. [restores], [rewriteEvent] and
+ * [alsoOverwrites] take no part in equality.
  * Adopting an equal declaration keeps the existing node without updating it, including the [rewriteEvent]
  * and [alsoOverwrites] supplied when that node was created.
  */
 internal class PropertyElement<T : Component, V>(
-    private val descriptor: ComponentPropertyDescriptor<T, V>,
-    private val value: V,
+    internal val descriptor: ComponentPropertyDescriptor<T, V>,
+    internal val value: V,
     override val restores: RestorePolicy,
     internal val rewriteEvent: String?,
-    private val alsoOverwrites: List<ComponentPropertyDescriptor<T, *>>,
+    internal val alsoOverwrites: List<ComponentPropertyDescriptor<*, *>>,
 ) : SwingModifier.NodeElement<T, PropertyNode<T, V>>() {
-    @Suppress("UNCHECKED_CAST")
-    override val targetType: Class<T> get() = descriptor.targetType as Class<T>
+    override val targetType: Class<T> get() = descriptor.typedTargetType()
 
     override val name: String get() = descriptor.name
 
     override val key: Any get() = descriptor.name
 
-    /** Whether a component of [componentClass] is one [descriptor] applies to. */
-    fun handles(componentClass: Class<*>): Boolean = descriptor.handles(componentClass)
-
     override val declaredValues: Map<String, Any?> get() = mapOf(name to value)
+
+    override fun declaredPropertyValue(name: String): V? = if (this.name == name) value else null
 
     override val heldProperties: Set<String>
         get() = if (alsoOverwrites.isEmpty()) setOf(name) else alsoOverwrites.mapTo(mutableSetOf(name)) { it.name }
 
-    /** The number of additional properties captured by this declaration. */
-    internal val overwrittenCount: Int get() = alsoOverwrites.size
+    fun checkTarget(component: Component) {
+        require(descriptor.handles(component)) { "Property $name cannot write ${component.javaClass.name}" }
+        alsoOverwrites.firstOrNull { !it.handles(component) }?.let { companion ->
+            throw IllegalArgumentException("Property ${companion.name} cannot write ${component.javaClass.name}")
+        }
+    }
 
-    /**
-     * Additional captures share ownership by property name.
-     *
-     * @param index which additional property to name.
-     */
-    internal fun overwrittenName(index: Int): String = alsoOverwrites[index].name
+    fun hasSameOptions(other: PropertyElement<*, *>): Boolean =
+        restores == other.restores && rewriteEvent == other.rewriteEvent && alsoOverwrites == other.alsoOverwrites
 
     /**
      * Captures the declared property on [component].
@@ -120,19 +120,6 @@ internal class PropertyElement<T : Component, V>(
         component: Component,
         captures: PropertyCaptures,
     ): PropertyCaptures.Capture<*, *> = descriptor.capture(captures, checkedTarget(this, component))
-
-    /**
-     * Captures the additional property at [index] on [component].
-     *
-     * @param index which additional property to capture.
-     * @param component the component whose property is captured.
-     * @param captures the captures of the modifier the property belongs to.
-     */
-    internal fun captureOverwritten(
-        index: Int,
-        component: Component,
-        captures: PropertyCaptures,
-    ): PropertyCaptures.Capture<*, *> = alsoOverwrites[index].capture(captures, checkedTarget(this, component))
 
     /**
      * Writes this declaration to [component].
@@ -154,8 +141,16 @@ internal class PropertyElement<T : Component, V>(
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is PropertyElement<*, *>) return false
-        return descriptor === other.descriptor && value == other.value
+        return descriptor === other.descriptor &&
+            value == other.value &&
+            (value is UIResource) == (other.value is UIResource)
     }
 
     override fun hashCode(): Int = 31 * System.identityHashCode(descriptor) + (value?.hashCode() ?: 0)
+}
+
+internal fun <T : Component> ComponentPropertyDescriptor<T, *>.typedTargetType(): Class<T> {
+    // The descriptor requires its target class to be compatible with its accessors.
+    @Suppress("UNCHECKED_CAST")
+    return targetType as Class<T>
 }

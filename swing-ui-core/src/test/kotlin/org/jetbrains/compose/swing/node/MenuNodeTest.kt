@@ -6,9 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.composeMenu
 import org.jetbrains.compose.swing.menuItemTexts
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.style.background
-import org.jetbrains.compose.swing.style.styleable
+import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import java.awt.Color
 import javax.swing.JMenu
@@ -56,7 +56,7 @@ class MenuNodeTest {
             composeMenu {
                 MenuNode(
                     factory = { JMenuItem("Open") },
-                    modifier = SwingModifier.styleable { background(color) },
+                    modifier = SwingModifier.property(ComponentProperties.background, color),
                     update = { set(Unit) { background = Color.RED } },
                 )
             }
@@ -73,7 +73,10 @@ class MenuNodeTest {
     fun aNodeDeclaringNoUpdateStillTakesItsModifier() = runComposeSwingTest {
         val popup =
             composeMenu {
-                MenuNode(factory = { JMenuItem("Open") }, modifier = SwingModifier.styleable { background(Color.BLUE) })
+                MenuNode(
+                    factory = { JMenuItem("Open") },
+                    modifier = SwingModifier.property(ComponentProperties.background, Color.BLUE),
+                )
             }
 
         val item = popup.getComponent(0) as JMenuItem

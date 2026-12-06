@@ -85,10 +85,12 @@ internal class VirtualNodeHolder
             val failure =
                 collectFailure(null) {
                     if (previous != null) {
+                        if (children.isNotEmpty()) previous.demandOrder?.topologyChanged()
                         this.owner = null
                         moveChildrenTo(null, forGood)
                     }
                     if (owner != null) {
+                        if (children.isNotEmpty()) owner.demandOrder?.topologyChanged()
                         this.owner = owner
                         moveChildrenTo(owner, forGood)
                     }
@@ -168,9 +170,9 @@ internal class VirtualNodeHolder
         }
 
         /**
-         * Stores [declarations] as this group's. Where the group is placed, refuses parent data its host cannot
-         * receive again. Records a change for [GroupDeclarationEffect], where every component the group places takes
-         * it, for a group that was placed before, one relocated and awaiting its reattachment included.
+         * Makes [declarations] readable by descendants during apply. Where the group is placed, refuses parent data
+         * its host cannot receive again. A previously placed group stays pending through observer delivery until
+         * [GroupDeclarationEffect] settles its host, including when the group awaits reattachment after a move.
          *
          * @param declarations the group's retained parent declarations after key resolution.
          */
@@ -190,9 +192,11 @@ internal class VirtualNodeHolder
         /** Deactivates the group, so it is never attached again. The runtime deactivates each child itself. */
         override fun onDeactivate() {
             deactivated = true
+            if (children.isNotEmpty()) owner?.demandOrder?.topologyChanged()
         }
 
         override fun onRelease() {
+            if (children.isNotEmpty()) owner?.demandOrder?.topologyChanged()
             owner = null
         }
     }

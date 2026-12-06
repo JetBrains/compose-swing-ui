@@ -21,10 +21,6 @@ import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.rawSwingTests
 import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.setContent
-import org.jetbrains.compose.swing.style.componentOrientation
-import org.jetbrains.compose.swing.style.enabled
-import org.jetbrains.compose.swing.style.focusable
-import org.jetbrains.compose.swing.style.visible
 import org.jetbrains.compose.swing.test.ComposeSwingTest
 import org.jetbrains.compose.swing.test.SwingMatcher.Companion.isOfType
 import org.jetbrains.compose.swing.test.interaction.assertIsOfType
@@ -257,8 +253,8 @@ class FocusTraversalModifierTest {
                 PanelLayout.Flow(),
                 modifier =
                     SwingModifier
-                        .orderedFocusTraversal(),
-                style = { componentOrientation(ComponentOrientation.RIGHT_TO_LEFT) },
+                        .orderedFocusTraversal()
+                        .property(ComponentProperties.componentOrientation, ComponentOrientation.RIGHT_TO_LEFT),
             ) {
                 TextField("right", onValueChange = {})
                 TextField("middle", onValueChange = {})
@@ -304,14 +300,12 @@ class FocusTraversalModifierTest {
                 TextField(
                     "off",
                     onValueChange = {},
-                    modifier = SwingModifier.focusTraversalIndex(10),
-                    style = { enabled(false) },
+                    modifier = SwingModifier.focusTraversalIndex(10).property(ComponentProperties.enabled, false),
                 )
                 TextField(
                     "hidden",
                     onValueChange = {},
-                    modifier = SwingModifier.focusTraversalIndex(20),
-                    style = { visible(false) },
+                    modifier = SwingModifier.focusTraversalIndex(20).property(ComponentProperties.visible, false),
                 )
                 TextField("live", onValueChange = {}, modifier = SwingModifier.focusTraversalIndex(30))
             }
@@ -435,7 +429,7 @@ class FocusTraversalModifierTest {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
         setFormContent {
             Panel(PanelLayout.Flow(), modifier = SwingModifier.testTag(PANEL_TAG).orderedFocusTraversal()) {
-                Label("caption", style = { focusable(false) })
+                Label("caption", modifier = SwingModifier.property(ComponentProperties.focusable, false))
             }
         }
         val form = onWindowWithTitle(FORM_TITLE)
@@ -457,8 +451,7 @@ class FocusTraversalModifierTest {
                 Button(
                     "A",
                     onClick = { },
-                    modifier = SwingModifier.focusTraversalIndex(1),
-                    style = { focusable(true) },
+                    modifier = SwingModifier.focusTraversalIndex(1).property(ComponentProperties.focusable, true),
                 )
             }
         }
@@ -502,8 +495,12 @@ class FocusTraversalModifierTest {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
         setFormContent {
             Panel(PanelLayout.Flow(), modifier = SwingModifier.testTag(PANEL_TAG).orderedFocusTraversal()) {
-                Label("Legend", style = { focusable(true) })
-                Button("Skipped", onClick = { }, style = { focusable(false) })
+                Label("Legend", modifier = SwingModifier.property(ComponentProperties.focusable, true))
+                Button(
+                    "Skipped",
+                    onClick = { },
+                    modifier = SwingModifier.property(ComponentProperties.focusable, false),
+                )
                 Button("OK", onClick = { })
             }
         }
@@ -523,10 +520,13 @@ class FocusTraversalModifierTest {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
         setFormContent {
             Panel(PanelLayout.Flow(), modifier = SwingModifier.testTag(PANEL_TAG).orderedFocusTraversal()) {
-                Label("Legend", style = {
-                    focusable(true)
-                    enabled(false)
-                })
+                Label(
+                    "Legend",
+                    modifier =
+                        SwingModifier
+                            .property(ComponentProperties.focusable, true)
+                            .property(ComponentProperties.enabled, false),
+                )
                 Button("OK", onClick = { })
             }
         }
@@ -547,8 +547,8 @@ class FocusTraversalModifierTest {
         setFormContent {
             Panel(PanelLayout.Flow(), modifier = SwingModifier.testTag(PANEL_TAG).orderedFocusTraversal()) {
                 Button("A", onClick = { })
-                Button("B", onClick = { }, style = { enabled(false) })
-                Button("C", onClick = { }, style = { visible(false) })
+                Button("B", onClick = { }, modifier = SwingModifier.property(ComponentProperties.enabled, false))
+                Button("C", onClick = { }, modifier = SwingModifier.property(ComponentProperties.visible, false))
                 Button("D", onClick = { })
             }
         }

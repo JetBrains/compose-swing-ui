@@ -5,7 +5,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.style.StyleCollector
 import kotlin.coroutines.CoroutineContext
 
 /**
@@ -20,7 +19,9 @@ internal class TestCompositionOwner internal constructor(
     override val snapshotObserver: OwnerSnapshotObserver =
         OwnerSnapshotObserver { onChanged -> deliverSnapshotChanges(onChanged) }
 
-    override val styleCollector: StyleCollector by lazy(LazyThreadSafetyMode.NONE) { StyleCollector() }
+    override var traversableNodeCount: Int = 0
+
+    override val implicitProviders: ImplicitProviders = ImplicitProviders()
 
     override var isReleased: Boolean = false
         private set

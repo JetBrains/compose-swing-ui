@@ -1,6 +1,7 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.modifier
 
+import org.jetbrains.compose.swing.RecordingMeasurementLayout
 import org.jetbrains.compose.swing.layout.ParentDataModifier
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
 import org.jetbrains.compose.swing.layout.ParentLayoutNode
@@ -10,8 +11,13 @@ import org.jetbrains.compose.swing.layout.SlotAttachment
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.modifier.layout.RawParentProtocol
 import org.jetbrains.compose.swing.modifier.layout.slot
+import org.jetbrains.compose.swing.node.SwingNode
+import org.jetbrains.compose.swing.test.onNodeOfType
+import org.jetbrains.compose.swing.test.runComposeSwingTest
 import java.awt.Component
 import java.awt.Container
+import javax.swing.JLabel
+import javax.swing.JPanel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -120,69 +126,87 @@ class ModifierPartitionTest {
     }
 
     @Test
-    fun aNodeBackedLayoutElementTakesItsDeclaredPlaceAmongTheAdditiveElementsUnlessItIsParentData() {
-        val partition = ModifierPartition()
-        val node = TestLayoutNodeElement()
-        (
-            SwingModifier then
-                AdditiveComponentElement("first") then
-                ParentDataLayoutNodeElement() then
-                node then
-                AdditiveComponentElement("second")
-        ).foldIn(partition) { current, element -> current.also { it.take(element) } }
+    fun nodeElementsShareDeclarationOrderAndExcludeParentData() = runComposeSwingTest {
+        val manager = RecordingMeasurementLayout()
+        val updates = mutableListOf<String>()
+        val layout = TestLayoutNodeElement("layout", updates)
+        val modifier =
+            RecordingComponentElement("first", updates) then
+                ParentDataLayoutNodeElement(updates) then
+                layout then
+                RecordingComponentElement("keyed", updates, additive = false) then
+                RecordingComponentElement("second", updates)
+        setContent {
+            SwingNode(factory = { JPanel(manager) }) {
+                SwingNode(factory = ::JLabel, modifier = modifier)
+            }
+        }
 
-        assertEquals(listOf<ParentLayoutElement>(node), partition.parentLayoutElements)
-        assertEquals(
-            listOf<SwingModifier.Element>(AdditiveComponentElement("first"), node, AdditiveComponentElement("second")),
-            partition.positional,
-        )
+        val child = onNodeOfType<JLabel>().fetch()
+        assertEquals("parent data", manager.parentDataOf(child))
+        assertEquals(listOf<ParentLayoutElement>(layout.node), manager.elementsOf(child))
+        assertEquals(listOf("first", "layout", "keyed", "second"), updates)
     }
 
     @Test
-    fun aKeyedNodeBackedLayoutElementDeclaredAgainTakesOnlyItsLastPlace() {
-        val partition = ModifierPartition()
-        val additive = TestLayoutNodeElement()
-        val first = KeyedLayoutNodeElement()
+    fun aKeyedNodeBackedLayoutElementDeclaredAgainTakesOnlyItsLastPlace() = runComposeSwingTest {
+        val manager = RecordingMeasurementLayout()
+        val updates = mutableListOf<String>()
+        val additive = TestLayoutNodeElement("additive", updates)
+        val first = KeyedLayoutNodeElement("first", updates)
         val other = TestParentLayoutElement("other")
-        val last = KeyedLayoutNodeElement()
-        (
-            SwingModifier then
-                additive then
+        val last = KeyedLayoutNodeElement("last", updates)
+        val modifier =
+            additive then
                 first then
-                AdditiveComponentElement("between") then
+                RecordingComponentElement("between", updates) then
                 other then
                 last
-        ).foldIn(partition) { current, element -> current.also { it.take(element) } }
+        setContent {
+            SwingNode(factory = { JPanel(manager) }) {
+                SwingNode(factory = ::JLabel, modifier = modifier)
+            }
+        }
 
-        assertEquals(listOf<ParentLayoutElement>(additive, other, last), partition.parentLayoutElements)
-        assertEquals(
-            listOf<SwingModifier.Element>(additive, AdditiveComponentElement("between"), last),
-            partition.positional,
-            "an additive node-backed element, and one of another key, keep their places",
-        )
+        val child = onNodeOfType<JLabel>().fetch()
+        assertEquals(listOf<ParentLayoutElement>(additive.node, other, last.node), manager.elementsOf(child))
+        assertEquals(listOf("additive", "between", "last"), updates)
     }
 }
 
-private data class AdditiveComponentElement(
+private data class RecordingComponentElement(
     override val name: String,
+    private val updates: MutableList<String>,
+    override val additive: Boolean = true,
 ) : SwingModifier.NodeElement<Component, SwingModifier.ComponentNode<Component>>() {
     override val targetType: Class<Component> get() = Component::class.java
 
-    override val additive: Boolean get() = true
+    override val heldProperties: Set<String> get() = emptySet()
 
     override fun create(): SwingModifier.ComponentNode<Component> = SwingModifier.ComponentNode()
 
-    override fun update(node: SwingModifier.ComponentNode<Component>): Unit = Unit
+    override fun update(node: SwingModifier.ComponentNode<Component>) {
+        updates += name
+    }
 }
 
-private open class TestLayoutNodeElement : ParentLayoutNodeElement<TestLayoutNode>() {
+private open class TestLayoutNodeElement(
+    private val label: String,
+    private val updates: MutableList<String>,
+) : ParentLayoutNodeElement<TestLayoutNode>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("label" to label)
+
+    val node = TestLayoutNode()
+
     override val parentProtocol: ParentProtocol<*> get() = TestParentProtocol
 
     override val additive: Boolean get() = true
 
-    override fun create(): TestLayoutNode = TestLayoutNode()
+    override fun create(): TestLayoutNode = node
 
-    override fun update(node: TestLayoutNode): Unit = Unit
+    override fun update(node: TestLayoutNode) {
+        updates += label
+    }
 
     override fun equals(other: Any?): Boolean = this === other
 
@@ -190,15 +214,23 @@ private open class TestLayoutNodeElement : ParentLayoutNodeElement<TestLayoutNod
 }
 
 /** A node-backed layout declaration keyed by its class, so a later one replaces it. */
-private class KeyedLayoutNodeElement : TestLayoutNodeElement() {
+private class KeyedLayoutNodeElement(
+    label: String,
+    updates: MutableList<String>,
+) : TestLayoutNodeElement(label, updates) {
+    override val declaredValues: Map<String, Any?> get() = mapOf("keyed" to true)
+
     override val additive: Boolean get() = false
 }
 
 /** A node-backed layout declaration that is also parent data, which leaves the layout elements. */
-private class ParentDataLayoutNodeElement :
-    TestLayoutNodeElement(),
+private class ParentDataLayoutNodeElement(
+    updates: MutableList<String>,
+) : TestLayoutNodeElement("parent data", updates),
     ParentDataModifier {
-    override fun modifyParentData(parentData: Any?): Any? = parentData
+    override val declaredValues: Map<String, Any?> get() = mapOf("parentData" to true)
+
+    override fun modifyParentData(parentData: Any?): Any = "parent data"
 }
 
 private class TestLayoutNode : ParentLayoutNode() {

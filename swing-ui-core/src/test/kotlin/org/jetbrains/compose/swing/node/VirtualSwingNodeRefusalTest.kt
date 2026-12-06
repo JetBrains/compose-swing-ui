@@ -663,20 +663,6 @@ class VirtualSwingNodeRefusalTest {
         assertEquals(listOf(before, after), second.components.toList(), case)
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun aStyleThatReplacesTheNodesOwnRefusedElementIsAccepted(grouped: Boolean) = runComposeSwingTest {
-        setContent {
-            StyledHost("s", ReplacingMarkProperty, protocolName = "P") {
-                val label: @Composable () -> Unit = { ProbedLabel(SwingModifier.mark("o", protocol = protocolOf("Q"))) }
-                if (grouped) VirtualSwingNode { label() } else label()
-            }
-        }
-
-        val host = hostOf("P")
-        assertEquals(listOf(listOf("s")), host.components.map { host.recording.tagsOf(it) }, "grouped=$grouped")
-    }
-
     @TestFactory
     fun rawSwing() = VirtualSwingNodeFixture.rawSwingTests()
 
@@ -734,7 +720,7 @@ class VirtualSwingNodeRefusalTest {
                     parent.add(child)
                     return@SlotAttachment { parent.remove(child) }
                 },
-                group,
+                content = group,
             ).dispose()
         }
 

@@ -1,6 +1,6 @@
 # Styles: concepts and authoring
 
-A `SwingStyle` sets the properties of one component: its colors, its text, its sizes. This page explains what a style is, when it runs, and how to accept one in your own component and define the properties and nested-style keys it uses. Listeners, a component's place in its parent, and decoration stay in a `SwingModifier`; see [Modifiers](MODIFIERS.md). Building the component itself is covered in [Writing components](CUSTOM-COMPONENTS.md).
+A `SwingStyle` sets the properties of one component: its colors, its text, its sizes. This page explains what a style is, when it runs, and how to accept one in your own component and define the properties and nested-style keys it uses. Listeners, a component's place in its parent, and decoration stay in a `SwingModifier`; see [Modifiers](MODIFIERS.md). Building the component itself is covered in [Writing components](CUSTOM-COMPONENTS.md). The style APIs come from the `swing-ui-style` module, which `swing-ui` pulls in.
 
 <!--- INCLUDE .*styles-01.*
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
@@ -27,7 +27,7 @@ To style a composable that does not take a `style` parameter, put `SwingModifier
 
 Multiple `styleable` declarations are allowed in a modifier and apply in modifier order. Each declaration applies its kind's default, then its own style. A later declaration wins when it sets the same property; removing it reveals the earlier declaration's value. Removing the final declaration restores the value held before styling. Ordinary modifier elements between style declarations keep their place between them.
 
-A component's `style` parameter is applied after its modifier declarations. Each declaration provides its nested styles and locals to descendants, not to sibling declarations on the same component. Providers declared at the same component are applied in declaration order; later providers win for overlapping nested properties and locals. A parent-layout declaration from a style follows the component's modifier parent-layout declarations; other keyed modifier elements keep their declared order.
+Providers declared at the same component are applied in declaration order. Later providers win for overlapping nested properties and locals.
 
 A style runs when the component is applied, on the event dispatch thread, and never in composition. It sets properties and reads state. It does not call composables or start work, and it must not throw: an exception there stops the composition (see [Failure](MODIFIERS.md#failure)).
 
@@ -485,7 +485,7 @@ The first `Rating` shows five stars and the second two: a descendant's own style
 - For a key other than `AllComponents`, a provided style reaches a descendant when the descendant's kind applies that key. The kind's scope must extend the key's scope.
 - Several ancestors that provide one key all apply, farthest first, so the nearest wins for each property.
 - A kind's `default` style applies its keys in the order it calls `applyNestedStyle`, and a later key wins over an earlier one. `RatingKind` applies `Everything` and then `Ratings`, so a rule for ratings wins over a rule for everything, whatever the distance between the providers and the rating.
-- A provided block runs for each descendant that applies the key, not for the component that provides it, so a state the block reads reruns only the styles of those descendants.
+- State read by the block reruns those descendants' styles.
 - A composition local read through `currentValue` inside a nested block comes from where its provider was declared. Changes there update the consumers, even when they override that local.
 
 ### Keys of the library components
@@ -549,9 +549,15 @@ A style runs again, and only then, when:
 - the component declares an unequal style, a different `style` instance, a different kind or a different state holder, on a later pass;
 - a snapshot state the style reads changes, including the styles, keys and locals a styled ancestor publishes, or a dynamic composition local the style reads through `currentValue`;
 - the component, or a component above it, moves under another parent, or a style is added above it;
-- a static composition local where the component was declared changes its value, or a local starts or stops being provided there. A modifier that reads composition locals follows the same rule: see [Node capabilities](MODIFIERS.md#node-capabilities).
+- a static composition local the style reads changes its value or starts or stops being provided. A modifier that reads composition locals follows the same rule: see [Node capabilities](MODIFIERS.md#node-capabilities).
 
 A recomposition that declares an equal style does not run it, and neither does a frame. Two styles are equal when the same `kind` and the same state instance come with an equal `style`. A style that is not equal runs again. A property whose value did not change can still be written again, so that the declaration order keeps holding; a setter must accept being called again with the value it already wrote. To keep a style equal across recompositions, keep it in a top-level `val` or `remember` it. Read snapshot state inside the style to update it without recomposition or a new style instance. The `Player` example instead takes a plain Boolean input: changing it recomposes the caller and runs the style again, even when the style instance is unchanged and does not read `isPlaying`.
+
+## Animating a style
+
+Inside a style block, `animate` wraps the writes that should change over time.
+
+The first accepted style after a refused declaration sets its values immediately. When a running animation changes target, a tween with a delay and a nonzero duration holds the current value during its delay.
 
 ## Restore
 
@@ -577,7 +583,7 @@ fun CompactRating() {
 
 While `compact` is `true` the rating shows one star. When it turns `false`, `stars` is no longer set, and the component gets back the value it held before the style wrote it. Nothing recomposed to do this: the style read `compact`, so the change ran it.
 
-The restore options of the property govern it, as they do for `property` in a modifier: `restores` names the value the property held when the style found it, and `rewriteOn` and `alsoOverwrites` cover a look and feel that derives other properties from the write. A property that a modifier and a style both write gets its original back once neither writes it. Where both rewrite on one property, the style writes last, so its value is the one in effect.
+Style writes and replays follow [modifier declaration order](MODIFIERS.md#order-and-merge). The property gets its original value back when the last writer leaves, subject to its `restores` policy.
 
 ## Properties that do not cascade
 

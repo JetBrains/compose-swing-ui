@@ -11,7 +11,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.RecordingMeasurementLayout
 import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.desktop.LayeredPane
 import org.jetbrains.compose.swing.components.desktop.LayeredPaneScope
 import org.jetbrains.compose.swing.components.layout.Panel
@@ -19,11 +18,6 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
 import org.jetbrains.compose.swing.modifier.layout.slot
-import org.jetbrains.compose.swing.style.AllComponents
-import org.jetbrains.compose.swing.style.PlainProbeContainer
-import org.jetbrains.compose.swing.style.Probes
-import org.jetbrains.compose.swing.style.enabled
-import org.jetbrains.compose.swing.style.styleable
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.interaction.assertTreeMatches
 import org.jetbrains.compose.swing.test.onNodeOfType
@@ -33,14 +27,13 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import java.awt.FlowLayout
-import javax.swing.JButton
 import javax.swing.JLabel
 import javax.swing.JLayeredPane
 import javax.swing.JPanel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** Groups keep component order, parking, styles, and layer placement for the components they hold. */
+/** Groups keep component order, parking, and layer placement for the components they hold. */
 class VirtualSwingNodeTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("groupChangeCases")
@@ -169,135 +162,6 @@ class VirtualSwingNodeTest {
         parked = false
         awaitIdle()
         host.assertLabels(listOf("n", "q", "g1", "g2", "p"), "$case: reactivated")
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("providedAroundOrInside")
-    fun aNestedStyleAroundOrInsideAGroupReachesItsComponentsUnchanged(
-        case: String,
-        content: @Composable (Boolean) -> Unit,
-    ) = runComposeSwingTest {
-        var enabled by mutableStateOf(false)
-        setContent { content(enabled) }
-
-        onNodeOfType<JButton>().assertProperty(false, "$case: initial style") { isEnabled }
-        enabled = true
-        awaitIdle()
-        onNodeOfType<JButton>().assertProperty(true, "$case: changed style") { isEnabled }
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("nestedStyleHosts")
-    fun aNestedStyleProvidedByTheHostReachesComponentsInAGroup(
-        case: String,
-        styledFromTheStart: Boolean,
-        nested: Boolean,
-        expected: List<String>,
-        beforeStyle: List<String>,
-    ) = runComposeSwingTest {
-        var styled by mutableStateOf(styledFromTheStart)
-        setContent {
-            SwingNode(
-                factory = { MeasuringHost() },
-                modifier =
-                    if (styled) {
-                        SwingModifier.styleable(PlainProbeContainer) {
-                            provideNestedStyle(Probes) { MarkProperty.provide("s") }
-                        }
-                    } else {
-                        SwingModifier
-                    },
-            ) {
-                VirtualSwingNode(SwingModifier.mark("g")) {
-                    if (nested) {
-                        VirtualSwingNode(SwingModifier.mark("h", slot = 4)) { ProbedLabel(text = "p") }
-                    } else {
-                        ProbedLabel(text = "p")
-                    }
-                }
-            }
-        }
-        val host = onNodeOfType<MeasuringHost>().fetch()
-        val label = host.components.single()
-        if (!styledFromTheStart) {
-            assertEquals(beforeStyle, host.recording.tagsOf(label), "$case: before the style")
-            styled = true
-            awaitIdle()
-        }
-
-        assertEquals(expected, host.recording.tagsOf(label), case)
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("styleRelocationOrders")
-    fun restyleOnMoveReachesComponentsInAGroup(
-        case: String,
-        destinationFirst: Boolean,
-    ) = runComposeSwingTest {
-        var moved by mutableStateOf(false)
-        setContent {
-            val group =
-                remember {
-                    movableContentOf { VirtualSwingNode(SwingModifier.mark("g")) { ProbedLabel(text = "p") } }
-                }
-            val fromHost: @Composable () -> Unit = {
-                StyledHost("a", MarkProperty, protocolName = "source") { if (!moved) group() }
-            }
-            val toHost: @Composable () -> Unit = {
-                StyledHost("b", MarkProperty, protocolName = "destination") { if (moved) group() }
-            }
-            if (destinationFirst) {
-                toHost()
-                fromHost()
-            } else {
-                fromHost()
-                toHost()
-            }
-        }
-        val source = hostOf("source")
-        val destination = hostOf("destination")
-        val label = source.components.single()
-        assertEquals(listOf("g", "a"), source.recording.tagsOf(label), "$case: before the move")
-        source.recording.declarations.clear()
-
-        moved = true
-        awaitIdle()
-
-        assertEquals(listOf("g", "b"), destination.recording.tagsOf(label), case)
-        assertEquals(emptyList(), source.recording.declarations, case)
-    }
-
-    @Test
-    fun aStyleThatReplacesARefusedGroupKeyInTheSamePassIsAccepted() = runComposeSwingTest {
-        val accepted = protocolOf("P")
-        val refused = protocolOf("Q")
-        var changed by mutableStateOf(false)
-        setContent {
-            StyledHost(
-                "s1",
-                MarkProperty,
-                protocolName = "P",
-                modifier =
-                    if (changed) {
-                        SwingModifier.styleable(PlainProbeContainer) {
-                            provideNestedStyle(Probes) { ReplacingMarkProperty.provide(LocalMark.currentValue) }
-                        }
-                    } else {
-                        SwingModifier
-                    },
-            ) {
-                VirtualSwingNode(SwingModifier.mark("g", protocol = if (changed) refused else accepted)) {
-                    ProbedLabel(SwingModifier.mark(if (changed) "o1" else "o0", slot = 3))
-                }
-            }
-        }
-        val host = hostOf("P")
-        assertEquals(listOf(listOf("g", "o0")), host.components.map { host.recording.tagsOf(it) })
-
-        changed = true
-        awaitIdle()
-
-        assertEquals(listOf(listOf("o1", "s1")), host.components.map { host.recording.tagsOf(it) })
     }
 
     @ParameterizedTest(name = "{0}")
@@ -469,43 +333,6 @@ class VirtualSwingNodeTest {
                 Arguments.of("a movable content no longer composed", unusedMovable),
             )
         }
-
-        @JvmStatic
-        fun providedAroundOrInside(): List<Arguments> {
-            val around: @Composable (Boolean) -> Unit = { enabled ->
-                Panel(style = { provideNestedStyle(AllComponents) { enabled(enabled) } }) {
-                    VirtualSwingNode { Button("b", onClick = {}) }
-                }
-            }
-            val inside: @Composable (Boolean) -> Unit = { enabled ->
-                VirtualSwingNode {
-                    Panel(style = { provideNestedStyle(AllComponents) { enabled(enabled) } }) {
-                        Button("b", onClick = {})
-                    }
-                }
-            }
-            return listOf(Arguments.of("around the group", around), Arguments.of("inside the group", inside))
-        }
-
-        @JvmStatic
-        fun nestedStyleHosts(): List<Arguments> = listOf(
-            Arguments.of("styled from the start", true, false, listOf("g", "s"), listOf("g")),
-            Arguments.of("styled later", false, false, listOf("g", "s"), listOf("g")),
-            Arguments.of(
-                "styled from the start, in nested groups",
-                true,
-                true,
-                listOf("g", "h", "s"),
-                listOf("g", "h"),
-            ),
-            Arguments.of("styled later, in nested groups", false, true, listOf("g", "h", "s"), listOf("g", "h")),
-        )
-
-        @JvmStatic
-        fun styleRelocationOrders(): List<Arguments> = listOf(
-            Arguments.of("destination composed first", true),
-            Arguments.of("destination composed last", false),
-        )
 
         @JvmStatic
         fun layeredGroups(): List<Arguments> {

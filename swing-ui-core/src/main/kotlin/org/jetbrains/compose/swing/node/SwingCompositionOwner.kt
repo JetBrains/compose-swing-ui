@@ -4,7 +4,6 @@ package org.jetbrains.compose.swing.node
 import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
 import org.jetbrains.compose.swing.core.runEveryStep
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.style.StyleCollector
 import kotlin.coroutines.CoroutineContext
 
 /**
@@ -27,17 +26,24 @@ internal interface SwingCompositionOwner {
     /** Whether this owner's composition has been released, so none of its nodes is in a composition any more. */
     val isReleased: Boolean
 
+    /** Whether Compose has changes ready to apply to this owner's nodes. */
+    val hasPendingChanges: Boolean get() = false
+
     /**
      * The observer every attached node's [observeReads] records with, under a scope of its own: a modifier
      * node, or a [SwingComponentNode].
      */
     val snapshotObserver: OwnerSnapshotObserver
 
-    /**
-     * The collector every style node of this composition collects its style with, one collect at a time. Created on
-     * first access.
-     */
-    val styleCollector: StyleCollector
+    var traversableNodeCount: Int
+
+    val demandOrder: DemandOrder? get() = null
+
+    fun enableDemandOrder() = Unit
+
+    val implicitProviders: ImplicitProviders
+
+    val implicitProvidersOrNull: ImplicitProviders? get() = implicitProviders
 
     /**
      * Runs [action] immediately on the Event Dispatch Thread, or after the component tree lock is released.
@@ -75,10 +81,8 @@ internal interface SwingCompositionOwner {
      * rather than from an event of its own - which is what puts a declaration back onto a widget before
      * the user sees the change it answers. See [MirrorState.report].
      *
-     * Declines while a frame is already running or the restyles queued by the update batch are being resolved,
-     * leaving that settlement to the one the event queued,
-     * and skips entirely a composition that no recomposer of this library is driving. Runs on the event
-     * dispatch thread.
+     * A request made from an observed-read callback waits until the pending callbacks have run. A running
+     * frame settles the changes it already owns. Runs on the event dispatch thread.
      */
     fun settleNow()
 
@@ -110,10 +114,16 @@ internal interface SwingCompositionOwner {
 internal fun SwingComponentNode<*>.requireOwner(): SwingCompositionOwner =
     checkNotNull(owner) { "The node holding $component has not been attached to a composition" }
 
-/** Delivers snapshot changes and settles styles after the outermost delivery. */
+/** Queues snapshot invalidations until the inputs of any outstanding apply are readable. */
 internal fun SwingCompositionOwner.deliverSnapshotChanges(onChanged: () -> Unit) {
+    if (isReleased) return
+    val changes = updateBatch.observedChanges
     runEveryStep(
-        { snapshotObserver.deliver(onChanged) },
-        { if (!snapshotObserver.isDelivering && !updateBatch.isRunning) updateBatch.drainRestyles() },
+        { snapshotObserver.deliver(changes, onChanged) },
+        {
+            if (!snapshotObserver.isDelivering && !updateBatch.holdsObservedChanges && changes.hasPending) {
+                if (hasPendingChanges) changes.awaitApply(this) else changes.drain()?.let(::reportUncaught)
+            }
+        },
     )
 }

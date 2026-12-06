@@ -3,6 +3,7 @@ package org.jetbrains.compose.swing.node
 
 import androidx.compose.runtime.AbstractApplier
 import org.jetbrains.compose.swing.core.disposingOnFailure
+import org.jetbrains.compose.swing.core.runEveryStep
 import org.jetbrains.compose.swing.core.trace
 import org.jetbrains.compose.swing.layout.ChildPlacement
 import org.jetbrains.compose.swing.util.fastForEach
@@ -92,8 +93,7 @@ internal class SwingApplier internal constructor(
      * [GroupDeclarationEffect].
      */
     internal fun declareChangedGroups() {
-        val changed = batch.changedGroups.take() ?: return
-        regions.declareChangedGroups(changed)
+        batch.publishChangedGroups(regions::declareChangedGroups)
     }
 
     init {
@@ -118,14 +118,16 @@ internal class SwingApplier internal constructor(
         index: Int,
         instance: NodeHolder,
     ) {
-        trace("insert") {
-            // A relocated node arrives here after insertBottomUp has marked it awaiting attachment, and is not
-            // inserted for the first time.
-            if (instance.attachmentWait != AttachmentWait.Relocation) instance.insertedUnder(current)
-            // Attach the node to the composition its parent stands in. This MUST happen on the top-down
-            // pass - see SwingCompositionOwner.
-            instance.insertInto(current)
-            changes.announceInsert(instance)
+        disposingOnFailure({ runEveryStep(changes::forget, batch::abort) }) {
+            trace("insert") {
+                // A relocated node arrives here after insertBottomUp has marked it awaiting attachment, and is not
+                // inserted for the first time.
+                if (instance.attachmentWait != AttachmentWait.Relocation) instance.insertedUnder(current)
+                // Attach the node to the composition its parent stands in. This MUST happen on the top-down
+                // pass - see SwingCompositionOwner.
+                instance.insertInto(current)
+                changes.announceInsert(instance)
+            }
         }
     }
 

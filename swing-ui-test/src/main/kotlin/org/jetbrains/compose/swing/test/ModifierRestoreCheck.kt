@@ -22,6 +22,9 @@ import java.util.IdentityHashMap
  * [report] is handed one failure per departing declaration, naming every property that declaration left where
  * the modifier did not find it.
  *
+ * A declaration whose element restores nothing and holds no property is transparent here: what changes between
+ * its nested actions is neither the baseline of a property nor a hold on it.
+ *
  * Each declaration is held to what its element's [SwingModifier.NodeElement.restores] undertakes.
  * [RestorePolicy.None] is owed nothing of its own on the way out, and
  * [RestorePolicy.DeclaredPropertyOnly] only the one property the element declares. What such an element
@@ -59,6 +62,8 @@ internal class ModifierRestoreCheck(
     }
 }
 
+private typealias PropertyValues = Map<String, *>
+
 /**
  * One component's watched properties: what each held before any installed declaration wrote it, and which of
  * them each installed declaration's writes landed on.
@@ -84,10 +89,20 @@ private class WatchedComponent(
     private val movedElsewhere = HashSet<String>()
 
     /** What every watched property held after the last write or restore, or `null` where that read failed. */
-    private var seen: Map<String, Any?>? = null
+    private var seen: PropertyValues? = null
 
     /** The installed declarations, each under the properties its writes have landed on. */
     private val slots = IdentityHashMap<ModifierInfo, MutableSet<String>>()
+
+    /** The outer declaration owns only changes made between nested diagnostic actions. */
+    private var activeWrite: Write? = null
+
+    private class Write(
+        var before: PropertyValues?,
+        val held: Set<String>,
+        val slot: MutableSet<String>,
+        val transparent: Boolean,
+    )
 
     /** Whether no declaration of this component's modifier writes any property, so nothing is watched here. */
     val holdsNothing: Boolean get() = slots.isEmpty()
@@ -109,6 +124,8 @@ private class WatchedComponent(
         write: () -> Unit,
     ) {
         val before = readBeforeChange()
+        val parent = activeWrite
+        parent?.finishSegment(before)
         val slot = slots.getOrPut(info) { LinkedHashSet() }
         val held = element.heldProperties
         if (before != null) {
@@ -116,10 +133,27 @@ private class WatchedComponent(
             landed.filter { it !in found }.associateWithTo(found) { before[it] }
             slot += landed
         }
-        write()
-        seen = before?.let { read() }
-        val after = seen
-        if (before == null || after == null) return
+        val transparent = element.restores == RestorePolicy.None && held.isEmpty()
+        val current = Write(before, held, slot, transparent)
+        activeWrite = current
+        try {
+            write()
+            seen = current.before?.let { read() }
+            current.recordChanges(seen)
+            if (parent != null) parent.before = seen
+        } finally {
+            activeWrite = parent
+        }
+    }
+
+    private fun Write.finishSegment(after: PropertyValues?) {
+        recordChanges(after)
+        before = null
+    }
+
+    private fun Write.recordChanges(after: PropertyValues?) {
+        val before = before ?: return
+        if (after == null || transparent) return
         for ((property, value) in after) {
             if (property !in held && value == before[property]) continue
             if (property !in found) found[property] = before[property]
@@ -141,8 +175,16 @@ private class WatchedComponent(
     ): AssertionError? {
         val element = info.modifier
         val before = readBeforeChange()
-        restore()
-        seen = before?.let { read() }
+        val parent = activeWrite
+        parent?.finishSegment(before)
+        activeWrite = null
+        try {
+            restore()
+            seen = before?.let { read() }
+            if (parent != null) parent.before = seen
+        } finally {
+            activeWrite = parent
+        }
         val wrote = slots.remove(info) ?: return null
         val last = wrote.filter { property -> slots.values.none { property in it } }
         val owed =
@@ -176,7 +218,7 @@ private class WatchedComponent(
      * Reads [component] ahead of a write or restore, and marks the recorded insets if they moved since
      * the last of them.
      */
-    private fun readBeforeChange(): Map<String, Any?>? {
+    private fun readBeforeChange(): PropertyValues? {
         val now = read()
         val last = seen
         if (now != null && last != null) {
@@ -195,7 +237,7 @@ private class WatchedComponent(
      * types would leave the rest free to end the composition.
      */
     @Suppress("TooGenericExceptionCaught")
-    private fun read(): Map<String, Any?>? =
+    private fun read(): PropertyValues? =
         try {
             properties.mapValues { (_, property) -> property.read(component) }
         } catch (failure: Throwable) {

@@ -1,14 +1,21 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.node
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.staticCompositionLocalOf
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.appearance.name
+import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
+import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import java.awt.BorderLayout
@@ -17,6 +24,7 @@ import javax.swing.JLabel
 import javax.swing.JPanel
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 
@@ -77,6 +85,122 @@ class ReconcileWithChildrenTest {
         awaitIdle()
 
         assertEquals(listOf("updated"), events)
+    }
+
+    @Test
+    fun reconcilesRefreshedChildPropertiesWhenInsertingASibling() = runComposeSwingTest {
+        var childName by mutableStateOf("initial")
+        var showSibling by mutableStateOf(false)
+        val settledNames = mutableListOf<List<String?>>()
+        setContent {
+            CompositionLocalProvider(LocalChildName provides childName) {
+                SwingNode(
+                    factory = { JPanel() },
+                    update = {
+                        reconcileWithChildren { settledNames += component.components.map { it.name } }
+                    },
+                ) {
+                    SwingNode(factory = { JLabel("first") }, modifier = NameFromLocalElement)
+                    if (showSibling) {
+                        Label("second", modifier = SwingModifier.name("sibling"))
+                    }
+                }
+            }
+        }
+        assertEquals(listOf("initial"), settledNames.lastOrNull())
+        settledNames.clear()
+
+        Snapshot.withMutableSnapshot {
+            childName = "updated"
+            showSibling = true
+        }
+        awaitIdle()
+
+        onNodeWithText("first").assertProperty("updated") { name }
+        assertEquals(listOf("updated", "sibling"), settledNames.lastOrNull())
+    }
+
+    @Test
+    fun reconcilesRefreshedChildPropertiesWhenAnotherPanelsGroupConstraintChanges() = runComposeSwingTest {
+        var childName by mutableStateOf("initial")
+        var showSibling by mutableStateOf(false)
+        var constraint by mutableStateOf(BorderLayout.NORTH)
+        val settledNames = mutableListOf<List<String?>>()
+        setContent {
+            CompositionLocalProvider(LocalChildName provides childName) {
+                SwingNode(
+                    factory = { JPanel() },
+                    update = {
+                        reconcileWithChildren { settledNames += component.components.map { it.name } }
+                    },
+                ) {
+                    SwingNode(factory = { JLabel("first") }, modifier = NameFromLocalElement)
+                    if (showSibling) {
+                        Label("second", modifier = SwingModifier.name("sibling"))
+                    }
+                }
+            }
+            SwingNode(factory = { JPanel(BorderLayout()) }) {
+                VirtualSwingNode(SwingModifier.layoutConstraint(constraint)) {
+                    Label("group child")
+                }
+            }
+        }
+        assertEquals(listOf("initial"), settledNames.lastOrNull())
+        settledNames.clear()
+
+        Snapshot.withMutableSnapshot {
+            childName = "updated"
+            showSibling = true
+            constraint = BorderLayout.SOUTH
+        }
+        awaitIdle()
+
+        onNodeWithText("first").assertProperty("updated") { name }
+        onNodeWithText("group child").assertProperty(BorderLayout.SOUTH) {
+            assertIs<BorderLayout>(parent.layout).getConstraints(this)
+        }
+        assertEquals(listOf<List<String?>>(listOf("updated", "sibling")), settledNames)
+    }
+
+    @Test
+    fun unrelatedGroupChangeLeavesChildSettlementVisibleToAnEarlierSideEffect() = runComposeSwingTest {
+        var childCount by mutableIntStateOf(1)
+        var constraint by mutableStateOf(BorderLayout.NORTH)
+        var firstPanel: JPanel? = null
+        var observedName: String? = null
+        setContent {
+            val count = childCount
+            SwingNode(
+                factory = { JPanel() },
+                update = {
+                    reconcileWithChildren {
+                        firstPanel = component
+                        component.name = component.componentCount.toString()
+                    }
+                },
+            ) {
+                repeat(count) { index -> Label("child-$index") }
+            }
+            SideEffect { observedName = checkNotNull(firstPanel).name }
+            SwingNode(factory = { JPanel(BorderLayout()) }) {
+                VirtualSwingNode(SwingModifier.layoutConstraint(constraint)) {
+                    Label("group child")
+                }
+            }
+        }
+        assertEquals("1", observedName)
+
+        Snapshot.withMutableSnapshot {
+            childCount = 2
+            constraint = BorderLayout.SOUTH
+        }
+        awaitIdle()
+
+        assertEquals("2", observedName)
+        onNodeWithText("group child").assertProperty(BorderLayout.SOUTH) {
+            assertIs<BorderLayout>(parent.layout).getConstraints(this)
+        }
     }
 
     @Test
@@ -196,4 +320,31 @@ class ReconcileWithChildrenTest {
             "the unconstrained component should remain outside the default region",
         )
     }
+
+    private data object NameFromLocalElement : SwingModifier.NodeElement<JLabel, NameFromLocalNode>() {
+        override val targetType: Class<JLabel> get() = JLabel::class.java
+        override val name: String get() = "name"
+
+        override fun create(): NameFromLocalNode = NameFromLocalNode()
+
+        override fun update(node: NameFromLocalNode) {
+            node.component.name = node.currentValueOf(LocalChildName)
+        }
+    }
+
+    private class NameFromLocalNode :
+        SwingModifier.ComponentNode<JLabel>(),
+        CompositionLocalConsumerModifierNode {
+        private var originalName: String? = null
+
+        override fun onAttach() {
+            originalName = component.name
+        }
+
+        override fun onDetach() {
+            component.name = originalName
+        }
+    }
 }
+
+private val LocalChildName = staticCompositionLocalOf { "default" }

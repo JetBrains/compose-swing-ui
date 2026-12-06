@@ -63,6 +63,7 @@ private class UserSelectionListenerElement(
 
     override val targetType: Class<JTable> get() = JTable::class.java
     override val additive: Boolean get() = true
+    override val heldProperties: Set<String> get() = emptySet()
 
     override fun create(): Node = Node(mirror)
 

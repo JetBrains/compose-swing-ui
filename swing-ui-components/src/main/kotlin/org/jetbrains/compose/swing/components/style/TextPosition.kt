@@ -9,6 +9,7 @@ import org.jetbrains.compose.swing.annotations.VerticalAlignment
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor.Companion.accessor
 import org.jetbrains.compose.swing.style.stylePropertyOf
+import org.jetbrains.compose.swing.util.lerp
 import javax.swing.AbstractButton
 import javax.swing.JLabel
 
@@ -124,4 +125,4 @@ private val HorizontalTextPositionProperty = stylePropertyOf(HorizontalTextPosit
 
 private val VerticalTextPositionProperty = stylePropertyOf(VerticalTextPositionDescriptor)
 
-private val IconTextGapProperty = stylePropertyOf(IconTextGapDescriptor)
+private val IconTextGapProperty = stylePropertyOf(IconTextGapDescriptor, interpolate = ::lerp)

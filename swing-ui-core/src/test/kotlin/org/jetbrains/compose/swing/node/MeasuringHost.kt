@@ -2,12 +2,9 @@
 package org.jetbrains.compose.swing.node
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
 import org.jetbrains.compose.swing.LayoutDeclaration
 import org.jetbrains.compose.swing.RecordingMeasurementLayout
 import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.layout.MeasurementLayoutManager
 import org.jetbrains.compose.swing.layout.ParentDataModifier
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
@@ -16,14 +13,6 @@ import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.layout.parentProtocolOf
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.modifier.appearance.testTag
-import org.jetbrains.compose.swing.style.NestedProbe
-import org.jetbrains.compose.swing.style.PlainProbeContainer
-import org.jetbrains.compose.swing.style.Probes
-import org.jetbrains.compose.swing.style.SwingStyle
-import org.jetbrains.compose.swing.style.SwingStyleProperty
-import org.jetbrains.compose.swing.style.stylePropertyOf
-import org.jetbrains.compose.swing.style.styleable
 import org.jetbrains.compose.swing.test.ComposeSwingTest
 import org.jetbrains.compose.swing.test.SwingMatcher.Companion.hasTestTag
 import org.jetbrains.compose.swing.test.onAllNodesOfType
@@ -163,71 +152,6 @@ internal class NodeMarkNode(
     override val inheritable: Boolean get() = declaration.inheritable
 }
 
-/**
- * The style value [StyledHost] provides to the nested style of its panel, read inside the style. A static local, so a
- * change replaces the locals map of the nodes below it, and the batch resolves their styles again once it has applied
- * every node.
- */
-internal val LocalMark = staticCompositionLocalOf { "none" }
-
-/** The modifier of [StyledHost]'s panel: a nested style declaring [property] with the value of [LocalMark]. */
-internal fun SwingModifier.providedMarkStyle(property: SwingStyleProperty<String>): SwingModifier =
-    styleable(PlainProbeContainer) {
-        provideNestedStyle(Probes) { property.provide(LocalMark.currentValue) }
-    }
-
-/**
- * Provides [style] to a nested style whose value is read from a composition local, under a [MeasuringHost] of
- * [protocolName], which [hostOf] finds by that name.
- */
-@Composable
-internal fun StyledHost(
-    style: String,
-    property: SwingStyleProperty<String>,
-    modifier: SwingModifier = SwingModifier.providedMarkStyle(property),
-    protocolName: String = "",
-    content: @Composable () -> Unit,
-) {
-    CompositionLocalProvider(LocalMark provides style) {
-        Panel(modifier = modifier) {
-            ProtocolMeasuringHost(protocolName, content)
-        }
-    }
-}
-
-/** A [MeasuringHost] of [protocolName] that hosts [content]. */
-@Composable
-private fun ProtocolMeasuringHost(
-    protocolName: String,
-    content: @Composable () -> Unit,
-) {
-    SwingNode(
-        factory = { MeasuringHost() },
-        modifier = SwingModifier.testTag(protocolName),
-        update = { set(protocolName) { this.protocolName = it } },
-        content = content,
-    )
-}
-
-/** The [MeasuringHost] that [StyledHost] built for [protocolName]. */
+/** The [MeasuringHost] tagged [protocolName]. */
 internal fun ComposeSwingTest.hostOf(protocolName: String = ""): MeasuringHost =
     onAllNodesOfType<MeasuringHost>().filterToOne(hasTestTag(protocolName)).fetch()
-
-/** Declares `Mark(value, 2)`. */
-internal val MarkProperty = stylePropertyOf<String> { Mark(it, 2, false, MeasuringProtocol) }
-
-/** Declares `Mark(value, 1)`, the key [mark] gives an element by default. */
-internal val ReplacingMarkProperty = stylePropertyOf<String> { Mark(it, 1, false, MeasuringProtocol) }
-
-/** A label of [text] that takes the style the enclosing panels provide for [Probes]. */
-@Composable
-internal fun ProbedLabel(
-    modifier: SwingModifier = SwingModifier,
-    text: String = "a",
-) {
-    SwingNode(
-        factory = { JLabel() },
-        modifier = modifier.styleable(NestedProbe, SwingStyle),
-        update = { set(text) { this.text = it } },
-    )
-}

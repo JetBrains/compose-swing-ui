@@ -89,10 +89,18 @@ internal fun SwingNodeHolder<*>.checkChildKind(
     }
 }
 
+/** Checks settled layout before a completion on a component whose Swing attachment has yet to run. */
+internal fun SwingNodeHolder<*>.checkPendingPlacement() {
+    if (declaration.attachedHost != null || awaitingAttachment || deactivated) return
+    val host = parent?.componentHost?.component as? Container ?: return
+    declaration.checkAttachableUnder(host)
+}
+
 /** Refuses the layout [elements] that [host] cannot interpret. */
-internal fun SwingNodeHolder<*>.checkLayoutElementsUnder(
+internal inline fun SwingNodeHolder<*>.checkLayoutElementsUnder(
     host: Container,
     elements: List<ParentLayoutElement>,
+    onRefused: (List<ParentLayoutElement>) -> Unit = {},
 ) {
     check(
         elements.fastFirstOrNull { !it.isLeftOutUnder(host) } == null ||
@@ -100,7 +108,9 @@ internal fun SwingNodeHolder<*>.checkLayoutElementsUnder(
     ) {
         // Names the host being joined, not the one being left: on a relocation this fires as the child
         // attaches, and a message naming where it came from would read as a fault of that container.
-        val declared = declaration.layoutElementsUnder(host, elements).joinToString { declaredCall(it) }
+        val received = declaration.layoutElementsUnder(host, elements)
+        onRefused(received)
+        val declared = received.joinToString { declaredCall(it) }
         "A ${host.declaredName} lays each child out at the size the child asks for, so it never " +
             "interprets parent-layout declarations, and the ${component.declaredName} joining it " +
             "declares $declared. Put the component in a Box inside this container and declare the layout " +
@@ -127,8 +137,8 @@ internal fun SwingNodeHolder<*>.constraintInRegionRefusal(host: Container): Stri
  * the region its component is really in. The children installed through the host's content attachment name
  * no region and are counted together.
  *
- * A parked child is not one of them: it gave its region up in [onDeactivate][SwingNodeHolder] and stands in
- * [SwingNodeHolder.children] only until the composition removes it for good, so it carries no installation.
+ * Parking clears the child's installation before teardown. Its holder keeps its composition
+ * index in [SwingNodeHolder.children] until the composition removes it for good.
  */
 internal fun SwingNodeHolder<*>.checkOneChildPerRegion(
     contentFilledTwice: (Component, Component, Component) -> String = ::contentFilledTwice,

@@ -94,7 +94,8 @@ public abstract interface annotation class org/jetbrains/compose/swing/annotatio
 }
 
 public final class org/jetbrains/compose/swing/core/CoreKt {
-	public static final fun OnDemandComposition (Landroidx/compose/runtime/CompositionContext;Ljava/awt/Container;Lorg/jetbrains/compose/swing/layout/SlotAttachment;Lkotlin/jvm/functions/Function2;)Lorg/jetbrains/compose/swing/core/OnDemandComposition;
+	public static final fun OnDemandComposition (Landroidx/compose/runtime/CompositionContext;Ljava/awt/Container;Lorg/jetbrains/compose/swing/layout/SlotAttachment;Lkotlin/coroutines/CoroutineContext;Lkotlin/jvm/functions/Function2;)Lorg/jetbrains/compose/swing/core/OnDemandComposition;
+	public static synthetic fun OnDemandComposition$default (Landroidx/compose/runtime/CompositionContext;Ljava/awt/Container;Lorg/jetbrains/compose/swing/layout/SlotAttachment;Lkotlin/coroutines/CoroutineContext;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lorg/jetbrains/compose/swing/core/OnDemandComposition;
 	public static final fun findRecomposer (Ljava/awt/Component;)Landroidx/compose/runtime/Recomposer;
 }
 
@@ -132,7 +133,8 @@ public final class org/jetbrains/compose/swing/core/MotionDurationScale$Key : ko
 
 public final class org/jetbrains/compose/swing/core/OnDemandComposition : kotlinx/coroutines/DisposableHandle {
 	public static final field $stable I
-	public fun <init> (Landroidx/compose/runtime/CompositionContext;Lkotlin/jvm/functions/Function2;)V
+	public fun <init> (Landroidx/compose/runtime/CompositionContext;Lkotlin/coroutines/CoroutineContext;Lkotlin/jvm/functions/Function2;)V
+	public synthetic fun <init> (Landroidx/compose/runtime/CompositionContext;Lkotlin/coroutines/CoroutineContext;Lkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun dispose ()V
 	public final fun recompose (Lkotlin/jvm/functions/Function0;)Ljava/awt/Component;
 }
@@ -234,11 +236,23 @@ public abstract interface class org/jetbrains/compose/swing/layout/SlotAttachmen
 	public abstract fun install (Ljava/awt/Container;Ljava/awt/Component;I)Lkotlin/jvm/functions/Function0;
 }
 
+public final class org/jetbrains/compose/swing/modifier/ComponentProperty {
+	public static final field $stable I
+	public synthetic fun <init> (Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor;Ljava/lang/Object;ILjava/lang/String;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor;Ljava/lang/Object;ILjava/lang/String;Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAlsoOverwrites ()Ljava/util/List;
+	public final fun getDescriptor ()Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor;
+	public final fun getRestores-sp8GJzU ()I
+	public final fun getRewriteOn ()Ljava/lang/String;
+	public final fun getValue ()Ljava/lang/Object;
+}
+
 public final class org/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor {
 	public static final field $stable I
 	public static final field Companion Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor$Companion;
 	public fun <init> (Ljava/lang/String;Ljava/lang/Class;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;)V
 	public final fun getName ()Ljava/lang/String;
+	public final fun handles (Ljava/awt/Component;)Z
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -291,8 +305,12 @@ public final class org/jetbrains/compose/swing/modifier/SwingModifier$Companion 
 public class org/jetbrains/compose/swing/modifier/SwingModifier$ComponentNode : org/jetbrains/compose/swing/modifier/SwingModifier$Node {
 	public static final field $stable I
 	public fun <init> ()V
+	protected final fun declareProperties (Ljava/util/List;)V
 	public final fun getComponent ()Ljava/awt/Component;
 	public fun getShouldAutoInvalidate ()Z
+	protected final fun idle ()V
+	protected fun isIdle ()Z
+	protected final fun propertyValueBelow (Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor;)Ljava/lang/Object;
 	protected final fun report (Lkotlin/jvm/functions/Function0;)V
 	public fun shouldRewrite (Ljava/beans/PropertyChangeEvent;)Z
 }
@@ -314,7 +332,9 @@ public abstract class org/jetbrains/compose/swing/modifier/SwingModifier$Node {
 	public fun onAttach ()V
 	public fun onDetach ()V
 	public fun onReset ()V
+	protected final fun provideImplicitElement (Lorg/jetbrains/compose/swing/node/ImplicitElementKey;)V
 	public final fun visitDeclaredNodes (Lkotlin/jvm/functions/Function1;)V
+	protected final fun withdrawImplicitElement (Lorg/jetbrains/compose/swing/node/ImplicitElementKey;)V
 }
 
 public abstract class org/jetbrains/compose/swing/modifier/SwingModifier$NodeElement : org/jetbrains/compose/swing/modifier/SwingModifier$Element, org/jetbrains/compose/swing/modifier/SwingModifier$InspectableElement {
@@ -330,10 +350,12 @@ public abstract class org/jetbrains/compose/swing/modifier/SwingModifier$NodeEle
 	public fun getKey ()Ljava/lang/Object;
 	public fun getName ()Ljava/lang/String;
 	public fun getOverwrites ()Ljava/util/List;
+	public fun getRepeats ()Z
 	public fun getRestores-sp8GJzU ()I
 	public fun getRewriteOn ()Ljava/util/List;
 	public abstract fun getTargetType ()Ljava/lang/Class;
 	public abstract fun hashCode ()I
+	public fun needsNode (Lorg/jetbrains/compose/swing/node/NodeDemandScope;)Z
 	public abstract fun update (Lorg/jetbrains/compose/swing/modifier/SwingModifier$ComponentNode;)V
 }
 
@@ -484,6 +506,18 @@ public final class org/jetbrains/compose/swing/node/CreatedNodeHolder : org/jetb
 	public fun getComponent ()Ljava/awt/Component;
 }
 
+public class org/jetbrains/compose/swing/node/DelegatingNode : org/jetbrains/compose/swing/modifier/SwingModifier$ComponentNode {
+	public static final field $stable I
+	public fun <init> ()V
+	protected final fun afterDeclarationsApply (Lkotlin/jvm/functions/Function0;)V
+	protected final fun declareElements (Ljava/util/List;)V
+	protected final fun declareLayoutElements (Ljava/util/List;)V
+	protected final fun delegate (Lorg/jetbrains/compose/swing/modifier/SwingModifier$NodeElement;)Lorg/jetbrains/compose/swing/modifier/SwingModifier$ComponentNode;
+	protected fun onDeclarationsRefused ()V
+	protected final fun undelegate (Lorg/jetbrains/compose/swing/modifier/SwingModifier$Node;)V
+	protected final fun updateDelegate (Lorg/jetbrains/compose/swing/modifier/SwingModifier$ComponentNode;Lorg/jetbrains/compose/swing/modifier/SwingModifier$NodeElement;)V
+}
+
 public final class org/jetbrains/compose/swing/node/ExistingNodeHolder : org/jetbrains/compose/swing/node/SwingNodeHolder {
 	public static final field $stable I
 	public fun <init> (Ljava/lang/Class;Ljava/lang/Class;Landroidx/compose/runtime/State;Lkotlin/jvm/functions/Function1;)V
@@ -492,6 +526,12 @@ public final class org/jetbrains/compose/swing/node/ExistingNodeHolder : org/jet
 	public fun getComponent ()Ljava/awt/Component;
 	public fun insertedUnder (Lorg/jetbrains/compose/swing/node/NodeHolder;)V
 	public fun onRelease ()V
+}
+
+public final class org/jetbrains/compose/swing/node/ImplicitElementKey {
+	public static final field $stable I
+	public fun <init> (Lorg/jetbrains/compose/swing/modifier/SwingModifier$NodeElement;)V
+	public final fun getElement ()Lorg/jetbrains/compose/swing/modifier/SwingModifier$NodeElement;
 }
 
 public final class org/jetbrains/compose/swing/node/MenuApplier : androidx/compose/runtime/AbstractApplier {
@@ -532,6 +572,13 @@ public final class org/jetbrains/compose/swing/node/MovableComponent {
 	public final fun invoke (Lorg/jetbrains/compose/swing/modifier/SwingModifier;Landroidx/compose/runtime/Composer;II)V
 }
 
+public abstract interface class org/jetbrains/compose/swing/node/NodeDemandScope {
+	public abstract fun findNearestAncestor (Ljava/lang/Object;)Lorg/jetbrains/compose/swing/node/TraversableNode;
+	public abstract fun getComponent ()Ljava/awt/Component;
+	public abstract fun getOccurrence ()I
+	public abstract fun traverseAncestors (Ljava/lang/Object;Lkotlin/jvm/functions/Function1;)V
+}
+
 public final class org/jetbrains/compose/swing/node/NodeKt {
 	public static final fun GroupDeclarationEffect (Landroidx/compose/runtime/Composer;I)V
 	public static final fun VirtualSwingNode (Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
@@ -541,7 +588,9 @@ public final class org/jetbrains/compose/swing/node/NodeKt {
 	public static final fun declare-aOxawFc (Landroidx/compose/runtime/Composer;Ljava/lang/Object;Lorg/jetbrains/compose/swing/node/MirrorState;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;)V
 	public static synthetic fun declare-aOxawFc$default (Landroidx/compose/runtime/Composer;Ljava/lang/Object;Lorg/jetbrains/compose/swing/node/MirrorState;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
 	public static synthetic fun declare-aOxawFc$default (Landroidx/compose/runtime/Composer;Ljava/lang/Object;Lorg/jetbrains/compose/swing/node/MirrorState;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
+	public static final fun findNearestAncestor (Lorg/jetbrains/compose/swing/modifier/SwingModifier$Node;Ljava/lang/Object;)Lorg/jetbrains/compose/swing/node/TraversableNode;
 	public static final fun groupDeclarationsOf (Lorg/jetbrains/compose/swing/modifier/SwingModifier;)Ljava/util/List;
+	public static final fun invalidateBelow (Lorg/jetbrains/compose/swing/modifier/SwingModifier$Node;)V
 	public static final fun invalidateLayout (Lorg/jetbrains/compose/swing/node/SwingComponentNode;)V
 	public static final fun movableComponentOf (Ljavax/swing/JComponent;)Lorg/jetbrains/compose/swing/node/MovableComponent;
 	public static final fun observeReads (Lorg/jetbrains/compose/swing/modifier/SwingModifier$Node;Lkotlin/jvm/functions/Function0;)V
@@ -553,6 +602,7 @@ public final class org/jetbrains/compose/swing/node/NodeKt {
 	public static final fun reportUncaught (Ljava/lang/Throwable;)V
 	public static final fun requestAfterValidation (Lorg/jetbrains/compose/swing/modifier/SwingModifier$Node;Lkotlin/jvm/functions/Function1;)V
 	public static final fun requestAfterValidation (Lorg/jetbrains/compose/swing/node/SwingComponentNode;Lkotlin/jvm/functions/Function1;)V
+	public static final fun traverseAncestors (Lorg/jetbrains/compose/swing/modifier/SwingModifier$Node;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;)V
 }
 
 public abstract interface class org/jetbrains/compose/swing/node/ObserverModifierNode {
@@ -642,6 +692,10 @@ public final class org/jetbrains/compose/swing/node/SwingNodeUpdater {
 	public static final fun update-impl (Landroidx/compose/runtime/Composer;Ljava/lang/Object;Lkotlin/jvm/functions/Function2;)V
 }
 
+public abstract interface class org/jetbrains/compose/swing/node/TraversableNode {
+	public abstract fun getTraverseKey ()Ljava/lang/Object;
+}
+
 public final class org/jetbrains/compose/swing/node/VirtualNodeHolder : org/jetbrains/compose/swing/node/NodeHolder {
 	public static final field $stable I
 	public fun <init> ()V
@@ -667,108 +721,6 @@ public final class org/jetbrains/compose/swing/node/VirtualNodeHolder : org/jetb
 	public fun setParent (Lorg/jetbrains/compose/swing/node/NodeHolder;)V
 	public final fun storeGroupDeclarations (Ljava/util/List;)V
 	public fun takeGroupDeclarations (Lorg/jetbrains/compose/swing/node/NodeHolder;ILjava/awt/Container;Lorg/jetbrains/compose/swing/node/ChildRegions;)V
-}
-
-public abstract interface class org/jetbrains/compose/swing/style/ComponentStyleScope : org/jetbrains/compose/swing/style/SwingStyleScope {
-	public abstract fun applyNestedStyle (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Lorg/jetbrains/compose/swing/style/NestedStyleKey;)V
-	public abstract fun getCurrentValue (Landroidx/compose/runtime/CompositionLocal;)Ljava/lang/Object;
-	public abstract fun provide (Lorg/jetbrains/compose/swing/style/SwingStyleProperty;Ljava/lang/Object;)V
-}
-
-public abstract interface class org/jetbrains/compose/swing/style/ContainerStyleScope : org/jetbrains/compose/swing/style/NestedStyleProviderScope, org/jetbrains/compose/swing/style/SwingComponentStyleScope {
-}
-
-public final class org/jetbrains/compose/swing/style/NestedStyleKey {
-	public static final field $stable I
-	public fun <init> (Ljava/lang/String;)V
-	public fun toString ()Ljava/lang/String;
-}
-
-public abstract interface class org/jetbrains/compose/swing/style/NestedStyleProviderScope : org/jetbrains/compose/swing/style/ComponentStyleScope {
-	public abstract fun provideNestedStyle (Lorg/jetbrains/compose/swing/style/NestedStyleKey;Lorg/jetbrains/compose/swing/style/SwingStyle;)V
-}
-
-public final class org/jetbrains/compose/swing/style/StyleKt {
-	public static final fun SwingStyle ([Lorg/jetbrains/compose/swing/style/SwingStyle;)Lorg/jetbrains/compose/swing/style/SwingStyle;
-	public static final fun accessibleDescription (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/lang/String;)V
-	public static final fun accessibleName (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/lang/String;)V
-	public static final fun alignmentX (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;F)V
-	public static final fun alignmentY (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;F)V
-	public static final fun apply (Lorg/jetbrains/compose/swing/style/SwingStyleScope;Lorg/jetbrains/compose/swing/style/SwingStyle;)V
-	public static final fun background (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/awt/Color;)V
-	public static final fun border (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;Ljavax/swing/border/Border;)V
-	public static final fun bounds (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;IIII)V
-	public static final fun componentOrientation (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/awt/ComponentOrientation;)V
-	public static final fun cursor (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/awt/Cursor;)V
-	public static final fun emptyBorder (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;I)V
-	public static final fun emptyBorder (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;IIII)V
-	public static final fun emptyBorder (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;Ljava/awt/Insets;)V
-	public static final fun enabled (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Z)V
-	public static final fun focusable (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Z)V
-	public static final fun font (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/awt/Font;)V
-	public static final fun foreground (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/awt/Color;)V
-	public static final fun getAllComponents ()Lorg/jetbrains/compose/swing/style/NestedStyleKey;
-	public static final fun height (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;I)V
-	public static final fun lineBorder (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;Ljava/awt/Color;I)V
-	public static synthetic fun lineBorder$default (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;Ljava/awt/Color;IILjava/lang/Object;)V
-	public static final fun location (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;II)V
-	public static final fun location (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/awt/Point;)V
-	public static final fun maximumSize (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;II)V
-	public static final fun maximumSize (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/awt/Dimension;)V
-	public static final fun minimumSize (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;II)V
-	public static final fun minimumSize (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/awt/Dimension;)V
-	public static final fun nestingStyleKind (Lkotlin/jvm/functions/Function2;Lorg/jetbrains/compose/swing/style/SwingStyle;)Lorg/jetbrains/compose/swing/style/SwingStyleKind;
-	public static final fun opaque (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;Z)V
-	public static final fun preferredSize (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;II)V
-	public static final fun preferredSize (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/awt/Dimension;)V
-	public static final fun size (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;II)V
-	public static final fun size (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Ljava/awt/Dimension;)V
-	public static final fun styleLocalOf-iq95FLc (Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor;ILjava/lang/String;Ljava/util/List;)Lorg/jetbrains/compose/swing/style/SwingStyleProperty;
-	public static synthetic fun styleLocalOf-iq95FLc$default (Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor;ILjava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lorg/jetbrains/compose/swing/style/SwingStyleProperty;
-	public static final fun stylePropertyOf (Lkotlin/jvm/functions/Function1;)Lorg/jetbrains/compose/swing/style/SwingStyleProperty;
-	public static final fun stylePropertyOf-iq95FLc (Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor;ILjava/lang/String;Ljava/util/List;)Lorg/jetbrains/compose/swing/style/SwingStyleProperty;
-	public static synthetic fun stylePropertyOf-iq95FLc$default (Lorg/jetbrains/compose/swing/modifier/ComponentPropertyDescriptor;ILjava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lorg/jetbrains/compose/swing/style/SwingStyleProperty;
-	public static final fun styleable (Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;)Lorg/jetbrains/compose/swing/modifier/SwingModifier;
-	public static final fun styleable (Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyleKind;Ljava/lang/Object;Lorg/jetbrains/compose/swing/style/SwingStyle;)Lorg/jetbrains/compose/swing/modifier/SwingModifier;
-	public static final fun styleable (Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyleKind;Lorg/jetbrains/compose/swing/style/SwingStyle;)Lorg/jetbrains/compose/swing/modifier/SwingModifier;
-	public static final fun then (Lorg/jetbrains/compose/swing/style/SwingStyle;Lorg/jetbrains/compose/swing/style/SwingStyle;)Lorg/jetbrains/compose/swing/style/SwingStyle;
-	public static final fun toolTip (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;Ljava/lang/String;)V
-	public static final fun toolTip (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;Lkotlin/jvm/functions/Function1;)V
-	public static final fun verifyInputWhenFocusTarget (Lorg/jetbrains/compose/swing/style/SwingComponentStyleScope;Z)V
-	public static final fun visible (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;Z)V
-	public static final fun width (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;I)V
-	public static final fun x (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;I)V
-	public static final fun y (Lorg/jetbrains/compose/swing/style/ComponentStyleScope;I)V
-}
-
-public abstract interface class org/jetbrains/compose/swing/style/SwingComponentStyleScope : org/jetbrains/compose/swing/style/ComponentStyleScope {
-}
-
-public abstract interface class org/jetbrains/compose/swing/style/SwingStyle {
-	public static final field Companion Lorg/jetbrains/compose/swing/style/SwingStyle$Companion;
-	public abstract fun applyStyle (Lorg/jetbrains/compose/swing/style/SwingStyleScope;)V
-}
-
-public final class org/jetbrains/compose/swing/style/SwingStyle$Companion : org/jetbrains/compose/swing/style/SwingStyle {
-	public fun applyStyle (Lorg/jetbrains/compose/swing/style/SwingStyleScope;)V
-}
-
-public final class org/jetbrains/compose/swing/style/SwingStyleKind {
-	public static final field $stable I
-	public fun <init> (Lkotlin/jvm/functions/Function2;Lorg/jetbrains/compose/swing/style/SwingStyle;)V
-	public synthetic fun <init> (Lkotlin/jvm/functions/Function2;Lorg/jetbrains/compose/swing/style/SwingStyle;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getDefault ()Lorg/jetbrains/compose/swing/style/SwingStyle;
-	public final fun getScope ()Lkotlin/jvm/functions/Function2;
-}
-
-public abstract interface annotation class org/jetbrains/compose/swing/style/SwingStyleMarker : java/lang/annotation/Annotation {
-}
-
-public final class org/jetbrains/compose/swing/style/SwingStyleProperty {
-	public static final field $stable I
-}
-
-public abstract interface class org/jetbrains/compose/swing/style/SwingStyleScope {
 }
 
 public abstract interface annotation class org/jetbrains/compose/swing/tooling/Preview : java/lang/annotation/Annotation {
@@ -823,6 +775,11 @@ public final class org/jetbrains/compose/swing/util/ListUtilsKt {
 	public static final fun fastSumBy (Ljava/util/List;Lkotlin/jvm/functions/Function1;)I
 	public static final fun fastZip (Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function2;)Ljava/util/List;
 	public static final fun fastZipWithNext (Ljava/util/List;Lkotlin/jvm/functions/Function2;)Ljava/util/List;
+}
+
+public final class org/jetbrains/compose/swing/util/UtilsKt {
+	public static final fun lerp (FFF)F
+	public static final fun lerp (IIF)I
 }
 
 public abstract interface class org/jetbrains/compose/swing/window/ApplicationScope {

@@ -26,20 +26,21 @@ import java.awt.Color
 import java.awt.Component
 import kotlin.test.Test
 
+private val panelName =
+    stylePropertyOf(
+        ComponentPropertyDescriptor<Component, String?>(
+            "name",
+            { it.name },
+            { target, value -> target.name = value },
+        ),
+    )
+
 class FoundationStyleableTest {
     @ParameterizedTest
     @ValueSource(strings = ["Box", "Empty Box", "Row", "Column", "Layout", "Canvas"])
     fun receivesAllComponentsAndItsOwnStyleWins(component: String) =
         runComposeSwingTest {
             var stage by mutableIntStateOf(0)
-            val panelName =
-                stylePropertyOf(
-                    ComponentPropertyDescriptor<Component, String?>(
-                        "name",
-                        { it.name },
-                        { target, value -> target.name = value },
-                    ),
-                )
             val style =
                 SwingStyle<ComponentStyleScope> {
                     foreground(Color(40, 50, 60))

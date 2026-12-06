@@ -142,6 +142,8 @@ private class ScopedListenerElement<T : Component, E : EventObject, L : EventLis
 ) : SwingModifier.NodeElement<T, ScopedListenerNode<T, E, L>>() {
     override val additive: Boolean get() = true
 
+    override val heldProperties: Set<String> get() = emptySet()
+
     override val name: String get() = registration.name
 
     override val declaredValues: Map<String, Any?> get() = mapOf("callback" to onEvent)
@@ -207,6 +209,8 @@ private class InstanceListenerElement<T : Component, L : EventListener>(
     val registration: ListenerRegistration<T, L>,
 ) : SwingModifier.NodeElement<T, InstanceListenerNode<T, L>>() {
     override val additive: Boolean get() = true
+
+    override val heldProperties: Set<String> get() = emptySet()
 
     override val name: String get() = registration.name
 
@@ -283,6 +287,10 @@ private class LiveCallbackListenerElement<T : Component, C : Any, L : EventListe
     val registration: CallbackRegistration<T, C, L>,
 ) : SwingModifier.NodeElement<T, LiveCallbackListenerNode<T, C, L>>() {
     override val additive: Boolean get() = true
+
+    override val liveCallback: Boolean get() = true
+
+    override val heldProperties: Set<String> get() = emptySet()
 
     override val name: String get() = registration.name
 

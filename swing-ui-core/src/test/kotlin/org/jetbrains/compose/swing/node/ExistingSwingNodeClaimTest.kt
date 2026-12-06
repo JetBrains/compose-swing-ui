@@ -15,9 +15,9 @@ import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.core.OnDemandComposition
 import org.jetbrains.compose.swing.failureOf
+import org.jetbrains.compose.swing.modifier.ComponentProperties
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.style.background
-import org.jetbrains.compose.swing.style.styleable
+import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.interaction.assertTreeMatches
 import org.jetbrains.compose.swing.test.onNodeOfType
@@ -200,7 +200,11 @@ class ExistingSwingNodeClaimTest {
             SwingNode(factory = { PartsPanel() }) {
                 ExistingSwingNode(
                     claim = if (changed) later else PartsPanel::part,
-                    modifier = SwingModifier.styleable { background(if (changed) Color.BLUE else Color.RED) },
+                    modifier =
+                        SwingModifier.property(
+                            ComponentProperties.background,
+                            if (changed) Color.BLUE else Color.RED,
+                        ),
                 )
             }
         }
@@ -272,7 +276,7 @@ class ExistingSwingNodeClaimTest {
                         movableContentOf {
                             ExistingSwingNode(
                                 claim = PartsPanel::part,
-                                modifier = SwingModifier.styleable { background(Color.RED) },
+                                modifier = SwingModifier.property(ComponentProperties.background, Color.RED),
                             )
                         }
                     }
@@ -302,7 +306,7 @@ class ExistingSwingNodeClaimTest {
                 key(generation) {
                     ExistingSwingNode(
                         claim = PartsPanel::part,
-                        modifier = SwingModifier.styleable { background(Color.RED) },
+                        modifier = SwingModifier.property(ComponentProperties.background, Color.RED),
                     )
                 }
             }
