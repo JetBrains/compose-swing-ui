@@ -272,7 +272,7 @@ ComboBox(items = languages, selectedItem = selected, onSelectionChange = { selec
 
 <!--- CLEAR -->
 
-A list measures each row by what its cell asks for. A tree does the same where its `rowHeight` is `0`, and otherwise gives every row the one height. A table never does: every one of its rows is the same height, whatever its cells ask for, so a cell taller than the text a table sizes its rows for is what `rowHeight` is there for.
+A list measures each row by what its cell asks for. A tree does the same where its `rowHeight` is `0`, and otherwise gives every row the one height. A table never does: it gives a row the height it is declared, whatever its cells ask for, so a cell taller than the text a table sizes its rows for is what `rowHeight` is there for. An `Int` gives every row one height. On a `Table` over rows, a function instead takes the index of a row in the rows and returns that row's height, which must be at least `1`, and its heights follow the rows through sorting and filtering.
 
 A `ComboBox` renders its selected item in a display area whose height its look and feel fixes, whatever the cell asks for, so a cell taller than that is cut off there. Check a tall cell against the look and feel the application actually runs under, since each one sets that height for itself.
 

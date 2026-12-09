@@ -96,9 +96,9 @@ import javax.swing.table.TableModel
  * [TableContentScope.Header] for a reorder or a resize.
  *
  * A column renders its cells through the renderer the table picks by the column's class until its
- * `cellContent` gives it a composable cell of its own. A table gives every one of its rows the same
- * height and never measures one by what its cells ask for, so a cell taller than the text a table sizes
- * its rows for is what [rowHeight] is for.
+ * `cellContent` gives it a composable cell of its own. A table never measures a row by what its cells ask
+ * for, so a cell taller than the text a table sizes its rows for is what [rowHeight] is
+ * for: an `Int` gives every row one height, and the overload that takes a function gives each row its own.
  *
  * @param rows the row data to display
  * @param columns declares the columns; see [TableScope]
@@ -156,6 +156,68 @@ public fun <R> Table(
 }
 
 /**
+ * A [Table] over [rows] that gives each row its own height.
+ *
+ * @param rows the row data to display
+ * @param columns declares the columns; see [TableScope]
+ * @param rowHeight the height of each row, asked of a row's index in [rows] - not of where the row is drawn - and
+ *   at least `1`; a row whose height this returns as zero or less is refused. The function is asked again when it,
+ *   the [rows], the [columns], whether the table is [sortable], or the [rowFilter] changes; a sort carries each
+ *   row's height with the row, and a function that reads state the caller owns is a new one when that state changes
+ * @param modifier the [SwingModifier] applied to the underlying component
+ * @param style the [SwingStyle] applied to the underlying component
+ * @param state the hoistable state the table applies and reports its selection, sort order, column
+ *   layout into; see [TableState]. `null` - the default - leaves them to Swing: none is
+ *   declared, and the user's changes to them are not reported
+ * @param selectionMode how many rows/ranges may be selected; `MULTIPLE_INTERVAL_SELECTION` - the
+ *   default - lets the user select any number of ranges
+ * @param sortable whether the table sorts and filters its rows; `false` - the default - leaves them in the
+ *   order [rows] declares and its column headers inert
+ * @param rowFilter which of the rows the table shows, or `null` - the default - to show all of them; a
+ *   filter is adopted by identity, so pass a stable one (e.g. `remember {}`) to avoid churn
+ * @param autoResizeMode how the columns share out a change to the table's width;
+ *   `AUTO_RESIZE_SUBSEQUENT_COLUMNS` - the default - takes the change out of the columns right of the
+ *   one resized, while `AUTO_RESIZE_OFF` leaves every column its width and scrolls instead
+ * @param fillsViewportHeight whether the table stretches to the full height of the viewport showing it,
+ *   rather than to the height of the rows it holds; `false` - the default - leaves it as tall as its rows
+ * @param content configures the parts the table builds itself, or none when `null`; see [TableContentScope]
+ * @see javax.swing.JTable.setRowHeight
+ */
+@NonRestartableComposable
+@Composable
+public fun <R> Table(
+    rows: List<R>,
+    columns: TableScope<R>.() -> Unit,
+    rowHeight: (rowIndex: Int) -> Int,
+    modifier: SwingModifier = SwingModifier,
+    style: SwingStyle<SwingComponentStyleScope> = SwingStyle,
+    state: TableState? = null,
+    @SelectionMode selectionMode: Int = ListSelectionModel.MULTIPLE_INTERVAL_SELECTION,
+    sortable: Boolean = false,
+    rowFilter: RowFilter<in TableModel, in Int>? = null,
+    @AutoResizeMode autoResizeMode: Int = JTable.AUTO_RESIZE_SUBSEQUENT_COLUMNS,
+    fillsViewportHeight: Boolean = false,
+    content: (@Composable TableContentScope.() -> Unit)? = null,
+) {
+    RowsTable(
+        factory = { JTable() },
+        rows = rows,
+        columns = columns,
+        state = state,
+        modifier = modifier,
+        style = style,
+        selectionMode = selectionMode,
+        sortable = sortable,
+        rowFilter = rowFilter,
+        rowHeight = null,
+        rowHeightAt = rowHeight,
+        autoResizeMode = autoResizeMode,
+        fillsViewportHeight = fillsViewportHeight,
+        content = content,
+    )
+}
+
+/**
  * A [Table] over [rows] whose selection, sort order and column layout are declared and read through a
  * [TableState], built on the `JTable` that [factory] returns instead of a stock one.
  *
@@ -191,6 +253,7 @@ public fun <R> Table(
  * @see javax.swing.JTable
  */
 @SwingComponentLibraryApi
+@NonRestartableComposable
 @Composable
 public fun <R> Table(
     factory: () -> JTable,
@@ -206,6 +269,46 @@ public fun <R> Table(
     @AutoResizeMode autoResizeMode: Int = JTable.AUTO_RESIZE_SUBSEQUENT_COLUMNS,
     fillsViewportHeight: Boolean = false,
     content: (@Composable TableContentScope.() -> Unit)? = null,
+) {
+    RowsTable(
+        factory = factory,
+        rows = rows,
+        columns = columns,
+        state = state,
+        modifier = modifier,
+        style = style,
+        selectionMode = selectionMode,
+        sortable = sortable,
+        rowFilter = rowFilter,
+        rowHeight = rowHeight,
+        rowHeightAt = null,
+        autoResizeMode = autoResizeMode,
+        fillsViewportHeight = fillsViewportHeight,
+        content = content,
+    )
+}
+
+/**
+ * The body of the [Table] overloads over rows. [rowHeight] gives every row one height and [rowHeightAt] gives each
+ * row its own; no overload declares both.
+ */
+@SwingComponentLibraryApi
+@Composable
+private fun <R> RowsTable(
+    factory: () -> JTable,
+    rows: List<R>,
+    columns: TableScope<R>.() -> Unit,
+    state: TableState?,
+    modifier: SwingModifier,
+    style: SwingStyle<SwingComponentStyleScope>,
+    @SelectionMode selectionMode: Int,
+    sortable: Boolean,
+    rowFilter: RowFilter<in TableModel, in Int>?,
+    rowHeight: Int?,
+    rowHeightAt: ((rowIndex: Int) -> Int)?,
+    @AutoResizeMode autoResizeMode: Int,
+    fillsViewportHeight: Boolean,
+    content: (@Composable TableContentScope.() -> Unit)?,
 ) {
     val declaredRows = rememberDeclaredList(rows)
     val heldSortKeys = state?.sortKeys
@@ -224,6 +327,8 @@ public fun <R> Table(
         selectionMode = selectionMode,
         rowFilter = rowFilter,
         rowHeight = rowHeight,
+        rowHeightAt = rowHeightAt,
+        rowsKey = if (rowHeightAt == null) null else listOf(declaredRows, declaredColumns, sortable),
         autoResizeMode = autoResizeMode,
         fillsViewportHeight = fillsViewportHeight,
         model = model,
@@ -445,6 +550,8 @@ public fun Table(
         selectionMode = selectionMode,
         rowFilter = rowFilter,
         rowHeight = rowHeight,
+        rowHeightAt = null,
+        rowsKey = null,
         autoResizeMode = autoResizeMode,
         fillsViewportHeight = fillsViewportHeight,
         model = model,
@@ -483,6 +590,26 @@ public val TableKind: SwingStyleKind<SwingComponentStyleScope, Unit> =
     }
 
 /**
+ * The row heights a [Table] declares: one for every row, or one for each row asked of a function.
+ */
+internal sealed interface RowHeights {
+    /** [height] for every row. */
+    data class EveryRow(
+        val height: Int,
+    ) : RowHeights
+
+    /**
+     * The height [heightAt] gives the model row each view row shows. [rowsKey] and [rowFilter] stand for the
+     * rows the table shows, so a change to either is a new declaration that asks [heightAt] again.
+     */
+    data class PerRow(
+        val heightAt: (rowIndex: Int) -> Int,
+        val rowsKey: List<*>?,
+        val rowFilter: RowFilter<in TableModel, in Int>?,
+    ) : RowHeights
+}
+
+/**
  * What a [Table] over a caller's model does when the model it is handed is another one: the table, the new
  * model, the selection mirror, the sort and column-layout channels, the rows a state declares selected and the
  * listener that writes the user's selecting back.
@@ -506,6 +633,8 @@ private typealias TableModelApplier = (
  * the changes that unsettles all four. They carry the order and the layout [state] holds. It is also handed
  * the rows [state] declares selected and the listener that writes the user's selecting back into it.
  *
+ * [rowsKey] changes whenever the rows the table shows may have, and is what [rowHeightAt] is asked again for.
+ *
  * Inlined into its caller, so the two share one restart scope.
  */
 @Composable
@@ -517,6 +646,8 @@ private inline fun TableNode(
     @SelectionMode selectionMode: Int,
     rowFilter: RowFilter<in TableModel, in Int>?,
     rowHeight: Int?,
+    noinline rowHeightAt: ((rowIndex: Int) -> Int)?,
+    rowsKey: List<*>?,
     @AutoResizeMode autoResizeMode: Int,
     fillsViewportHeight: Boolean,
     model: TableModel,
@@ -544,24 +675,20 @@ private inline fun TableNode(
     val selectionMirror = rememberMirrorState(selectedRowIndices)
     val columnChannel = rememberColumnLayoutChannel(columnMirror, tableColumnModelListener)
     val sortChannel = rememberRowSortChannel(rowSorterListener)
+    val rowHeights = rememberRowHeights(rowHeight, rowHeightAt, rowsKey, rowFilter)
 
     val tableModifier =
         (if (state == null) modifier else modifier.tableStateBinding(state))
             .userSelectionListener(selectionMirror, listSelectionListener)
             .tableColumnModelListener(columnChannel.listener)
-            .tableRowHeight(rowHeight)
+            .tableRowHeight(rowHeights)
     SwingNode(
         factory = { factory(model) },
         modifier =
             (if (cellCompositions == null) tableModifier else tableModifier.composableColumnCells(cellCompositions))
                 .styleable(TableKind, style),
         update = {
-            applyMirror(selectionMirror)
-            set(selectionMode) { mode ->
-                narrowSelection(selectionMirror, selectedRowIndices, listSelectionListener) {
-                    applySelectionMode(mode)
-                }
-            }
+            settleSelection(selectionMirror, selectionMode, selectedRowIndices, listSelectionListener)
             set(autoResizeMode) { mode -> this.autoResizeMode = mode }
             set(fillsViewportHeight) { fills -> this.fillsViewportHeight = fills }
             set(model) { newModel ->
@@ -591,6 +718,22 @@ private inline fun TableNode(
         childPlacement = TableRegions,
         content = { if (parts != null) contentScope.parts() },
     )
+}
+
+/**
+ * Applies the rows [declared] as selected and the [selectionMode], where the mode narrows the selection the
+ * table holds only as far as it must and reports to [target] the rows the user loses to it.
+ */
+private fun SwingNodeUpdater<JTable>.settleSelection(
+    mirror: MirrorState<Set<Int>?>,
+    @SelectionMode selectionMode: Int,
+    declared: Set<Int>?,
+    target: ListSelectionListener,
+) {
+    applyMirror(mirror)
+    set(selectionMode) { mode ->
+        narrowSelection(mirror, declared, target) { applySelectionMode(mode) }
+    }
 }
 
 /**
