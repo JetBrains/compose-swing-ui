@@ -123,6 +123,7 @@ internal class ComposingListCellRenderer<T>(
                 scope.isSelected = isSelected
                 scope.cellHasFocus = cellHasFocus
             }
+        if (hasCell) cell.takeOrientationOf(list)
         return cell
     }
 

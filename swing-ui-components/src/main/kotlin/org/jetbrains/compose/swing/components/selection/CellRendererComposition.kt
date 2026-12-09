@@ -106,6 +106,15 @@ internal class CellRendererComposition(
 }
 
 /**
+ * Gives this cell the component orientation of the [widget] it is rendered for, as `DefaultListCellRenderer`
+ * and `DefaultTreeCellRenderer` do, writing it only where it differs.
+ */
+internal fun Component.takeOrientationOf(widget: Component) {
+    val orientation = widget.componentOrientation
+    if (componentOrientation != orientation) componentOrientation = orientation
+}
+
+/**
  * The restartable body of a [CellRendererComposition]'s composition. [body] runs here, below the non-restartable
  * root of `setContent`, so the composition state a render writes invalidates this scope alone and the
  * synchronous recompose re-runs exactly it.

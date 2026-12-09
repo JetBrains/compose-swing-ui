@@ -144,6 +144,7 @@ internal class ComposingTreeCellRenderer<T>(
                 scope.isLeaf = leaf
                 scope.hasFocus = hasFocus
             }
+        if (carried != null) component.takeOrientationOf(tree)
         return component
     }
 

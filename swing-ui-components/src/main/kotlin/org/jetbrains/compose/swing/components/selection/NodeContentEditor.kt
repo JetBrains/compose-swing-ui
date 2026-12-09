@@ -66,6 +66,7 @@ internal class NodeContentEditor<T>(
                 scope.isExpanded = expanded
                 scope.isLeaf = leaf
             }
+        if (carried != null) component.takeOrientationOf(tree)
         return component
     }
 
