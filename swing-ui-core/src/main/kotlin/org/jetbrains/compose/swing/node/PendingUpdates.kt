@@ -1,10 +1,11 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.node
 
+import androidx.compose.runtime.snapshots.Snapshot
 import org.jetbrains.compose.swing.core.SwingFrameClock
+import org.jetbrains.compose.swing.core.collectFailure
 import org.jetbrains.compose.swing.core.runEveryStep
 import org.jetbrains.compose.swing.modifier.applyModifierDiff
-import org.jetbrains.compose.swing.style.StyleNode
 
 /**
  * The component work an owner's nodes requested and the owner has not yet done: the holders whose properties or
@@ -25,6 +26,9 @@ internal class PendingUpdates(
     /** The settle a caller asked for while something was in flight, run at the end of the next flush. */
     private var settlement: (() -> Unit)? = null
 
+    /** Whether a style provider published a different value since the last flush. */
+    private var stylePublicationChanged: Boolean = false
+
     private val isInFlight: Boolean
         get() =
             snapshotObserver.isDelivering || updateBatch.isRunning || isResolving
@@ -33,15 +37,19 @@ internal class PendingUpdates(
 
     override fun onRequestDemandUpdate(holder: SwingNodeHolder<*>) = request(holder)
 
+    override fun onStylePublicationChanged() {
+        stylePublicationChanged = true
+    }
+
     override fun onEndApplyChanges() {
         if (snapshotObserver.isDelivering || isResolving) return
         // Inside the batch the requests are resolved without the settlement, which waits for the batch to close.
-        if (updateBatch.isRunning) resolve() else flush()
+        if (updateBatch.isRunning) resolve(publishStyleChanges = false) else flush(publishStyleChanges = false)
     }
 
     override fun deliverSnapshotChanges(onChanged: () -> Unit) {
         runEveryStep({ snapshotObserver.deliver(onChanged) }) {
-            if (!isInFlight) flush()
+            if (!isInFlight) flush(publishStyleChanges = true)
         }
     }
 
@@ -57,11 +65,11 @@ internal class PendingUpdates(
     /** Records that [holder]'s properties or demand are out of date, and flushes where nothing is in flight. */
     private fun request(holder: SwingNodeHolder<*>) {
         pending.add(holder)
-        if (!isInFlight) flush()
+        if (!isInFlight) flush(publishStyleChanges = false)
     }
 
-    private fun flush() {
-        runEveryStep({ resolve() }, { settle() })
+    private fun flush(publishStyleChanges: Boolean) {
+        runEveryStep({ resolve(publishStyleChanges) }, { settle() })
     }
 
     private fun settle() {
@@ -71,22 +79,40 @@ internal class PendingUpdates(
     }
 
     /**
-     * Resolves the pending holders in request order. A failure ends the pass and leaves what is still pending for
-     * the next flush.
+     * Resolves the pending holders in request order. A failure inside an apply batch stops here and leaves what is
+     * still pending for the next flush. Outside one, the rest is resolved and the first failure thrown at the end.
      */
-    private fun resolve() {
+    private fun resolve(publishStyleChanges: Boolean) {
         if (isResolving || pending.isEmpty()) return
         val batch = updateBatch
         isResolving = true
+        stylePublicationChanged = false
+        var failure: Throwable? = null
         try {
-            while (pending.isNotEmpty()) {
-                val holder = pending.first()
-                pending.remove(holder)
-                if (holder.owner?.updateBatch === batch) holder.resolveInvalidations()
+            while (pending.isNotEmpty() || (publishStyleChanges && stylePublicationChanged)) {
+                if (pending.isEmpty()) {
+                    // A provider can publish while resolving an input change. Let its observers enqueue
+                    // the affected descendants before allowing a setter to settle the composition.
+                    stylePublicationChanged = false
+                    failure = collectFailure(failure) { Snapshot.sendApplyNotifications() }
+                } else {
+                    val holder = pending.first()
+                    pending.remove(holder)
+                    if (holder.owner?.updateBatch !== batch) continue
+                    if (batch.isRunning || holder.modifierState?.demandInvalidated == true) {
+                        holder.resolveInvalidations()
+                    } else {
+                        failure =
+                            collectFailure(failure) {
+                                runReportingUncaught { holder.resolveInvalidations() }
+                            }
+                    }
+                }
             }
         } finally {
             isResolving = false
         }
+        failure?.let { throw it }
     }
 
     /** Brings the modifier and its styles up to date after a provider or an observed input changes. */
@@ -94,13 +120,9 @@ internal class PendingUpdates(
         val state = modifierState?.takeUnless { deactivated || usedUp || compositionRoot.awaitingAttachment } ?: return
         if (state.demandInvalidated) {
             applyModifierDiff(state.settledModifier)
+        } else if (state.hasDirtyOutputs(this)) {
+            state.updateProperties(this) {}
         }
-        if (!state.finished) return
-        var first: StyleNode? = null
-        state.forEachStyle(this) {
-            if (first == null && it.isStale) first = it
-        }
-        first?.restyle()
     }
 }
 

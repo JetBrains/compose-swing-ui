@@ -13,6 +13,9 @@ internal interface ComponentUpdateRequests {
     /** As [onRequestPropertyUpdate], for [holder]'s demand for nodes, which is asked again when it resolves. */
     fun onRequestDemandUpdate(holder: SwingNodeHolder<*>)
 
+    /** Records that a style provider of this composition published a different value since the last flush. */
+    fun onStylePublicationChanged()
+
     /** Called from an applier's `onEndChanges`, once its batch has ended: flushes what the batch requested. */
     fun onEndApplyChanges()
 

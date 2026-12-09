@@ -1,6 +1,7 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.node
 
+import org.jetbrains.compose.swing.core.collectFailure
 import org.jetbrains.compose.swing.modifier.ComponentNodeType
 import org.jetbrains.compose.swing.modifier.SwingModifierState
 import org.jetbrains.compose.swing.style.StyleElement
@@ -88,12 +89,35 @@ internal fun NodeHolder.invalidateMovedStyles(batch: ComponentUpdateBatch) {
             var shouldAsk = publisher != null && state.hasDormantStyle
             state.forEachStyle(this) {
                 if (publisher == null && it.canBecomeDormant) shouldAsk = true
-                it.restyle(replay = false)
+                it.markDirty()
             }
             if (shouldAsk) requestDemandUpdate() else owner?.onRequestPropertyUpdate(this)
         }
     }
     children.fastForEach { it.invalidateMovedStyles(batch) }
+}
+
+/** Resolves each dirty style before reading the property nodes it contributes. */
+internal fun SwingNodeHolder<*>.resolveStyleContributions() {
+    val state = modifierState ?: return
+    var failure: Throwable? = null
+    val applying = !state.finished || owner?.updateBatch?.isRunning == true
+    state.forEachStyle(this) { style ->
+        if (!applying) {
+            failure = collectFailure(failure) { style.resolveContribution() }
+        } else {
+            style.resolveContribution()
+        }
+    }
+    failure?.let { throw it }
+}
+
+internal fun SwingModifierState.hasDirtyOutputs(holder: SwingNodeHolder<*>): Boolean =
+    propertyUpdates.declaredNodesChanged || hasDirtyProperties || hasDirtyStyles(holder)
+
+private fun SwingModifierState.hasDirtyStyles(holder: SwingNodeHolder<*>): Boolean {
+    forEachStyle(holder) { if (it.needsResolution) return true }
+    return false
 }
 
 private val SwingModifierState.hasDormantStyle: Boolean

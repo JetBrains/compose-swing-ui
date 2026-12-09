@@ -7,14 +7,18 @@ import java.util.Collections
 import java.util.IdentityHashMap
 
 /**
- * The snapshot observer of one composition, which every attached node records its reads with, under a
- * scope of its own: a modifier node, or a component node. Created and started on first use, so a
- * composition that never observes holds none.
+ * The snapshot observer of one composition, which every attached node records its reads with, using the node
+ * itself as the scope: a modifier node, or a component node. Created and started on first use, so a composition that
+ * never observes holds none.
+ *
+ * The observer keeps a change it queued for a node before [clear] dropped the node's reads, so a callback can run for
+ * a node that has since detached or moved to another composition.
  *
  * A node's change callback can detach another node. Clearing that node's reads while [SnapshotStateObserver]
- * delivers changes can remove the group of reads it is iterating. Further callbacks for the detached node are
- * skipped immediately, and its reads are cleared when delivery ends. A node that observes again during delivery
- * records its reads under a new scope.
+ * delivers changes can remove the group of reads it is iterating, so the outermost delivery instead drops, when it
+ * ends, the reads of every node cleared during it. A node that observes again after being cleared during a delivery
+ * drops its old reads at that observation, whatever callback they were recorded with; the reads it records then
+ * belong to its new attachment and are kept.
  *
  * @param onChangedExecutor runs the observer's change notifications, each through [deliver].
  */
@@ -28,29 +32,19 @@ internal class OwnerSnapshotObserver(
     /** Whether [observer] was created. */
     val isStarted: Boolean get() = lazyObserver.isInitialized()
 
-    /**
-     * The scope each node records its reads under, from its first read until [clear] drops them. The observer
-     * keeps a change it queued for a scope after [clear], so a node that observes again gets a new scope, and
-     * that change reaches no forwarder.
-     */
-    private val readScopes = IdentityHashMap<Any, ReadScope>()
-
-    /**
-     * One forwarder per distinct `onChanged` instance, by identity as the observer groups reads, kept while any
-     * modifier node observes under it: it drops a change reported for a node that is no longer attached or that
-     * [clear] has since dropped, which [clear] cannot withdraw once the observer has queued it.
-     */
-    private val modifierForwarders = IdentityHashMap<(Nothing) -> Unit, Forwarder<*>>()
-
-    /** The forwarders of component nodes, kept apart since one `onChanged` may serve both kinds. */
-    private val componentForwarders = IdentityHashMap<(Nothing) -> Unit, Forwarder<*>>()
-
-    /** Whether the observer is delivering changes, during which a cleared scope waits in [deferredClears]. */
+    /** Whether the observer is delivering changes, during which a cleared node keeps its reads until the end. */
     internal var isDelivering = false
         private set
 
-    /** The scopes cleared during a delivery, cleared from the observer when that delivery ends. */
-    private val deferredClears: MutableSet<ReadScope> = Collections.newSetFromMap(IdentityHashMap())
+    /** Whether the current observation reads local-map replacements as well as local value state. */
+    var observingLocals: Boolean = false
+        private set
+
+    /** The nodes cleared during the delivery running, whose reads its end drops unless they observed again since. */
+    private val clearedNodes: MutableSet<SwingModifier.Node> = Collections.newSetFromMap(IdentityHashMap())
+
+    /** As [clearedNodes], for component nodes. */
+    private val clearedComponents: MutableSet<SwingComponentNode<*>> = Collections.newSetFromMap(IdentityHashMap())
 
     /** The block [guardedBlock] runs next; read at its start, so a nested observation may replace it. */
     private var pendingBlock: (() -> Unit)? = null
@@ -68,29 +62,67 @@ internal class OwnerSnapshotObserver(
         node: T,
         onChanged: (T) -> Unit,
         block: () -> Unit,
-    ) = observeScopeReads(modifierForwarders, node, onChanged, SwingModifier.Node::isAttached, block)
+    ) {
+        if (clearedNodes.remove(node)) observer.clear(node)
+        observeScopeReadsWithLocals(node, onChanged, block)
+    }
+
+    /** As [observeReads], but a replaced local map does not invalidate the observation. */
+    fun <T : SwingModifier.Node> observeReadsIgnoringLocalMap(
+        node: T,
+        onChanged: (T) -> Unit,
+        block: () -> Unit,
+    ) {
+        if (clearedNodes.remove(node)) observer.clear(node)
+        observeScopeReadsWithoutLocals(node, onChanged, block)
+    }
 
     /** Runs [block], recording its reads under the component [node] and [onChanged]. */
     fun <N : SwingComponentNode<*>> observeReads(
         node: N,
         onChanged: (N) -> Unit,
         block: () -> Unit,
-    ) = observeScopeReads(componentForwarders, node, onChanged, SwingComponentNode<*>::isAttached, block)
+    ) {
+        if (clearedComponents.remove(node)) observer.clear(node)
+        observeScopeReadsWithLocals(node, onChanged, block)
+    }
 
-    private fun <T : Any> observeScopeReads(
-        forwarders: IdentityHashMap<(Nothing) -> Unit, Forwarder<*>>,
+    private fun <T : Any> observeScopeReadsWithLocals(
         node: T,
         onChanged: (T) -> Unit,
-        isAttached: (T) -> Boolean,
         block: () -> Unit,
     ) {
-        @Suppress("UNCHECKED_CAST") // Each forwarder is stored under its onChanged, in its kind's map.
-        val forwarder = forwarders.getOrPut(onChanged) { Forwarder(onChanged, isAttached) } as Forwarder<T>
-        val scope = readScopes.getOrPut(node) { ReadScope(node) }
-        forwarder.scopes += scope
+        val previous = observingLocals
+        observingLocals = true
+        try {
+            observeScopeReads(node, onChanged, block)
+        } finally {
+            observingLocals = previous
+        }
+    }
+
+    private fun <T : Any> observeScopeReadsWithoutLocals(
+        node: T,
+        onChanged: (T) -> Unit,
+        block: () -> Unit,
+    ) {
+        val previous = observingLocals
+        observingLocals = false
+        try {
+            observeScopeReads(node, onChanged, block)
+        } finally {
+            observingLocals = previous
+        }
+    }
+
+    private fun <T : Any> observeScopeReads(
+        node: T,
+        onChanged: (T) -> Unit,
+        block: () -> Unit,
+    ) {
         pendingBlock = block
         try {
-            observer.observeReads(scope, forwarder, guardedBlock)
+            observer.observeReads(node, onChanged, guardedBlock)
         } finally {
             pendingBlock = null
         }
@@ -101,32 +133,20 @@ internal class OwnerSnapshotObserver(
     }
 
     /** Drops every read recorded under the modifier [node], without creating the observer where none was created. */
-    fun clear(node: SwingModifier.Node) = clearScope(modifierForwarders, node)
+    fun clear(node: SwingModifier.Node) {
+        if (!isStarted) return
+        if (isDelivering) clearedNodes += node else observer.clear(node)
+    }
 
     /** Drops every read recorded under the component [node], without creating the observer where none was created. */
-    fun clear(node: SwingComponentNode<*>) = clearScope(componentForwarders, node)
-
-    private fun clearScope(
-        forwarders: IdentityHashMap<(Nothing) -> Unit, Forwarder<*>>,
-        node: Any,
-    ) {
-        val scope = readScopes.remove(node) ?: return
-        if (isDelivering) {
-            // A forwarder left empty stays, so a node observing again before the delivery ends reuses its group.
-            forwarders.values.forEach { it.scopes.remove(scope) }
-            deferredClears += scope
-            return
-        }
-        observer.clear(scope)
-        forwarders.values.removeIf { forwarder ->
-            forwarder.scopes.remove(scope)
-            forwarder.scopes.isEmpty()
-        }
+    fun clear(node: SwingComponentNode<*>) {
+        if (!isStarted) return
+        if (isDelivering) clearedComponents += node else observer.clear(node)
     }
 
     /**
-     * Runs [callback], deferring read removal until the outermost delivery ends, even if a callback throws.
-     * Empty forwarders are retained during delivery so a node observing again can reuse its callback group.
+     * Runs [callback]. The outermost delivery then drops the reads of every node cleared during it that has not
+     * observed since, even if a callback throws.
      */
     fun deliver(callback: () -> Unit) {
         val outer = isDelivering
@@ -135,11 +155,16 @@ internal class OwnerSnapshotObserver(
             callback()
         } finally {
             isDelivering = outer
-            if (!outer && deferredClears.isNotEmpty()) {
-                observer.clearIf { it in deferredClears }
-                deferredClears.clear()
-                modifierForwarders.values.removeIf { it.scopes.isEmpty() }
-                componentForwarders.values.removeIf { it.scopes.isEmpty() }
+            if (!outer && (clearedNodes.isNotEmpty() || clearedComponents.isNotEmpty())) {
+                observer.clearIf { scope ->
+                    when (scope) {
+                        is SwingModifier.Node -> scope in clearedNodes
+                        is SwingComponentNode<*> -> scope in clearedComponents
+                        else -> error("Reads are recorded only under modifier and component nodes: $scope")
+                    }
+                }
+                clearedNodes.clear()
+                clearedComponents.clear()
             }
         }
     }
@@ -149,33 +174,8 @@ internal class OwnerSnapshotObserver(
         if (isStarted) {
             observer.stop()
             observer.clear()
-            modifierForwarders.clear()
-            componentForwarders.clear()
-            readScopes.clear()
-            deferredClears.clear()
+            clearedNodes.clear()
+            clearedComponents.clear()
         }
-    }
-}
-
-/** The reads of one [node] from its first read until they are cleared. */
-private class ReadScope(
-    val node: Any,
-)
-
-/**
- * Calls [onChanged] with the node of a scope that is still attached and still observes under it, recording the scopes
- * that do.
- */
-private class Forwarder<T : Any>(
-    private val onChanged: (T) -> Unit,
-    private val isAttached: (T) -> Boolean,
-) : (ReadScope) -> Unit {
-    val scopes: MutableSet<ReadScope> = Collections.newSetFromMap(IdentityHashMap())
-
-    override fun invoke(scope: ReadScope) {
-        if (scope !in scopes) return
-        @Suppress("UNCHECKED_CAST") // Only this forwarder's own observeReads records a scope under it, for a T.
-        val target = scope.node as T
-        if (isAttached(target)) runReportingUncaught { onChanged(target) }
     }
 }

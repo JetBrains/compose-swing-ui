@@ -1,10 +1,8 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.modifier
 
-import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
 import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.style.StyleNode
-import java.awt.Component
 
 /**
  * What an owner of node records keeps about the writes of its records: a write marks itself in flight when it starts
@@ -51,16 +49,6 @@ internal class RecordWrites {
             outer.write(block)
         }
 }
-
-/**
- * Pushes the element [record] retains onto its node, marking the write in flight on the record's owner until it ends
- * without a throw.
- */
-internal fun SwingModifierState.refreshRecord(
-    record: NodeRecord<*, *>,
-    target: Component,
-    diagnostics: SwingCompositionDiagnostics?,
-): Boolean = recordWrites.write(record.declaringNode, record.nodeType) { record.refresh(target, diagnostics) }
 
 /**
  * Removes departing nodes together and attaches new nodes in declaration order.

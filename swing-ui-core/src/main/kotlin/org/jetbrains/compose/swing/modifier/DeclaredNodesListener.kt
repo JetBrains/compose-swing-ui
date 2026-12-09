@@ -14,11 +14,10 @@ import org.jetbrains.compose.swing.util.fastForEach
 public interface DeclaredNodesListener {
     /**
      * Receives [componentNode] and the nodes [SwingModifier.Node.visitDeclaredNodes] visits on the event
-     * dispatch thread, after a modifier pass in which one of them attached, detached, changed place, or was
-     * written with a new element whose node [automatically invalidates][SwingModifier.Node.shouldAutoInvalidate],
-     * after a composition-local refresh that rewrote such a node, or after a layout node the component's style
-     * declares attached, detached or was written. A resolution that receives a property contribution or restores a
-     * property also notifies after the slot writes, even when resolution throws. Every node handed over is attached.
+     * dispatch thread after a node attaches, detaches, changes position or is updated and
+     * [automatically invalidates][SwingModifier.Node.shouldAutoInvalidate]. A local provider change also hands over
+     * paint consumers that opt into automatic invalidation. After a property contribution or restoration, the
+     * listener runs after the property writes, including on failure. Every node handed over is attached.
      *
      * A throw is reported to the thread's uncaught-exception handler, as if this had returned.
      *
@@ -53,8 +52,8 @@ internal fun NodeRecords.visitAttachedRecords(
 }
 
 /**
- * Notifies the component after a property update that changed the declared nodes. Sends an empty list when the
- * previous notification included nodes.
+ * Notifies the component of the nodes its modifier declares. Sends an empty list when the previous notification
+ * included nodes.
  */
 internal fun SwingNodeHolder<*>.notifyDeclaredNodes() {
     val state = modifierState ?: return

@@ -123,6 +123,9 @@ class PartialRepaintOnScreenTest {
         val robot = Robot()
         val onScreen = Rectangle(root.locationOnScreen, root.size)
         val mark = Rectangle(MARK).apply { translate(leaf.paintOutsets.left, leaf.paintOutsets.top) }
+        // Software and accelerated Java2D draws round a scaled image one level apart, so compare after one full paint.
+        root.paintImmediately(0, 0, root.width, root.height)
+        settle()
         val before = robot.createScreenCapture(onScreen)
 
         change()

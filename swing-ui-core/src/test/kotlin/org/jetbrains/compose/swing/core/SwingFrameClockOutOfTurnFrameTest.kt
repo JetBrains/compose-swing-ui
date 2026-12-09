@@ -6,7 +6,9 @@ import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -17,11 +19,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
+import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
 import org.jetbrains.compose.swing.modifier.listener.propertyChangeListener
+import org.jetbrains.compose.swing.node.ObserverModifierNode
 import org.jetbrains.compose.swing.node.SwingNode
+import org.jetbrains.compose.swing.node.VirtualSwingNode
 import org.jetbrains.compose.swing.node.declare
+import org.jetbrains.compose.swing.node.observeReads
 import org.jetbrains.compose.swing.node.rememberMirrorState
 import org.jetbrains.compose.swing.runSwingTest
 import org.jetbrains.compose.swing.setContent
@@ -30,7 +37,9 @@ import org.jetbrains.compose.swing.style.SwingStyle
 import org.jetbrains.compose.swing.style.TestLabelKind
 import org.jetbrains.compose.swing.style.foreground
 import org.jetbrains.compose.swing.style.styleable
+import java.awt.BorderLayout
 import java.awt.Color
+import java.awt.Component
 import javax.swing.JLabel
 import javax.swing.JPanel
 import kotlin.test.Test
@@ -161,7 +170,7 @@ class SwingFrameClockOutOfTurnFrameTest {
     }
 
     @Test
-    fun aSettlementAskedWhileRestylesAreResolvedLeavesTheRestQueued() = runSwingTest {
+    fun aSetterThatRequestsSettlementStillUpdatesBothLabels() = runSwingTest {
         var color by mutableStateOf(Color.GREEN)
         val composition = JPanel()
         val recomposer = SwingRecomposer.create(composition)
@@ -170,7 +179,6 @@ class SwingFrameClockOutOfTurnFrameTest {
             mounted =
                 composition.setContent(parent = recomposer.compositionContext) {
                     Panel(style = SwingStyle<ContainerStyleScope> { foreground(color) }) {
-                        // Each label reports its restyle, which asks for a settlement while the others still wait.
                         repeat(2) {
                             val mirror = rememberMirrorState("declared")
                             SwingNode(
@@ -198,7 +206,63 @@ class SwingFrameClockOutOfTurnFrameTest {
             val labels = listOf(panel.getComponent(0) as JLabel, panel.getComponent(1) as JLabel)
             color = Color.RED
 
-            awaitUntil("every label is restyled") { labels.all { it.foreground == Color.RED } }
+            Snapshot.sendApplyNotifications()
+            assertEquals(listOf(Color.RED, Color.RED), labels.map { it.foreground })
+        } finally {
+            mounted?.dispose()
+            recomposer.dispose()
+        }
+    }
+
+    @Test
+    fun aReportDuringSnapshotDeliverySettlesAfterTheOtherCallback() = runSwingTest {
+        val host = JPanel()
+        val recomposer = SwingRecomposer.create(host)
+        val fire = mutableStateOf(false)
+        var caption by mutableStateOf("before")
+        var captionDuringDelivery: String? = null
+        var regionDuringDelivery: String? = null
+        var mounted: DisposableHandle? = null
+        try {
+            mounted =
+                host.setContent(parent = recomposer.compositionContext) {
+                    SwingNode(factory = { JPanel(BorderLayout()) }) {
+                        val mirror = rememberMirrorState("declared")
+                        val report: Component.() -> Unit =
+                            remember(mirror) {
+                                {
+                                    if (fire.value) mirror.report("reported") { caption = "after" }
+                                }
+                            }
+                        val readCaption: Component.() -> Unit =
+                            remember {
+                                {
+                                    if (fire.value) {
+                                        captionDuringDelivery = (this as JLabel).text
+                                        regionDuringDelivery =
+                                            (parent.layout as BorderLayout).getConstraints(this) as? String
+                                    }
+                                }
+                            }
+                        SwingNode(
+                            factory = { JLabel() },
+                            modifier = SwingModifier then SettlementObserver(report),
+                            update = { declare("declared", mirror, JLabel::getToolTipText, JLabel::setToolTipText) },
+                        )
+                        val region = if (caption == "before") BorderLayout.WEST else BorderLayout.SOUTH
+                        VirtualSwingNode(SwingModifier.layoutConstraint(region)) {
+                            Label(caption, modifier = SwingModifier then SettlementObserver(readCaption))
+                        }
+                    }
+                }
+
+            Snapshot.withMutableSnapshot { fire.value = true }
+
+            assertEquals("before", captionDuringDelivery)
+            assertEquals(BorderLayout.WEST, regionDuringDelivery)
+            val panel = host.components.filterIsInstance<JPanel>().single()
+            val label = (panel.layout as BorderLayout).getLayoutComponent(BorderLayout.SOUTH) as JLabel
+            assertEquals("after", label.text)
         } finally {
             mounted?.dispose()
             recomposer.dispose()
@@ -224,5 +288,26 @@ class SwingFrameClockOutOfTurnFrameTest {
 
     private companion object {
         val SETTLE_TIMEOUT = 10.seconds
+    }
+}
+
+private data class SettlementObserver(
+    private val callback: Component.() -> Unit,
+) : SwingModifier.NodeElement<Component, SettlementObserver.Node>() {
+    override val targetType: Class<Component> get() = Component::class.java
+
+    override fun create(): Node = Node(callback)
+
+    override fun update(node: Node) {
+        node.callback = callback
+    }
+
+    class Node(
+        var callback: Component.() -> Unit,
+    ) : SwingModifier.ComponentNode<Component>(),
+        ObserverModifierNode {
+        override fun onAttach() = onObservedReadsChanged()
+
+        override fun onObservedReadsChanged() = observeReads { component.callback() }
     }
 }

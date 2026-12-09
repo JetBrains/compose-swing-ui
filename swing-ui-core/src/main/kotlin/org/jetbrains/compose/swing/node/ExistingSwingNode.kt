@@ -13,7 +13,6 @@ import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.annotations.SwingComposable
 import org.jetbrains.compose.swing.layout.ChildPlacement
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.modifier.applyCompositionLocalMap
 import org.jetbrains.compose.swing.modifier.applyModifier
 import org.jetbrains.compose.swing.modifier.materialize
 import java.awt.Component
@@ -82,7 +81,7 @@ public inline fun <reified P : Component, R : Component, reified T : R> Existing
         factory = { ExistingNodeHolder(P::class.java, T::class.java, declaringCallState, claim) },
         update = {
             val updater = SwingNodeUpdater(this)
-            updater.applyCompositionLocalMap(localMap)
+            set(localMap) { compositionLocalMap = it }
             updater.update()
             updater.applyModifier(materialized)
         },
@@ -126,7 +125,7 @@ public inline fun <reified P : Component, R : Component, reified T : R> Existing
         update = {
             set(childPlacement) { this.childPlacement = it }
             val updater = SwingNodeUpdater(this)
-            updater.applyCompositionLocalMap(localMap)
+            set(localMap) { compositionLocalMap = it }
             updater.update()
             updater.applyModifier(materialized)
         },

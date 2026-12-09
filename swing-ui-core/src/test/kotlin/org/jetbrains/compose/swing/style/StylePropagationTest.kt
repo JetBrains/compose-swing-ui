@@ -2,11 +2,13 @@
 package org.jetbrains.compose.swing.style
 
 import androidx.compose.runtime.CompositionContext
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.Layer
 import org.jetbrains.compose.swing.components.layout.Panel
@@ -36,7 +38,6 @@ import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.UIManager
 import kotlin.test.Test
-import kotlin.test.assertNotEquals
 
 /**
  * A nested style reaches what is composed inside the component that provides it. A style that reads a state reaches
@@ -309,20 +310,45 @@ class StylePropagationTest {
         }
 
     @Test
-    fun anExplicitlyParentedSubcompositionStartsAChainOfItsOwn() = runComposeSwingTest {
+    fun aNestedCompositionKeepsItsProviderLocalsAndItsOwnStyles() = runComposeSwingTest {
         lateinit var parentContext: CompositionContext
+        val local = staticCompositionLocalOf { "default" }
+        var provided by mutableStateOf("initial")
+        val leaf = SwingStyle<ProbeScope> { ProbeSecond.provide(local.currentValue) }
         setContent {
-            Panel(style = { provideNestedStyle(Labels) { background(Color.CYAN) } }) {
-                parentContext = rememberCompositionContext()
+            CompositionLocalProvider(local provides provided) {
+                ProbeContainer(null, {
+                    InheritedFirst.provide("inherited")
+                    provideNestedStyle(Probes) { ProbeThird.provide("provided") }
+                }) {
+                    parentContext = rememberCompositionContext()
+                    ProbeLeaf("same composition", leaf, NestedProbe)
+                    ProbeContainer("nested host", SwingStyle) {}
+                }
             }
         }
-        val child = JPanel()
-        val handle = child.setContent(parent = parentContext) { Label("nested") }
+        val host = onProbe("nested host").fetch()
+        val handle =
+            host.setContent(parent = parentContext) {
+                ProbeLeaf("nested composition", leaf, NestedProbe)
+            }
 
         try {
             awaitIdle()
-            val label = child.getComponent(0) as JLabel
-            assertNotEquals(Color.CYAN, label.background, "a subcomposition with an explicit parent takes no style")
+            onProbe("same composition")
+                .assertProperty("inherited") { first }
+                .assertProperty("initial") { second }
+                .assertProperty("provided") { third }
+            onProbe("nested composition")
+                .assertProperty(PROBE_OWN_VALUE) { first }
+                .assertProperty("initial") { second }
+                .assertProperty(PROBE_OWN_VALUE) { third }
+
+            provided = "updated"
+            awaitIdle()
+
+            onProbe("same composition").assertProperty("updated") { second }
+            onProbe("nested composition").assertProperty("initial") { second }
         } finally {
             handle.dispose()
         }

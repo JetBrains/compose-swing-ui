@@ -11,6 +11,7 @@ import androidx.lifecycle.LifecycleRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Job
@@ -694,7 +695,8 @@ internal class ComposeSwingTestImpl(
         root.setLifecycleOwner(lifecycleOwner)
         root.addNotify()
         dispatchThread.setUncaughtExceptionHandler { _, failure -> recordUncaughtFailure(failure) }
-        scope.launch {
+        // The runner invalidates any content already mounted when it starts.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 recomposer.runRecomposeAndApplyChanges()
             } catch (cancellation: CancellationException) {

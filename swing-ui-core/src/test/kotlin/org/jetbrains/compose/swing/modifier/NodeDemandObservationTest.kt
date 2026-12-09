@@ -1,7 +1,9 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.modifier
 
+import androidx.compose.runtime.ReusableContentHost
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import org.jetbrains.compose.swing.modifier.listener.propertyChangeListener
 import org.jetbrains.compose.swing.node.SwingComponentNode
@@ -140,6 +142,44 @@ class NodeDemandObservationTest {
     }
 
     @Test
+    fun demandQueuedOnDetachSettlesBeforeParkingReleasesTheComponent() = runComposeSwingTest {
+        val active = mutableStateOf(true)
+        var demand = false
+        lateinit var provider: DemandInvalidator.Node
+        lateinit var label: ObservingLabel
+        var textAtRelease: String? = null
+        setContent {
+            SwingNode(factory = ::JPanel, modifier = DemandInvalidator { provider = it }) {
+                SwingNode(
+                    factory = { ObservingLabel().apply { text = "dormant" } },
+                    modifier = ObservedDemand { demand },
+                )
+            }
+            ReusableContentHost(active = active.value) {
+                SwingNode(
+                    factory = ::JPanel,
+                    modifier =
+                        DemandInvalidator(
+                            onDetach = {
+                                demand = true
+                                provider.invalidateBelow()
+                            },
+                        ),
+                    onRelease = { textAtRelease = label.text },
+                )
+            }
+        }
+        awaitIdle()
+        label = onNodeOfType<ObservingLabel>().fetch()
+        assertEquals("dormant", label.text)
+
+        active.value = false
+        awaitIdle()
+
+        assertEquals("attached", textAtRelease)
+    }
+
+    @Test
     fun demandQueuedByAPropertyListenerSettlesBeforeInvalidationReturns() = runComposeSwingTest {
         var demand = false
         lateinit var provider: NameProvider.Node
@@ -204,8 +244,8 @@ class NodeDemandObservationTest {
         }
         awaitIdle()
         val label = onNodeOfType<ObservingLabel>()
-        val parentPanel = label.onParent()
-        val siblingPanel = parentPanel.onSibling()
+        val parentPanelNode = label.onParent()
+        val siblingPanel = parentPanelNode.onSibling()
         label.assertTextEquals("dormant")
         enabledDuringDemand.clear()
 
@@ -214,7 +254,7 @@ class NodeDemandObservationTest {
         parent.invalidateProperties()
 
         siblingPanel.assert(SwingMatcher.hasName("updated"))
-        parentPanel.assertIsEnabled()
+        parentPanelNode.assertIsEnabled()
         label.assertTextEquals("attached")
         assertEquals(listOf(true), enabledDuringDemand)
     }
@@ -246,15 +286,20 @@ private val PanelName =
     ComponentPropertyDescriptor<JPanel, String?>("name", { it.name }, { panel, value -> panel.name = value })
 
 private data class DemandInvalidator(
-    val onCreate: (Node) -> Unit,
+    val onDetach: () -> Unit = {},
+    val onCreate: (Node) -> Unit = {},
 ) : SwingModifier.NodeElement<Component, DemandInvalidator.Node>() {
     override val targetType: Class<Component> get() = Component::class.java
 
-    override fun create(): Node = Node().also(onCreate)
+    override fun create(): Node = Node(onDetach).also(onCreate)
 
     override fun update(node: Node) = Unit
 
-    class Node : SwingModifier.ComponentNode<Component>()
+    class Node(
+        private val onDetached: () -> Unit,
+    ) : SwingModifier.ComponentNode<Component>() {
+        override fun onDetach() = onDetached()
+    }
 }
 
 private fun SwingComponentNode<*>.text(): String? = (component as JLabel).text

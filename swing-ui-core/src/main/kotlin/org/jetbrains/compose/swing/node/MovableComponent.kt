@@ -13,7 +13,6 @@ import kotlinx.coroutines.Job
 import org.jetbrains.compose.swing.annotations.SwingComposable
 import org.jetbrains.compose.swing.core.checkEventDispatchThread
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.modifier.applyCompositionLocalMap
 import org.jetbrains.compose.swing.modifier.applyModifier
 import org.jetbrains.compose.swing.modifier.materialize
 import org.jetbrains.compose.swing.util.Key
@@ -69,7 +68,7 @@ public class MovableComponent internal constructor(
                 factory = { CallerComponentNodeHolder(component, this@MovableComponent) },
                 update = {
                     val updater = SwingNodeUpdater(this)
-                    updater.applyCompositionLocalMap(localMap)
+                    set(localMap) { compositionLocalMap = it }
                     updater.applyModifier(materialized)
                 },
             )

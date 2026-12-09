@@ -15,7 +15,8 @@ import java.awt.Component
 /** The slots retained by a component while its modifier contributes properties. */
 internal class StyleableProperties : ComponentPropertyScope {
     private val slots = Slots()
-    private var dirty = false
+    var isDirty = false
+        private set
     private var resolving = false
     private var state: SwingModifierState? = null
     private var component: Component? = null
@@ -23,27 +24,32 @@ internal class StyleableProperties : ComponentPropertyScope {
     private var writer: PropertyInfo.Writer? = null
 
     fun invalidate() {
-        dirty = true
+        isDirty = true
+    }
+
+    fun invalidateFromContributor() {
+        check(collectingNode == null) { "Call invalidateProperties after applyProperties returns" }
+        invalidate()
     }
 
     fun resolve(
         state: SwingModifierState,
         holder: SwingNodeHolder<*>,
     ) {
-        if (resolving || !dirty) return
+        if (resolving || !isDirty) return
         val diagnostics = holder.owner?.diagnostics
         resolving = true
         var finished = false
         try {
-            while (dirty) {
-                dirty = false
+            while (isDirty) {
+                isDirty = false
                 resolveOnce(state, holder, diagnostics)
             }
             finished = true
         } finally {
             resolving = false
             // A failed resolve leaves its remaining writes undone, so the next one must run them.
-            if (!finished) dirty = true
+            if (!finished) isDirty = true
         }
     }
 
@@ -83,11 +89,16 @@ internal class StyleableProperties : ComponentPropertyScope {
         if (diagnostics != null) writer = PropertyInfo.Writer(record, checkNotNull(component))
         collectingNode = node
         try {
-            node.requireOwner().snapshotObserver.observeReads(
-                node,
-                OnPropertyReadChanged,
-                { with(node) { applyProperties() } },
-            )
+            if (node is PropertyElement.Node) {
+                // A descriptor declaration holds a constant value, so it reads no observable state.
+                Snapshot.withoutReadObservation { with(node) { applyProperties() } }
+            } else {
+                node.requireOwner().snapshotObserver.observeReadsIgnoringLocalMap(
+                    node,
+                    OnPropertyReadChanged,
+                    { with(node) { applyProperties() } },
+                )
+            }
         } finally {
             collectingNode = null
             writer = null
@@ -109,8 +120,10 @@ internal class StyleableProperties : ComponentPropertyScope {
 }
 
 private val OnPropertyReadChanged: (SwingModifier.Node) -> Unit = { node ->
-    val holder = checkNotNull(node.holder)
-    checkNotNull(holder.modifierState).invalidateProperties(holder)
+    node.holder?.let { holder ->
+        checkNotNull(holder.modifierState).propertySlots().invalidate()
+        holder.owner?.onRequestPropertyUpdate(holder)
+    }
 }
 
 private class Slots : ArrayList<Slot<*>>(1) {

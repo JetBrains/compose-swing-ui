@@ -178,7 +178,7 @@ What each callback of the pair is for (see [Node lifecycle](MODIFIERS.md#node-li
 
 - `NodeElement.create()` builds the node;
 - `ComponentNode.onAttach()` - **register here** what the node adds to the component;
-- `NodeElement.update(node)` - **store the new value here**. A composition local read here runs it again (see [Node capabilities](MODIFIERS.md#node-capabilities));
+- `NodeElement.update(node)` - **store the new value here**. Read a composition local where the node produces output. See [Node capabilities](MODIFIERS.md#node-capabilities).
 - `ComponentNode.onReset()` - **drop state tied to the old content here**;
 - `ComponentNode.onDetach()` - **remove here** what `onAttach` registered.
 
@@ -326,7 +326,7 @@ Type the `style` parameter as `SwingStyle<S>` with the component's own scope `S`
 
 A kind whose scope reads a value the component owns - whether it is playing, checked or selected - takes that value as its state type `T`. Pass it to `styleable` as the `state` argument, and read it in the scope. The holder's type is the kind's `T`. For a `Boolean`, use `T = Boolean` and pass `playing`.
 
-Changing the plain `playing` input recomposes the caller and runs the style again, even if the style does not read `isPlaying`. For updates without recomposition, pass a remembered snapshot-state holder as `T` and read its value inside the style. A change to snapshot state runs only the styles that read it.
+Changing the plain `playing` input recomposes the caller and runs the style again, even if the style does not read `isPlaying`. For updates without recomposition, use a remembered snapshot-state holder as `T` and read its value inside the style. See [When a style runs](#when-a-style-runs).
 
 <!--- INCLUDE .*styles-05.*
 import androidx.compose.runtime.Composable
@@ -434,7 +434,7 @@ CheckBox(
 
 <!--- CLEAR -->
 
-`checked { }` is available in `CheckableStyleScope` and `selected { }` in `SelectableStyleScope`. Each is named after the parameter the composable takes. The value is the one the caller declared, never the widget's own `isSelected`: a click the caller declines changes nothing, and no style runs for it. Changing the declared Boolean input recomposes the caller and runs the component's style again, even if it does not read `isChecked` or `isSelected`. Snapshot state read inside a style updates only the styles that read it, without recomposition.
+`checked { }` is available in `CheckableStyleScope` and `selected { }` in `SelectableStyleScope`. Each is named after the parameter the composable takes. The value is the one the caller declared, never the widget's own `isSelected`: a click the caller declines changes nothing, and no style runs for it. Changing the declared Boolean input recomposes the caller and runs the component's style again, even if it does not read `isChecked` or `isSelected`. A state block also follows snapshot values it reads while it runs.
 
 A block also works in a nested style, and it runs with the state of the descendant that applies it, not the provider's. This style bolds only the boxes that are checked:
 
@@ -551,15 +551,11 @@ A style reaches everything composed inside the component that declares it, as in
 
 ## When a style runs
 
-A style runs again, and only then, when:
+A style runs when the component attaches or when its declaration changes. A declaration is equal when its kind and state instance are the same and its style is equal. Keep an equal style across recompositions with a top-level `val` or `remember`.
 
-- the component attaches;
-- the component declares an unequal style, a different `style` instance, a different kind or a different state holder, on a later pass;
-- a snapshot state the style reads changes, including the styles, keys and locals a styled ancestor publishes, or a dynamic composition local the style reads through `currentValue`;
-- the component, or a component above it, moves under another parent, or a style is added above it;
-- a static composition local where the component was declared changes its value, or a local starts or stops being provided there. A modifier that reads composition locals follows the same rule: see [Node capabilities](MODIFIERS.md#node-capabilities).
+Styles also run when an ancestor they rely on changes, when their provider context changes, or when they move under another parent. A change to snapshot state read inside a style runs that style without recomposition. This includes dynamic composition locals read through `currentValue`. A change to where the component's locals are provided, or a change to a static local there, updates the style as well. A nested block reads the locals of its provider.
 
-A recomposition that declares an equal style does not run it, and neither does a frame. Two styles are equal when the same `kind` and the same state instance come with an equal `style`. A style that is not equal runs again. An unchanged property can still be written when an earlier setter changes it: with `width(w)` followed by `size(d)`, a change to `width` is followed by the same `size(d)` write, so the later declaration still wins. Setters must accept a repeated value. To keep a style equal across recompositions, keep it in a top-level `val` or `remember` it. Read snapshot state inside the style to update it without recomposition or a new style instance. The `Player` example instead takes a plain Boolean input: changing it recomposes the caller and runs the style again, even when the style instance is unchanged and does not read `isPlaying`.
+Property precedence follows declaration order after every update. An unchanged property can still need a write when an earlier setter changes it. For example, `size(d)` after `width(w)` still sets the final size when `w` changes. Setters must accept a repeated value.
 
 ## Restore
 

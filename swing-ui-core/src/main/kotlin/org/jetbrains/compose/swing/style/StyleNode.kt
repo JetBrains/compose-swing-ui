@@ -1,7 +1,6 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.style
 
-import androidx.compose.runtime.CompositionLocalMap
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
@@ -22,11 +21,11 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.handDeclaredNodes
 import org.jetbrains.compose.swing.modifier.runDetachLifecycleReportingCallbackFailure
 import org.jetbrains.compose.swing.modifier.updateModifierNodes
+import org.jetbrains.compose.swing.node.CompositionLocalConsumerModifierNode
 import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.node.checkParentElementsAccepted
 import org.jetbrains.compose.swing.node.invalidateBelow
 import org.jetbrains.compose.swing.node.invalidateDemandBelow
-import org.jetbrains.compose.swing.node.observeReads
 import org.jetbrains.compose.swing.util.fastFirstOrNull
 import org.jetbrains.compose.swing.util.fastForEach
 import org.jetbrains.compose.swing.util.fastForEachReversed
@@ -55,18 +54,16 @@ internal class StyleElement<S : ComponentStyleScope, T>(
     override fun needsNode(): Boolean =
         this === UnstyledComponent.element || style !== SwingStyle || !kind.defaultAppliesOnlyNestedStyles
 
-    override fun create(): StyleNode = StyleNode(kind)
+    override fun create(): StyleNode = StyleNode()
 
     override fun reuse(
         node: StyleNode,
         next: SwingModifier.NodeElement<*, *>,
-    ): Boolean = !node.isStale && super.reuse(node, next)
+    ): Boolean = !node.resolutionFailed && super.reuse(node, next)
 
     override fun update(node: StyleNode) {
-        node.resolve(this)
+        node.update(this)
     }
-
-    override fun updateAndInvalidate(node: StyleNode): Boolean = node.resolve(this)
 
     /**
      * Runs the styles provided for [AllComponents] where this is the component's first declaration, then [kind]'s
@@ -99,21 +96,13 @@ internal class StyleElement<S : ComponentStyleScope, T>(
         31 * (31 * System.identityHashCode(kind) + style.hashCode()) + System.identityHashCode(state)
 }
 
-/**
- * Resolves a component's style into property contributions and parent-layout declarations.
- *
- * A resolve with a style to run or a providing ancestor to read runs inside the node's observed reads, so a
- * snapshot state the style reads, including what a providing ancestor provides, resolves it again. A resolve that
- * can collect nothing builds and observes nothing.
- *
- * The node holds the nested blocks and style locals its last resolve provided to its descendants.
- */
-internal class StyleNode(
-    private var kind: SwingStyleKind<*, *>,
-) : SwingModifier.ComponentNode<Component>() {
+/** Resolves styles and provides their declarations to the component and its descendants. */
+internal class StyleNode :
+    SwingModifier.ComponentNode<Component>(),
+    CompositionLocalConsumerModifierNode {
     internal var previousStyle: StyleNode? = null
         set(value) {
-            if ((field == null) != (value == null)) isStale = true
+            if ((field == null) != (value == null)) markDirty()
             field = value
         }
     internal var nextStyle: StyleNode? = null
@@ -130,37 +119,22 @@ internal class StyleNode(
         block: (retrying: Boolean) -> R,
     ): R = (if (nodeType === ParentLayoutNodeType) layoutWrites else componentWrites).write(block)
 
-    /**
-     * Whether the last resolve read a composition local through the style. A replaced local map refreshes only
-     * such a node: a change of a dynamic local the node reads already resolves it again through its observed reads.
-     */
-    internal var readsLocal = false
+    private var element: StyleElement<*, *>? = null
+
+    var needsResolution = false
         private set
 
-    override val refreshesOnLocalMap: Boolean get() = readsLocal
-
-    override val holdsLocalConsumers: Boolean
-        get() = readsLocal || componentReadsLocals || layoutRefreshesOnLocalMap
-
-    private val componentReadsLocals: Boolean
-        get() {
-            val records = holder?.modifierState?.records ?: return false
-            return records.fastFirstOrNull {
-                it.isStandingFor(ComponentNodeType, this) && it.node.refreshesOnLocalMap
-            } != null
-        }
-
-    /** Whether a change to an observed input invalidated the last resolution. */
-    internal var isStale = false
+    var resolutionFailed = false
         private set
 
-    /** Records that the style reads a composition local on the resolve running. */
-    fun readLocal() {
-        readsLocal = true
+    fun markDirty() {
+        needsResolution = true
     }
 
-    /** Whether the last resolve ran under observed reads, so a resolve that reads nothing clears them once. */
-    private var observed = false
+    fun update(element: StyleElement<*, *>) {
+        this.element = element
+        markDirty()
+    }
 
     /** Whether the last resolve provided a nested style key or set a style local. Read without observation. */
     internal val providesStyles: Boolean
@@ -170,7 +144,7 @@ internal class StyleNode(
             }
 
     internal val canBecomeDormant: Boolean
-        get() = ownStyle?.let { it.style === SwingStyle && it.kind.defaultAppliesOnlyNestedStyles } == true
+        get() = element?.let { it.style === SwingStyle && it.kind.defaultAppliesOnlyNestedStyles } == true
 
     /** The parent-layout values declared by the last layout reconciliation. */
     internal var declaredLayout: List<ParentLayoutElement> = emptyList()
@@ -208,15 +182,6 @@ internal class StyleNode(
                     }
                 }.orEmpty()
 
-    /** Whether a layout slot's node reads composition locals. */
-    internal val layoutRefreshesOnLocalMap: Boolean
-        get() {
-            val records = holder?.modifierState?.records ?: return false
-            return records.fastFirstOrNull {
-                it.isStandingFor(ParentLayoutNodeType, this) && it.node.refreshesOnLocalMap
-            } != null
-        }
-
     /** The style element of the last resolve. */
     private var ownStyle: StyleElement<*, *>? = null
 
@@ -232,44 +197,31 @@ internal class StyleNode(
     /** The value descendants observe; null until this node first publishes a nested style or local. */
     private var publication: MutableState<ProvidedStyles>? = null
 
-    /** The local map is observed only by styles that read a local from this node's context. */
-    private var localMapState: MutableState<CompositionLocalMap>? = null
-
-    /**
-     * The composition locals at this node, observed when a nested style reads them. The first read uses the
-     * holder's current map; writes update the observed map only after that first read.
-     */
-    var localMap: CompositionLocalMap
-        get() {
-            val map =
-                localMapState ?: mutableStateOf(checkNotNull(holder).compositionLocalMap).also { localMapState = it }
-            return map.value
-        }
-        set(value) {
-            localMapState?.value = value
-        }
-
     /** The nested blocks and locals this node provides, read as a descendant resolves. */
     val providedStyles: ProvidedStyles get() = publication?.value ?: ProvidedStyles.Empty
 
-    /** Resolves [element] against the component's style providers and observed inputs. */
-    fun resolve(element: StyleElement<*, *>): Boolean {
+    /** Resolves this declaration before its property nodes contribute in modifier order. */
+    fun resolveContribution() {
+        val element = element?.takeIf { needsResolution && isAttached } ?: return
         val holder = checkNotNull(holder) { "Node is not attached" }
-        kind = element.kind
-        val owner = checkNotNull(holder.owner) { "Node is not attached to a composition" }
-        if (!isStale && !readsLocal && element == ownStyle) return false
-        readsLocal = false
-        observed = true
-        val collected = collectObserved(owner.styleCollector, element, holder)
-        isStale = false
-        ownStyle = null
-        return try {
-            Snapshot.withoutReadObservation {
-                applyCollected(element, collected, publication?.value ?: ProvidedStyles.Empty)
+        val owner = requireOwner()
+        needsResolution = false
+        val failure =
+            collectFailure(null) {
+                val collected = collectObserved(owner.styleCollector, element, holder)
+                try {
+                    Snapshot.withoutReadObservation {
+                        val previous = publication?.value ?: ProvidedStyles.Empty
+                        ownStyle = null
+                        val invalidates = applyCollected(element, collected, previous)
+                        if (invalidates) holder.handDeclaredNodes()
+                    }
+                } finally {
+                    collected.release()
+                }
             }
-        } finally {
-            collected.release()
-        }
+        resolutionFailed = failure != null
+        failure?.let { throw it }
     }
 
     /**
@@ -297,6 +249,7 @@ internal class StyleNode(
             }
         } else if (state.value !== provides) {
             state.value = provides
+            requireOwner().onStylePublicationChanged()
         }
         val after = provides !== ProvidedStyles.Empty
         // Descendants that resolved before this node published anything, or AllComponents, have not observed it yet.
@@ -312,12 +265,6 @@ internal class StyleNode(
         val records = holder?.modifierState?.records ?: return
         records.fastForEach { if (it.isStandingFor(ComponentNodeType, this)) it.node.reset() }
         records.fastForEach { if (it.isStandingFor(ParentLayoutNodeType, this)) it.node.reset() }
-    }
-
-    /** Marks this style stale and, when requested, resolves it against its current ancestors. */
-    fun restyle(replay: Boolean = true) {
-        isStale = true
-        if (replay && isAttached) holder?.modifierState?.refreshLocalConsumer(this)
     }
 
     /**
@@ -365,7 +312,9 @@ internal class StyleNode(
         }
         declaredLayout = emptyList()
         records?.clear(ParentLayoutNodeType, this)
-        observed = false
+        element = null
+        needsResolution = false
+        resolutionFailed = false
         // Clears what this node provided, so every descendant that read it resolves again.
         failure =
             collectFailure(failure) {
@@ -424,27 +373,33 @@ private fun List<NodeRecord<*, *>>.attachedLayoutNodes(style: StyleNode): List<N
     return departing
 }
 
-/** Collects [element] with [collector], recording the reads so a change of one resolves it again. */
+/** Reads only the inputs used by this declaration. The component invalidates its own local map directly. */
 private fun StyleNode.collectObserved(
     collector: StyleCollector,
     element: StyleElement<*, *>,
     holder: SwingNodeHolder<*>,
 ): StyleCollection {
-    var collected: StyleCollection? = null
-    // From the publisher above, so a provider never receives its own nested styles.
-    observeReads(OnStyleReadChanged) { collected = collector.collect(this, element, holder.publisherAbove) }
-    return checkNotNull(collected) { "The observed collect did not run" }
+    var result: StyleCollection? = null
+    requireOwner().snapshotObserver.observeReadsIgnoringLocalMap(
+        this,
+        OnStyleReadChanged,
+        { result = collector.collect(this, element, holder.publisherAbove) },
+    )
+    return checkNotNull(result)
 }
 
 /** The one callback every observed style resolve shares, so the observer keeps a single scope map for them. */
 private val OnStyleReadChanged: (StyleNode) -> Unit = { node ->
-    node.restyle(replay = false)
-    val holder = node.holder
-    val owner = holder?.owner
-    if (holder != null && owner != null && holder.modifierState?.finished != false) {
-        owner.onRequestPropertyUpdate(holder)
-    } else {
-        node.restyle()
+    if (node.isAttached) {
+        node.markDirty()
+        val holder = checkNotNull(node.holder)
+        val state = holder.modifierState
+        // A failure leaves its batch running, so a request waits for a batch end that never comes.
+        if (state != null && (!state.finished || node.resolutionFailed)) {
+            state.updateProperties(holder) {}
+        } else {
+            holder.owner?.onRequestPropertyUpdate(holder)
+        }
     }
 }
 
@@ -461,10 +416,11 @@ internal class ProvidedStyles private constructor(
          * Publishes [nested] and [locals], reusing [previous]'s state for retained keys and updating their styles.
          * Returns [previous] when its keys and locals are unchanged, or [Empty] when both inputs are empty.
          */
-        fun of(
+        inline fun of(
             nested: Map<NestedStyleKey<*>, List<SwingStyle<ComponentStyleScope>>>,
             locals: Map<PropertySlotKey, ProvidedLocal>,
             previous: ProvidedStyles,
+            onBlockChange: () -> Unit,
         ): ProvidedStyles {
             if (nested.isEmpty() && locals.isEmpty()) return Empty
             val sameKeys = previous.nested.keys == nested.keys
@@ -477,7 +433,10 @@ internal class ProvidedStyles private constructor(
                 }
             for ((key, styles) in nested) {
                 val state = blocks.getValue(key)
-                if (state.value != styles) state.value = styles.toList()
+                if (state.value != styles) {
+                    state.value = styles.toList()
+                    onBlockChange()
+                }
             }
             return if (sameKeys && sameLocals) {
                 previous
@@ -492,30 +451,29 @@ internal class ProvidedStyles private constructor(
  * Applies collected property and layout declarations before publishing styles to descendants.
  *
  * @param element the declaration to retain after a successful apply.
- * @param collected the resolved declarations, or `null` when no style ran.
+ * @param collected the resolved declarations.
  * @param previous the previously published styles whose unchanged values may be retained.
  */
 private fun StyleNode.applyCollected(
     element: StyleElement<*, *>,
-    collected: StyleCollection?,
+    collected: StyleCollection,
     previous: ProvidedStyles,
 ): Boolean {
     val holder = checkNotNull(holder)
     val state = checkNotNull(holder.modifierState)
-    val properties = collected?.properties.orEmpty()
-    val layoutElements = collected?.layoutElements.orEmpty()
+    val properties = collected.properties
+    val layoutElements = collected.layoutElements
     var invalidates = holder.updateModifierNodes(properties, this, ComponentNodeType).needsDeclaredNodes
+    if (properties.isNotEmpty()) state.invalidatePropertyOrder()
     val declaresLayout =
         declaredLayout.isNotEmpty() ||
             layoutElements.isNotEmpty() ||
             ParentLayoutNodeType.hasRecords(state.records, this)
     if (declaresLayout && declareLayout(holder, layoutElements)) invalidates = true
     val provides =
-        if (collected == null) {
-            ProvidedStyles.Empty
-        } else {
-            ProvidedStyles.of(collected.nested, collected.locals, previous)
+        ProvidedStyles.of(collected.nested, collected.locals, previous) {
+            requireOwner().onStylePublicationChanged()
         }
-    updateProvidedStyles(element, collected?.scope, provides)
+    updateProvidedStyles(element, collected.scope, provides)
     return invalidates
 }

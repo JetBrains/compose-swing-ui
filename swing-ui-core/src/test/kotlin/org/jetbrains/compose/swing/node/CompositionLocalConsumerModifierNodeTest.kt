@@ -3,6 +3,7 @@ package org.jetbrains.compose.swing.node
 
 import androidx.compose.runtime.CompositionLocal
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,8 +28,13 @@ import org.jetbrains.compose.swing.test.SwingMatcher
 import org.jetbrains.compose.swing.test.interaction.assertIsOfType
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.interaction.onParent
+import org.jetbrains.compose.swing.test.onAllNodesOfType
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
+import org.junit.jupiter.api.Named
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 import java.awt.Component
 import java.awt.Container
 import java.awt.Dimension
@@ -48,46 +54,39 @@ private val LocalDynamic = compositionLocalOf { "default" }
 
 private val LocalStatic = staticCompositionLocalOf { "default" }
 
-/** Restores the name it found unless [restores] is false, for a node writing over a property element that does. */
-private class NameFromLocalNode(
-    val local: CompositionLocal<String>,
-    private val restores: Boolean,
-) : SwingModifier.ComponentNode<Component>(),
-    CompositionLocalConsumerModifierNode {
-    private var original: String? = null
-
-    override fun onAttach() {
-        original = component.name
-    }
-
-    override fun onDetach() {
-        if (restores) component.name = original
-    }
-}
-
-private class NameFromLocalElement(
+/** Reads the local only in lifecycle callbacks. */
+private data class LifecycleLocalElement(
     private val local: CompositionLocal<String>,
-    private val onCreate: (NameFromLocalNode) -> Unit = {},
-) : SwingModifier.NodeElement<Component, NameFromLocalNode>() {
-    override val name: String get() = "name"
-
+) : SwingModifier.NodeElement<JLabel, LifecycleLocalElement.Node>() {
     override val declaredValues: Map<String, Any?> get() = mapOf("local" to local)
 
-    override val targetType: Class<Component> get() = Component::class.java
+    override val targetType: Class<JLabel> get() = JLabel::class.java
 
-    override fun create(): NameFromLocalNode = NameFromLocalNode(local, restores = true).also(onCreate)
+    override fun create(): Node = Node(local)
 
-    override fun update(node: NameFromLocalNode) {
-        node.component.name = node.currentValueOf(node.local)
+    override fun update(node: Node) {
+        node.component.name = node.currentValueOf(local)
     }
 
-    override fun equals(other: Any?): Boolean = other is NameFromLocalElement && local === other.local
+    class Node(
+        private val local: CompositionLocal<String>,
+    ) : SwingModifier.ComponentNode<JLabel>(),
+        CompositionLocalConsumerModifierNode {
+        private var originalName: String? = null
+        private var originalToolTip: String? = null
 
-    override fun hashCode(): Int = System.identityHashCode(local)
+        override fun onAttach() {
+            originalName = component.name
+            originalToolTip = component.toolTipText
+            component.toolTipText = currentValueOf(local)
+        }
+
+        override fun onDetach() {
+            component.name = originalName
+            component.toolTipText = originalToolTip
+        }
+    }
 }
-
-private fun SwingModifier.nameFrom(local: CompositionLocal<String>): SwingModifier =
-    this then NameFromLocalElement(local)
 
 private val NameProperty =
     ComponentPropertyDescriptor<Component, String?>("name", { it.name }, { component, value -> component.name = value })
@@ -105,6 +104,7 @@ private class PropertyNameFromLocalNode(
 
 private class PropertyNameFromLocalElement(
     private val local: CompositionLocal<String>,
+    private val onCreate: (PropertyNameFromLocalNode) -> Unit = {},
 ) : SwingModifier.NodeElement<Component, PropertyNameFromLocalNode>() {
     override val name: String get() = "propertyName"
 
@@ -112,7 +112,7 @@ private class PropertyNameFromLocalElement(
 
     override val targetType: Class<Component> get() = Component::class.java
 
-    override fun create(): PropertyNameFromLocalNode = PropertyNameFromLocalNode(local)
+    override fun create(): PropertyNameFromLocalNode = PropertyNameFromLocalNode(local).also(onCreate)
 
     override fun update(node: PropertyNameFromLocalNode): Unit = Unit
 
@@ -122,65 +122,56 @@ private class PropertyNameFromLocalElement(
 }
 
 class CompositionLocalConsumerModifierNodeTest {
-    @Test
-    fun currentValueOfResolvesTheLocalInScopeWhereTheNodeWasDeclared() = runComposeSwingTest {
-        setContent {
-            CompositionLocalProvider(LocalDynamic provides "hello") {
-                Label("", modifier = SwingModifier.nameFrom(LocalDynamic))
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("localKinds")
+    fun aChangedLocalUpdatesPropertiesAndLeavesLifecycleReadsKept(local: ProvidableCompositionLocal<String>) =
+        runComposeSwingTest {
+            var value by mutableStateOf("hello")
+            val element = LifecycleLocalElement(local)
+            setContent {
+                CompositionLocalProvider(local provides value) {
+                    Label("lifecycle", modifier = SwingModifier then element)
+                    Label("property", modifier = SwingModifier then PropertyNameFromLocalElement(local))
+                }
             }
-        }
-        onNodeOfType<JLabel>().assert(SwingMatcher.hasName("hello"))
-    }
+            val propertyLabel = onAllNodesOfType<JLabel>().filterToOne(SwingMatcher.hasText("property"))
+            val lifecycleLabel = onAllNodesOfType<JLabel>().filterToOne(SwingMatcher.hasText("lifecycle"))
+            propertyLabel.assertProperty("hello") { name }
+            lifecycleLabel.assertProperty("hello") { name }.assertProperty("hello") { toolTipText }
 
-    @Test
-    fun aChangedLocalDynamicRunsUpdateAgain() = runComposeSwingTest {
-        var value by mutableStateOf("hello")
-        setContent {
-            CompositionLocalProvider(LocalDynamic provides value) {
-                Label("", modifier = SwingModifier.nameFrom(LocalDynamic))
-            }
-        }
-        value = "changed"
-        awaitIdle()
-        onNodeOfType<JLabel>().assert(SwingMatcher.hasName("changed"))
-    }
+            value = "changed"
+            awaitIdle()
 
-    @Test
-    fun aChangedLocalStaticRunsUpdateAgain() = runComposeSwingTest {
-        var value by mutableStateOf("hello")
-        setContent {
-            CompositionLocalProvider(LocalStatic provides value) {
-                Label("", modifier = SwingModifier.nameFrom(LocalStatic))
-            }
+            propertyLabel.assertProperty("changed") { name }
+            lifecycleLabel.assertProperty("hello") { name }.assertProperty("hello") { toolTipText }
         }
-        value = "changed"
-        awaitIdle()
-        onNodeOfType<JLabel>().assert(SwingMatcher.hasName("changed"))
-    }
 
     @Test
     fun aChangedLocalStaticRefreshesAnActiveConsumerWithoutUpdatingADetachedConsumer() = runComposeSwingTest {
         var value by mutableStateOf("initial")
         var needed by mutableStateOf(true)
-        lateinit var droppedNode: DemandLocalElement.Node
-        val onCreate: (DemandLocalElement.Node) -> Unit = { droppedNode = it }
+        lateinit var detachedNode: DemandLocalElement.Node
+        val onCreate: (DemandLocalElement.Node) -> Unit = { detachedNode = it }
         setContent {
             CompositionLocalProvider(LocalStatic provides value) {
-                Label("", modifier = DemandLocalElement(needed, onCreate).nameFrom(LocalStatic))
+                Label(
+                    "",
+                    modifier = DemandLocalElement(needed, onCreate) then PropertyNameFromLocalElement(LocalStatic),
+                )
             }
         }
-        assertEquals(listOf("initial"), droppedNode.updates)
+        assertEquals(listOf("initial"), detachedNode.updates)
 
         needed = false
         awaitIdle()
-        assertEquals(listOf("initial"), droppedNode.updates)
-        assertFalse(droppedNode.isAttached)
+        assertEquals(listOf("initial"), detachedNode.updates)
+        assertFalse(detachedNode.isAttached)
 
         value = "changed"
         awaitIdle()
         onNodeOfType<JLabel>().assert(SwingMatcher.hasName("changed"))
-        assertFalse(droppedNode.isAttached)
-        assertEquals(listOf("initial"), droppedNode.updates)
+        assertFalse(detachedNode.isAttached)
+        assertEquals(listOf("initial"), detachedNode.updates)
     }
 
     @Test
@@ -261,84 +252,46 @@ class CompositionLocalConsumerModifierNodeTest {
         ) { repaints.contains(Rectangle(0, 0, width, height)) }
     }
 
-    @Test
-    fun aChangedLocalStaticIsWrittenOverTheUpdateBlockWrittenInTheSamePass() = runComposeSwingTest {
-        var value by mutableStateOf("hello")
-        setContent {
-            CompositionLocalProvider(LocalStatic provides value) {
-                SwingNode(
-                    factory = { JLabel() },
-                    modifier = SwingModifier.nameFrom(LocalStatic),
-                    update = { set(value) { name = "update $it" } },
-                )
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("localKinds")
+    fun aChangedLocalLeavesALaterPropertyContributionKept(local: ProvidableCompositionLocal<String>) =
+        runComposeSwingTest {
+            var value by mutableStateOf("hello")
+            var declared by mutableStateOf(true)
+            setContent {
+                CompositionLocalProvider(local provides value) {
+                    Label(
+                        "",
+                        modifier =
+                            if (declared) {
+                                SwingModifier
+                                    .then(PropertyNameFromLocalElement(local))
+                                    .property(NameProperty, "later")
+                            } else {
+                                SwingModifier
+                            },
+                    )
+                }
             }
+            value = "changed"
+            awaitIdle()
+            onNodeOfType<JLabel>().assertProperty("later", "the later contribution stands") { name }
+            declared = false
+            awaitIdle()
+            onNodeOfType<JLabel>().assertProperty(null, "both contributions are released") { name }
         }
-        value = "changed"
-        awaitIdle()
-        onNodeOfType<JLabel>().assertProperty("changed", "the modifier writes after the update block") { name }
-    }
 
     @Test
-    fun aChangedLocalStaticLeavesALaterPropertyContributionStanding() = runComposeSwingTest {
-        var value by mutableStateOf("hello")
-        var declared by mutableStateOf(true)
-        setContent {
-            CompositionLocalProvider(LocalStatic provides value) {
-                Label(
-                    "",
-                    modifier =
-                        if (declared) {
-                            SwingModifier
-                                .then(PropertyNameFromLocalElement(LocalStatic))
-                                .property(NameProperty, "later")
-                        } else {
-                            SwingModifier
-                        },
-                )
-            }
-        }
-        value = "changed"
-        awaitIdle()
-        onNodeOfType<JLabel>().assertProperty("later", "the later contribution stands") { name }
-        declared = false
-        awaitIdle()
-        onNodeOfType<JLabel>().assertProperty(null, "both contributions are released") { name }
-    }
-
-    @Test
-    fun aChangedLocalDynamicLeavesALaterPropertyContributionStanding() = runComposeSwingTest {
-        var value by mutableStateOf("hello")
-        var declared by mutableStateOf(true)
-        setContent {
-            CompositionLocalProvider(LocalDynamic provides value) {
-                Label(
-                    "",
-                    modifier =
-                        if (declared) {
-                            SwingModifier
-                                .then(PropertyNameFromLocalElement(LocalDynamic))
-                                .property(NameProperty, "later")
-                        } else {
-                            SwingModifier
-                        },
-                )
-            }
-        }
-        value = "changed"
-        awaitIdle()
-        onNodeOfType<JLabel>().assertProperty("later", "the later contribution stands") { name }
-        declared = false
-        awaitIdle()
-        onNodeOfType<JLabel>().assertProperty(null, "both contributions are released") { name }
-    }
-
-    @Test
-    fun aChangedLocalRunsUpdateAgainInAMenuComposition() = runComposeSwingTest {
+    fun aChangedLocalUpdatesAPropertyInAMenuComposition() = runComposeSwingTest {
         var value by mutableStateOf("hello")
         val menu =
             composeMenu {
                 CompositionLocalProvider(LocalDynamic provides value) {
-                    MenuItem("", onClick = {}, modifier = SwingModifier.nameFrom(LocalDynamic))
+                    MenuItem(
+                        "",
+                        onClick = {},
+                        modifier = SwingModifier.then(PropertyNameFromLocalElement(LocalDynamic)),
+                    )
                 }
             }
         val item = menu.getComponent(0)
@@ -354,7 +307,17 @@ class CompositionLocalConsumerModifierNodeTest {
         var consuming by mutableStateOf(true)
         setContent {
             CompositionLocalProvider(LocalDynamic provides value) {
-                Label("", modifier = if (consuming) SwingModifier.nameFrom(LocalDynamic) else SwingModifier)
+                Label(
+                    "",
+                    modifier =
+                        if (consuming) {
+                            SwingModifier.then(
+                                PropertyNameFromLocalElement(LocalDynamic),
+                            )
+                        } else {
+                            SwingModifier
+                        },
+                )
             }
         }
         consuming = false
@@ -368,8 +331,8 @@ class CompositionLocalConsumerModifierNodeTest {
 
     @Test
     fun aDetachedNodeIsNotHeldByTheComposition() = runComposeSwingTest {
-        var created: WeakReference<NameFromLocalNode>? = null
-        val element = NameFromLocalElement(LocalDynamic) { created = WeakReference(it) }
+        var created: WeakReference<PropertyNameFromLocalNode>? = null
+        val element = PropertyNameFromLocalElement(LocalDynamic) { created = WeakReference(it) }
         var consuming by mutableStateOf(true)
         setContent {
             // A provided dynamic local is snapshot state, so the node's read of it registers a scope.
@@ -379,7 +342,7 @@ class CompositionLocalConsumerModifierNodeTest {
         }
         val createdReference = assertNotNull(created, "the consuming modifier must create a node")
         assertEquals(true, createdReference.get()?.isAttached, "the consuming node must attach before withdrawal")
-        onNodeOfType<JLabel>().assert(SwingMatcher.hasName("hello"))
+        onNodeOfType<JLabel>().assertProperty("hello") { name }
         consuming = false
         awaitIdle()
         assertTrue(isCollected(createdReference), "a detached node must not stay reachable from the composition")
@@ -387,10 +350,18 @@ class CompositionLocalConsumerModifierNodeTest {
 
     @Test
     fun currentValueOfAndComponentFailOnANodeThatIsNotAttached() {
-        val node = NameFromLocalNode(LocalDynamic, restores = true)
+        val node = PropertyNameFromLocalNode(LocalDynamic)
         assertFalse(node.isAttached)
         assertFailsWith<IllegalStateException> { node.currentValueOf(LocalDynamic) }
         assertFailsWith<IllegalStateException> { node.component }
+    }
+
+    companion object {
+        @JvmStatic
+        fun localKinds(): List<Arguments> = listOf(
+            Arguments.of(Named.of("dynamic local", LocalDynamic)),
+            Arguments.of(Named.of("static local", LocalStatic)),
+        )
     }
 }
 

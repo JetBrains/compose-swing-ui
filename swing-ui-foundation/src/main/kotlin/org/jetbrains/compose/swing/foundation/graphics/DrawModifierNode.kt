@@ -84,4 +84,4 @@ private class NodeDrawing(
 }
 
 /** Reads made while a draw node draws; a change repaints its component. */
-private val DrawReads: (SwingModifier.ComponentNode<*>) -> Unit = { it.component.repaint() }
+private val DrawReads: (SwingModifier.ComponentNode<*>) -> Unit = { if (it.isAttached) it.component.repaint() }

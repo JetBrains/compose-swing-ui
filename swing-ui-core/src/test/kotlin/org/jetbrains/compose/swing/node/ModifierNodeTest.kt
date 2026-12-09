@@ -520,11 +520,12 @@ class ModifierNodeTest {
 
     /**
      * A change applied on another thread is reported by a task posted to the event dispatch thread. A node that
-     * moves to another composition before that task runs must not hear it for what it read in the one it left,
-     * even while another node keeps observing there.
+     * moves to another composition before that task runs still hears it once, as the node is attached again by
+     * then, and afterwards only from the composition it joined, even while another node keeps observing in the one
+     * it left.
      */
     @Test
-    fun aNodeMovedBeforeAPostedChangeReportIsNotToldOfItByTheCompositionItLeft() = runComposeSwingTest {
+    fun aNodeMovedBeforeAPostedChangeReportHearsItOnceAndThenOnlyFromTheCompositionItJoined() = runComposeSwingTest {
         val watched = mutableIntStateOf(0)
         var movedChanges = 0
         var keptChanges = 0
@@ -551,7 +552,16 @@ class ModifierNodeTest {
         awaitIdle()
 
         assertEquals(1, keptChanges, "the node staying in its composition hears the change")
-        assertEquals(0, movedChanges, "a change reported after the node left its composition must not reach it")
+        assertEquals(1, movedChanges, "a change queued before the move reaches the moved node once")
+        watched.intValue = 2
+        awaitIdle()
+
+        assertEquals(2, keptChanges, "the node staying in its composition hears the next change")
+        assertEquals(
+            2,
+            movedChanges,
+            "the moved node hears the next change once, only from the composition it joined",
+        )
         nested.dispose()
     }
 

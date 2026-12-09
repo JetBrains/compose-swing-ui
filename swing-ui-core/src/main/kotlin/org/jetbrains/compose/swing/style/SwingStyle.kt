@@ -34,9 +34,8 @@ public interface ComponentStyleScope : SwingStyleScope {
     public fun <V> SwingStyleProperty<V>.provide(value: V)
 
     /**
-     * An extension property that accesses the current value of this composition local in the context of this scope:
-     * where the styled component was declared, or for a nested style where its provider was declared. A change of a
-     * dynamic local runs the style again.
+     * Reads a composition local where the styled component was declared. A nested style reads it where the
+     * nested style was provided. The style follows changes to the local.
      */
     public val <T> CompositionLocal<T>.currentValue: T
 
@@ -128,8 +127,9 @@ public fun <V> styleLocalOf(descriptor: ComponentPropertyDescriptor<*, V>): Swin
 
 /**
  * Creates a style property whose value is applied by a custom element.
- * A declaration replaces an earlier one with the same key. An element that disallows redeclaration is refused only
- * against another declaration in the same styleable block; see [SwingModifier.NodeElement.allowsRedeclaration].
+ * A declaration replaces an earlier one of the same property slot, binding kind, or element class.
+ * An element that disallows redeclaration is refused only against another declaration in the same styleable block;
+ * see [SwingModifier.NodeElement.allowsRedeclaration].
  * The element's equality, target constraints and restoration behavior apply as in a modifier.
  * Its contributions follow every descriptor-backed property of the same style, in declaration order among custom
  * elements.

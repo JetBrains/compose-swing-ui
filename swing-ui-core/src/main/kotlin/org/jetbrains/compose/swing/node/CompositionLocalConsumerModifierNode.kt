@@ -5,25 +5,23 @@
 package org.jetbrains.compose.swing.node
 
 import androidx.compose.runtime.CompositionLocal
+import androidx.compose.runtime.CompositionLocalMap
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
+import org.jetbrains.compose.swing.modifier.NodeRecord
 import org.jetbrains.compose.swing.modifier.ParentLayoutNodeType
 import org.jetbrains.compose.swing.modifier.PropertyModifierNode
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.modifier.refreshRecord
+import org.jetbrains.compose.swing.style.StyleNode
 import org.jetbrains.compose.swing.util.fastForEach
 
 /**
  * Opts a [SwingModifier.Node] subtype into reading a [CompositionLocal] the node's component was declared
- * under, through [currentValueOf]. The counterpart of AndroidX `CompositionLocalConsumerModifierNode`.
+ * under, through [currentValueOf].
  *
- * When a static local changes value or a local starts or stops being provided, a [PropertyModifierNode]
- * reapplies its properties. For a [SwingModifier.ComponentNode] with a direct element update,
- * [update][SwingModifier.NodeElement.update] runs again while the element still
- * [needs the node][SwingModifier.NodeElement.needsNode].
- * A [ParentLayoutNode][org.jetbrains.compose.swing.layout.ParentLayoutNode] triggers layout and repaint.
- *
- * A dynamic local read in an element's `update` triggers another `update` when its value changes while
- * the element still needs the node. To follow a dynamic local in a `ParentLayoutNode`, read it inside
- * [observeReads]. A read in [onAttach][SwingModifier.Node.onAttach] takes the value at attachment.
+ * A new local map invalidates property, parent-layout and paint outputs. Read a local when producing an output,
+ * or in [observeReads] to receive a callback when the value changes.
  */
 public interface CompositionLocalConsumerModifierNode
 
@@ -37,38 +35,53 @@ public fun <T, N> N.currentValueOf(
     local: CompositionLocal<T>,
 ): T where N : SwingModifier.Node, N : CompositionLocalConsumerModifierNode {
     val holder = checkNotNull(holder) { "Node is not attached" }
-    return holder.compositionLocalMap[local]
-}
-
-/** Whether this holder's modifier holds a slot whose node is a [CompositionLocalConsumerModifierNode]. */
-internal fun SwingNodeHolder<*>.observesLocals(): Boolean {
-    var observes = false
-    modifierState?.records?.fastForEach {
-        if (it.isStandingFor(null, null) && it.node.holdsLocalConsumers) observes = true
+    return if (holder.owner?.snapshotObserver?.observingLocals == true) {
+        holder.observedCompositionLocals.read(local)
+    } else {
+        holder.compositionLocalMap[local]
     }
-    return observes
 }
 
-/** Refreshes local consumers and resolves their properties in declaration order. */
-internal fun SwingNodeHolder<*>.refreshLocalConsumers() {
+/** Makes local reads observe replacement of their providers as well as changes to their values. */
+internal class ObservedCompositionLocals(
+    initialMap: CompositionLocalMap,
+) {
+    private val map = mutableStateOf(initialMap, referentialEqualityPolicy())
+
+    fun update(value: CompositionLocalMap) {
+        map.value = value
+    }
+
+    fun <T> read(local: CompositionLocal<T>): T = derivedStateOf(referentialEqualityPolicy()) { map.value[local] }.value
+}
+
+/** Marks an attached consumer's outputs after its component receives a different local map. */
+internal fun SwingNodeHolder<*>.invalidateLocalConsumers() {
     val state = modifierState ?: return
-    val diagnostics = requireOwner().diagnostics
-    var needsDeclaredNodes = false
-    var laidOut = false
-    state.updateProperties(this, { needsDeclaredNodes }) {
-        state.records?.toList()?.fastForEach { record ->
-            if (!record.isStanding || !record.isAttached) return@fastForEach
-            val node = record.node
-            if (!node.refreshesOnLocalMap) return@fastForEach
-            when {
-                record.nodeType === ParentLayoutNodeType -> laidOut = true
-                node is PropertyModifierNode -> state.propertySlots().invalidate()
-                else -> needsDeclaredNodes = state.refreshRecord(record, component, diagnostics) || needsDeclaredNodes
-            }
-        }
-        if (laidOut) {
-            component.revalidate()
-            (component.parent ?: component).repaint()
+    var layout = false
+    var paint = false
+    var hasConsumers = false
+    state.records?.fastForEach { record ->
+        val node = record.attachedLocalConsumer() ?: return@fastForEach
+        hasConsumers = true
+        if (node is StyleNode) node.markDirty()
+        if (node is PropertyModifierNode) state.propertySlots().invalidate()
+        if (record.nodeType === ParentLayoutNodeType) {
+            layout = true
+        } else if (node !is StyleNode) {
+            paint = true
+            if (node.shouldAutoInvalidate) state.propertyUpdates.markDeclaredNodesChanged()
         }
     }
+    if (hasConsumers) owner?.onRequestPropertyUpdate(this)
+    if (paint) component.repaint()
+    if (layout) {
+        component.revalidate()
+        (component.parent ?: component).repaint()
+    }
+}
+
+private fun NodeRecord<*, *>.attachedLocalConsumer(): SwingModifier.Node? {
+    if (!isStanding || !isAttached) return null
+    return node.takeIf { it is CompositionLocalConsumerModifierNode }
 }

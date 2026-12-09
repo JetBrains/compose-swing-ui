@@ -609,11 +609,16 @@ class MovedSubtreeTest {
                 moved.observeReads(onChanged) { newState.intValue }
                 assertEquals(emptyList(), changes, "the EDT has not delivered queued notifications")
                 awaitIdle()
-                assertEquals(
-                    if (queued) listOf("sibling") else emptyList(),
-                    changes,
-                    "the returned attachment gets no callback for its previous read",
-                )
+                if (queued) {
+                    assertEquals(
+                        setOf("moved", "sibling"),
+                        changes.toSet(),
+                        "a change queued before the round trip reaches the returned node once",
+                    )
+                    assertEquals(2, changes.size, "a change queued before the round trip reaches each node once")
+                } else {
+                    assertEquals(emptyList(), changes, "the returned attachment gets no callback for its previous read")
+                }
                 changes.clear()
                 newState.intValue = 1
                 awaitIdle()

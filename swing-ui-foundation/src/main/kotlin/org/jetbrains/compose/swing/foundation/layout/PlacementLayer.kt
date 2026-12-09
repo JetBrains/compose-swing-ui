@@ -440,8 +440,10 @@ internal sealed class PlacementLayer : Decorator {
          * layer paints differently.
          */
         val LayerReads: (LayoutModifierNode) -> Unit = { node ->
-            val placement = node.layer.placement
-            if (node.layer.update() && placement != null) node.layer.redrawLayer(placement)
+            if (node.isAttached) {
+                val placement = node.layer.placement
+                if (node.layer.update() && placement != null) node.layer.redrawLayer(placement)
+            }
         }
 
         /**
@@ -452,13 +454,17 @@ internal sealed class PlacementLayer : Decorator {
          * container places its children again.
          */
         private val ContainerLayerReads: (SwingComponentNode<ConstrainedPanel>) -> Unit = { node ->
-            node.component.policyLayout.measurables.layoutPass.fastForEach { child ->
-                val layer =
-                    child.decoratable
-                        ?.decoration
-                        ?.steps
-                        ?.containerLayer
-                if (!child.isLeftUnplaced && layer != null && layer.update()) layer.redrawLayer(child)
+            val policyLayout = node.component.policyLayout
+            // A change queued before the container detached arrives after its node left the policy layout.
+            if (policyLayout.node === node) {
+                policyLayout.measurables.layoutPass.fastForEach { child ->
+                    val layer =
+                        child.decoratable
+                            ?.decoration
+                            ?.steps
+                            ?.containerLayer
+                    if (!child.isLeftUnplaced && layer != null && layer.update()) layer.redrawLayer(child)
+                }
             }
         }
 

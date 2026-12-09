@@ -244,15 +244,22 @@ internal sealed class SwingNodeHolder<T : Component> :
     /**
      * The [CompositionLocal][androidx.compose.runtime.CompositionLocal]s in scope where this node was
      * declared, captured whole so a further local a node needs to read reaches it without a new
-     * [SwingNode]/[MenuNode] parameter. Written by [org.jetbrains.compose.swing.modifier.applyCompositionLocalMap]
-     * before the node's own modifier is applied, so it reflects the current pass by the time anything
-     * reads it after attach.
+     * [SwingNode]/[MenuNode] parameter. The node's update block writes it before applying the modifier, so a
+     * node attached by that modifier reads the current map.
      */
+    @PublishedApi
     internal var compositionLocalMap: CompositionLocalMap = CompositionLocalMap.Empty
         set(value) {
+            if (field === value) return
             field = value
-            modifierState?.forEachStyle(this) { it.localMap = value }
+            localObservation?.update(value)
+            invalidateLocalConsumers()
         }
+
+    private var localObservation: ObservedCompositionLocals? = null
+
+    internal val observedCompositionLocals: ObservedCompositionLocals
+        get() = localObservation ?: ObservedCompositionLocals(compositionLocalMap).also { localObservation = it }
 
     override val modifier: SwingModifier
         get() {

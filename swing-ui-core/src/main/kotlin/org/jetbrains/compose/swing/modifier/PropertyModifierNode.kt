@@ -6,7 +6,6 @@ package org.jetbrains.compose.swing.modifier
 
 import org.jetbrains.compose.swing.core.checkEventDispatchThread
 import org.jetbrains.compose.swing.node.SwingNodeHolder
-import org.jetbrains.compose.swing.node.runReportingUncaught
 
 /** Implemented by a [SwingModifier.Node] subtype that contributes component properties. */
 public interface PropertyModifierNode {
@@ -29,7 +28,13 @@ public sealed interface ComponentPropertyScope {
     public fun <V> get(property: ComponentPropertyDescriptor<*, V>): V
 }
 
-/** Marks this node's contributions for resolution. Fails when the node is detached. */
+/**
+ * Marks this node's contributions for resolution.
+ *
+ * If the component is collecting contributions, wait until [PropertyModifierNode.applyProperties] returns.
+ *
+ * @throws IllegalStateException if the node is detached or its component is collecting contributions.
+ */
 public fun <N> N.invalidateProperties() where N : SwingModifier.Node, N : PropertyModifierNode {
     checkEventDispatchThread()
     val holder = checkNotNull(holder) { "The modifier node is not attached" }
@@ -37,9 +42,6 @@ public fun <N> N.invalidateProperties() where N : SwingModifier.Node, N : Proper
 }
 
 internal fun SwingModifierState.invalidateProperties(holder: SwingNodeHolder<*>) {
-    val slots = propertySlots()
-    slots.invalidate()
-    if (!propertyUpdates.running) {
-        runReportingUncaught { updateProperties(holder) {} }
-    }
+    propertySlots().invalidateFromContributor()
+    holder.owner?.onRequestPropertyUpdate(holder)
 }

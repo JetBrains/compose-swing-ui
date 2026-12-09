@@ -346,7 +346,6 @@ public abstract class org/jetbrains/compose/swing/modifier/SwingModifier$NodeEle
 }
 
 public final class org/jetbrains/compose/swing/modifier/SwingModifierKt {
-	public static final fun applyCompositionLocalMap-pWFREzI (Landroidx/compose/runtime/Composer;Landroidx/compose/runtime/CompositionLocalMap;)V
 	public static final fun applyModifier-pWFREzI (Landroidx/compose/runtime/Composer;Lorg/jetbrains/compose/swing/modifier/SwingModifier;)V
 	public static final fun composed (Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lkotlin/jvm/functions/Function3;)Lorg/jetbrains/compose/swing/modifier/SwingModifier;
 	public static final fun invalidateProperties (Lorg/jetbrains/compose/swing/modifier/SwingModifier$Node;)V
@@ -620,6 +619,7 @@ public abstract class org/jetbrains/compose/swing/node/SwingNodeHolder : org/jet
 	public fun getChildren ()Ljava/util/List;
 	public abstract fun getComponent ()Ljava/awt/Component;
 	public final fun getComponentHost ()Lorg/jetbrains/compose/swing/node/SwingNodeHolder;
+	public final fun getCompositionLocalMap ()Landroidx/compose/runtime/CompositionLocalMap;
 	public final fun getDeactivated ()Z
 	public final fun getDeclaredName ()Ljava/lang/String;
 	public fun getModifier ()Lorg/jetbrains/compose/swing/modifier/SwingModifier;
@@ -634,6 +634,7 @@ public abstract class org/jetbrains/compose/swing/node/SwingNodeHolder : org/jet
 	public fun setAttachmentWait-eK4LxF0 (I)V
 	public final fun setCallerRelease (Lkotlin/jvm/functions/Function0;)V
 	public final fun setChildPlacement (Lorg/jetbrains/compose/swing/layout/ChildPlacement;)V
+	public final fun setCompositionLocalMap (Landroidx/compose/runtime/CompositionLocalMap;)V
 	public fun setParent (Lorg/jetbrains/compose/swing/node/NodeHolder;)V
 	public final fun takeGroupDeclarations (Lorg/jetbrains/compose/swing/node/NodeHolder;ILjava/awt/Container;Lorg/jetbrains/compose/swing/node/ChildRegions;)V
 }

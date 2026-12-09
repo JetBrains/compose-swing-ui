@@ -10,6 +10,7 @@ import org.jetbrains.compose.swing.core.checkEventDispatchThread
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.style.StyleElement
 import org.jetbrains.compose.swing.util.fastForEach
+import java.awt.Component
 
 /**
  * Asks again whether the elements on components below this node are attached. Call when a provider appears, leaves,
@@ -29,6 +30,8 @@ public fun SwingModifier.Node.invalidateBelow() {
 internal class DemandScope(
     val holder: SwingNodeHolder<*>,
 ) {
+    val component: Component get() = holder.component
+
     // A style element needs no node of its own where nothing above provides it styles to pass on, and what a
     // publisher above provides is the holder's to say.
     fun ask(element: SwingModifier.NodeElement<*, *>): Boolean =
@@ -51,5 +54,6 @@ internal fun NodeHolder.invalidateDemandSubtree(batch: ComponentUpdateBatch) {
 internal fun SwingNodeHolder<*>.requestDemandUpdate() {
     val state = modifierState ?: return
     state.demandInvalidated = true
+    state.forEachStyle(this) { it.markDirty() }
     owner?.onRequestDemandUpdate(this)
 }

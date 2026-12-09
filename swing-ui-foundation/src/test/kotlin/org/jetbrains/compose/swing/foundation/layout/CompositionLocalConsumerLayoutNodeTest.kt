@@ -3,6 +3,8 @@ package org.jetbrains.compose.swing.foundation.layout
 
 import androidx.compose.runtime.CompositionLocal
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.ReusableContent
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.compositionLocalWithComputedDefaultOf
 import androidx.compose.runtime.getValue
@@ -13,7 +15,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import org.jetbrains.compose.swing.assertAskedForLayout
+import org.jetbrains.compose.swing.assertPixelColor
 import org.jetbrains.compose.swing.components.layout.Panel
+import org.jetbrains.compose.swing.foundation.graphics.DecoratedBox
+import org.jetbrains.compose.swing.foundation.graphics.DecorationModifierNode
+import org.jetbrains.compose.swing.foundation.graphics.DrawModifierNode
+import org.jetbrains.compose.swing.foundation.graphics.blur
+import org.jetbrains.compose.swing.foundation.graphics.decoration
+import org.jetbrains.compose.swing.foundation.graphics.drawscope.ContentDrawScope
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.node.CompositionLocalConsumerModifierNode
@@ -23,13 +32,17 @@ import org.jetbrains.compose.swing.style.styleable
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onWindowWithTitle
 import org.jetbrains.compose.swing.test.runComposeSwingTest
+import org.jetbrains.compose.swing.test.screenshot.captureToImage
 import org.jetbrains.compose.swing.withRecordedRepaints
 import org.junit.jupiter.api.Assumptions.assumeFalse
 import org.junit.jupiter.api.Named
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import java.awt.Color
+import java.awt.Component
 import java.awt.Dimension
+import java.awt.Graphics2D
 import java.awt.GraphicsEnvironment
 import javax.swing.JComponent
 import kotlin.test.Test
@@ -156,7 +169,7 @@ class CompositionLocalConsumerLayoutNodeTest {
     }
 
     @Test
-    fun aMeasureReadingAChangedStaticLocalMeasuresPlacesAndLaysTheParentOutAgain() =
+    fun aMeasureReadsTheNewStaticLocalWidth() =
         runComposeSwingTest {
             assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
             val probe = LocalProbe()
@@ -174,7 +187,6 @@ class CompositionLocalConsumerLayoutNodeTest {
             assertEquals(20, panel.width, "the node must measure the child at the first local's width")
             val parent = checkNotNull(panel.parent as? JComponent)
             val measures = probe.measures
-            val placements = probe.placements
 
             withRecordedRepaints { recorded ->
                 width = 40
@@ -182,7 +194,6 @@ class CompositionLocalConsumerLayoutNodeTest {
 
                 assertEquals(40, panel.width, "and at the changed local's width after the change")
                 assertTrue(probe.measures > measures, "a changed static local must measure the node again")
-                assertTrue(probe.placements > placements, "a changed static local must place the node again")
                 recorded.assertAskedForLayout(panel, "a changed static local")
                 assertTrue(recorded.repaintsOf(parent) > 0, "a changed static local must repaint the parent")
             }
@@ -230,7 +241,7 @@ class CompositionLocalConsumerLayoutNodeTest {
         }
 
     @Test
-    fun aPlacementReadingAChangedStaticLocalMeasuresPlacesAndLaysTheParentOutAgain() =
+    fun aPlacementReadsTheNewStaticLocalPosition() =
         runComposeSwingTest {
             assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
             val probe = LocalProbe()
@@ -251,7 +262,6 @@ class CompositionLocalConsumerLayoutNodeTest {
             val panel = onWindowWithTitle(WINDOW_TITLE).onNodeWithTag("node").fetch<JComponent>()
             assertEquals(0, panel.x, "the node must place the child at the first local's x")
             val parent = checkNotNull(panel.parent as? JComponent)
-            val measures = probe.measures
             val placements = probe.placements
 
             withRecordedRepaints { recorded ->
@@ -259,7 +269,6 @@ class CompositionLocalConsumerLayoutNodeTest {
                 awaitIdle()
 
                 assertEquals(3, panel.x, "and at the changed local's x after the change")
-                assertTrue(probe.measures > measures, "a changed static local must measure the node again")
                 assertTrue(probe.placements > placements, "a changed static local must place the node again")
                 recorded.assertAskedForLayout(panel, "a changed static local")
                 assertTrue(recorded.repaintsOf(parent) > 0, "a changed static local must repaint the parent")
@@ -303,7 +312,7 @@ class CompositionLocalConsumerLayoutNodeTest {
         }
 
     @Test
-    fun aLayerBlockReadingAChangedStaticLocalMeasuresPlacesAndLaysTheParentOutAgain() =
+    fun aLayerReadsTheNewStaticLocalAlpha() =
         runComposeSwingTest {
             assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
             val probe = LocalProbe()
@@ -326,8 +335,6 @@ class CompositionLocalConsumerLayoutNodeTest {
             }
             val box = onWindowWithTitle(WINDOW_TITLE).onNodeWithTag("layer-box").fetch<JComponent>()
             val parent = checkNotNull(box.parent as? JComponent)
-            val measures = probe.measures
-            val placements = probe.placements
             val layerRuns = probe.layerRuns
 
             withRecordedRepaints { recorded ->
@@ -335,8 +342,6 @@ class CompositionLocalConsumerLayoutNodeTest {
                 awaitIdle()
 
                 assertEquals(0.5f, probe.lastAlpha, "the layer block must read the changed alpha local")
-                assertTrue(probe.measures > measures, "a changed static local must measure the node again")
-                assertTrue(probe.placements > placements, "a changed static local must place the node again")
                 assertTrue(probe.layerRuns > layerRuns, "a changed static local must run the layer block again")
                 recorded.assertAskedForLayout(box, "a changed static local")
                 assertTrue(recorded.repaintsOf(parent) > 0, "a changed static local must repaint the parent")
@@ -425,7 +430,90 @@ class CompositionLocalConsumerLayoutNodeTest {
             assertFailsWith<IllegalStateException> { node.currentValueOf(LocalWidth) }
         }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("paintLocals")
+    fun aPaintNodeReadsDefaultsProvidersAndReusableContent(
+        local: ProvidableCompositionLocal<Int>,
+        beforeMove: Int,
+        afterMove: Int,
+    ) = runComposeSwingTest {
+        var provided by mutableStateOf<Int?>(null)
+        var reuseKey by mutableIntStateOf(0)
+        lateinit var node: LocalPaintElement.Node
+        val element = LocalPaintElement(local) { node = it }
+        setContent {
+            val value = provided
+            val inputs = if (value == null) emptyArray() else arrayOf(local provides value)
+            CompositionLocalProvider(*inputs) {
+                ReusableContent(reuseKey) {
+                    DecoratedBox(
+                        modifier = SwingModifier.testTag("paint").decoration(element),
+                        style = { preferredSize(Dimension(20, 20)) },
+                    )
+                }
+            }
+        }
+        val decorated = onNodeWithTag("paint")
+        decorated.captureToImage().assertPixelColor(Color.BLACK, 5, 5, "the default is painted")
+
+        provided = 2
+        awaitIdle()
+        assertEquals(2, node.currentValueOf(local))
+        decorated.captureToImage().assertPixelColor(Color(2, 0, 0), 5, 5, "the provided value is painted")
+
+        provided = 3
+        awaitIdle()
+        assertEquals(3, node.currentValueOf(local))
+        decorated.captureToImage().assertPixelColor(Color(3, 0, 0), 5, 5, "the changed value is painted")
+
+        provided = beforeMove
+        awaitIdle()
+        decorated.captureToImage().assertPixelColor(Color(beforeMove, 0, 0), 5, 5, "the value before reuse is painted")
+
+        reuseKey = 1
+        provided = afterMove
+        awaitIdle()
+        decorated.captureToImage().assertPixelColor(Color(afterMove, 0, 0), 5, 5, "reused content paints the new value")
+    }
+
+    @Test
+    fun aLocalReadWhilePaintingRepaintsTheComponentUnderABlurWithTheNewValue() =
+        runComposeSwingTest {
+            var value by mutableStateOf(10)
+            val element = PaintReadElement(LocalStaticWidth)
+            setContent {
+                CompositionLocalProvider(LocalStaticWidth provides value) {
+                    Box(
+                        modifier =
+                            SwingModifier
+                                .testTag("blurred")
+                                .blur(2)
+                                .decoration(element)
+                                .styleable { preferredSize(Dimension(40, 40)) },
+                    )
+                }
+            }
+            val decorated = onNodeWithTag("blurred")
+            decorated.captureToImage().assertPixelColor(Color(10, 0, 0), 20, 20, "the first value is painted")
+
+            // The second paint is the one the blur serves from its cache.
+            decorated.captureToImage()
+            value = 200
+            awaitIdle()
+
+            decorated
+                .captureToImage()
+                .assertPixelColor(Color(200, 0, 0), 20, 20, "the changed value shows through the blur")
+        }
+
     companion object {
+        @JvmStatic
+        fun paintLocals(): List<Arguments> =
+            listOf(
+                Arguments.of(Named.of("dynamic local", compositionLocalOf { 0 }), 42, 86),
+                Arguments.of(Named.of("static local", staticCompositionLocalOf { 0 }), 32, 64),
+            )
+
         @JvmStatic
         fun offers(): List<Arguments> =
             listOf(
@@ -504,6 +592,60 @@ private class LocalReadingNode(
             probe.placements++
             val x = x?.let { currentValueOf(it) } ?: 0
             if (alpha == null) placeable.place(x, 0) else placeable.placeWithLayer(x, 0, layerBlock = layerBlock)
+        }
+    }
+}
+
+private data class LocalPaintElement(
+    private val local: CompositionLocal<Int>,
+    private val onCreate: (Node) -> Unit,
+) : SwingModifier.NodeElement<Component, LocalPaintElement.Node>() {
+    override val targetType: Class<Component> get() = Component::class.java
+
+    override val declaredValues: Map<String, Any?> get() = mapOf("local" to local)
+
+    override fun create(): Node = Node(local).also(onCreate)
+
+    override fun update(node: Node) = Unit
+
+    class Node(
+        private val local: CompositionLocal<Int>,
+    ) : DrawModifierNode<Component>(),
+        CompositionLocalConsumerModifierNode {
+        override fun ContentDrawScope.draw() {
+            drawRect(Color(currentValueOf(local), 0, 0))
+        }
+    }
+}
+
+/** Fills the component with the red a local holds, read while painting, which no observer follows. */
+private data class PaintReadElement(
+    private val local: CompositionLocal<Int>,
+) : SwingModifier.NodeElement<Component, PaintReadElement.Node>() {
+    override val targetType: Class<Component> get() = Component::class.java
+
+    override val declaredValues: Map<String, Any?> get() = mapOf("local" to local)
+
+    override fun create(): Node = Node(local)
+
+    override fun update(node: Node) = Unit
+
+    class Node(
+        private val local: CompositionLocal<Int>,
+    ) : DecorationModifierNode<Component>(),
+        CompositionLocalConsumerModifierNode {
+        // Its metadata never changes, so an element update would not republish the decoration and repaint it.
+        override val shouldAutoInvalidate: Boolean get() = false
+
+        override fun paint(
+            graphics: Graphics2D,
+            width: Int,
+            height: Int,
+            content: (Graphics2D, Int, Int) -> Unit,
+        ) {
+            graphics.color = Color(currentValueOf(local), 0, 0)
+            graphics.fillRect(0, 0, width, height)
+            content(graphics, width, height)
         }
     }
 }

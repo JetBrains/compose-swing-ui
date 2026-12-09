@@ -167,9 +167,9 @@ Prefer the snapshot APIs over hand-wiring Swing listeners to state when you want
 
 ## Reading state outside a composable
 
-Not everything that follows snapshot state is a composable scope. Painting is not, and neither is pushing a window's geometry onto a real window: both happen after the composition has already decided what to emit, and re-running the whole scope to redo them would be the wrong unit. For those the binding records the reads against the block itself. A change to state the block read re-runs that block - a repaint, a re-apply - and recomposes nothing.
+A draw node, `Canvas` or a `Layer` can read snapshot state while painting. A change to a value read there repaints that component without recomposition. Detaching ends observation until the component paints again on a new attachment.
 
-A draw node (`DrawModifierNode`) works this way, and so do `Canvas`, which is one, and `Layer`'s `onPaint`: state the drawing lambda reads at paint time is tracked, and a later change repaints that one component and re-invokes the same lambda with the new values. On the same terms as a listener, a draw node's tracked reads are dropped when its node is released or deactivated, so a parked node reacts to nothing, and a reactivated node records its reads again the next time its component paints.
+See [Node capabilities](MODIFIERS.md#node-capabilities) for composition-local reads and when node callbacks run. See [When a style runs](STYLES.md#when-a-style-runs) for styles.
 
 A window's geometry is observed separately: a snapshot's apply notification arrives on whichever thread applied the snapshot, while sizing, packing and placing a window is the EDT's alone, so that notification is handed to the EDT before the geometry is re-applied. Reading the declared geometry there rather than in a composable body is what keeps a drag or a resize off the composition entirely: the window system reports the gesture once per frame, each report is written back into the very state the window is declared with, and each write re-runs an apply that finds the window already standing as the state says.
 

@@ -4,15 +4,14 @@
 
 package org.jetbrains.compose.swing.node
 
-import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import org.jetbrains.compose.swing.core.checkEventDispatchThread
 import org.jetbrains.compose.swing.modifier.SwingModifier
 
 /** A [SwingModifier.Node] notified through [onObservedReadsChanged] when a value read in [observeReads] changes. */
 public interface ObserverModifierNode {
     /**
-     * Runs once on the event dispatch thread, after the snapshot changing a value read in [observeReads] is
-     * committed. Call [observeReads] again to keep observing.
+     * Runs on the event dispatch thread when the committed snapshot change is delivered. A discrete settlement
+     * requested during delivery runs after the callbacks finish. Call [observeReads] again to keep observing.
      */
     public fun onObservedReadsChanged()
 }
@@ -28,9 +27,10 @@ public fun <T> T.observeReads(block: () -> Unit): Unit where T : SwingModifier.N
 
 /**
  * Runs [block], recording its reads under this node and [onChanged]; after one of them changes, calls
- * [onChanged] with this node once, while it is attached. Reads are grouped by the [onChanged] instance, as
- * [SnapshotStateObserver.observeReads] groups them: pass the same instance on every call, and use one
- * instance per set of reads that must not drop another's.
+ * [onChanged] with this node once. A change made before the node detached can still reach [onChanged] after it, so
+ * an [onChanged] that acts only on an attached node checks [SwingModifier.Node.isAttached]. [onChanged] must not
+ * throw: a throw stops the change from reaching the callbacks after it. Detaching drops the node's reads, including
+ * those of a change delivered while it detaches and attaches again.
  *
  * @throws IllegalStateException if this node is not attached or the call is off the Event Dispatch Thread.
  */
@@ -42,4 +42,6 @@ public fun <T : SwingModifier.Node> T.observeReads(
     requireOwner().snapshotObserver.observeReads(this, onChanged, block)
 }
 
-private val OnObservedReadsChanged: (ObserverModifierNode) -> Unit = { it.onObservedReadsChanged() }
+private val OnObservedReadsChanged: (SwingModifier.Node) -> Unit = { node ->
+    if (node.isAttached && node is ObserverModifierNode) runReportingUncaught { node.onObservedReadsChanged() }
+}

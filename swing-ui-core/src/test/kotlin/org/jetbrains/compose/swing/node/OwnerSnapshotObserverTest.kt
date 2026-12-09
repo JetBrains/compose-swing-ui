@@ -1,9 +1,13 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.node
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.staticCompositionLocalOf
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.ComponentPropertyScope
@@ -14,6 +18,9 @@ import org.jetbrains.compose.swing.style.FirstDescriptor
 import org.jetbrains.compose.swing.style.PROBE_OWN_VALUE
 import org.jetbrains.compose.swing.style.SecondDescriptor
 import org.jetbrains.compose.swing.style.StyleProbe
+import org.jetbrains.compose.swing.test.SwingMatcher
+import org.jetbrains.compose.swing.test.interaction.assertProperty
+import org.jetbrains.compose.swing.test.onAllNodesOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.api.Named
 import org.junit.jupiter.params.ParameterizedTest
@@ -89,13 +96,15 @@ class OwnerSnapshotObserverTest {
     }
 
     @Test
-    fun aThrowingObserverDoesNotStopAutomaticSnapshotNotifications() = runComposeSwingTest {
+    fun aThrowingObserverDoesNotStopOtherSnapshotNotifications() = runComposeSwingTest {
         val watched = mutableStateOf("before")
         val replacement = mutableStateOf("replacement")
         val failure = IllegalStateException("observer failed")
         lateinit var node: RenderingNode
+        lateinit var sibling: RenderingNode
         setContent {
             Label("", modifier = SwingModifier then RenderingElement { node = it })
+            Label("", modifier = SwingModifier then RenderingElement { sibling = it })
             Label("Composed ${watched.value}")
         }
         node.render = {
@@ -104,10 +113,14 @@ class OwnerSnapshotObserverTest {
             "Observed $value"
         }
         node.refresh()
+        sibling.render = { "Sibling ${watched.value}" }
+        sibling.refresh()
         onNodeWithText("Observed before").assertExists()
 
         watched.value = "throw"
         assertSame(failure, assertFailsWith<IllegalStateException> { awaitEventsDelivered() })
+
+        onNodeWithText("Sibling throw").assertExists()
 
         node.render = { "Observed ${replacement.value}" }
         node.refresh()
@@ -126,43 +139,57 @@ class OwnerSnapshotObserverTest {
 
     @Test
     fun aNodeDetachedWhileAnotherIsNotifiedStopsHearingChangesAndCanObserveAgain() = runComposeSwingTest {
+        val owner = TestCompositionOwner()
         val watched = mutableIntStateOf(0)
+        val invoked = mutableListOf<String>()
         val heard = mutableListOf<String>()
+        val firstHolder = CreatedNodeHolder(JLabel()).attachedTo(owner)
+        val secondHolder = CreatedNodeHolder(JLabel()).attachedTo(owner)
         lateinit var first: RenderingNode
         lateinit var second: RenderingNode
-        setContent {
-            Label("", modifier = SwingModifier then RenderingElement { first = it })
-            Label("", modifier = SwingModifier then RenderingElement { second = it })
-        }
-        val owner = first.requireOwner()
-        lateinit var detached: RenderingNode
-        lateinit var onFirst: (RenderingNode) -> Unit
-        lateinit var onSecond: (RenderingNode) -> Unit
-        onFirst = {
-            heard += "first"
-            detached = second
-            owner.snapshotObserver.clear(second)
-        }
-        onSecond = {
-            heard += "second"
-            detached = first
-            owner.snapshotObserver.clear(first)
-        }
-        first.observeReads(onFirst) { watched.intValue }
-        second.observeReads(onSecond) { watched.intValue }
+        try {
+            firstHolder.applyModifierDiff(SwingModifier then RenderingElement { first = it })
+            secondHolder.applyModifierDiff(SwingModifier then RenderingElement { second = it })
+            val onFirst: (RenderingNode) -> Unit = {
+                invoked += "first"
+                if (it.isAttached) {
+                    heard += "first"
+                    secondHolder.attachedTo(null)
+                }
+            }
+            val onSecond: (RenderingNode) -> Unit = {
+                invoked += "second"
+                if (it.isAttached) {
+                    heard += "second"
+                    firstHolder.attachedTo(null)
+                }
+            }
+            first.observeReads(onFirst) { watched.intValue }
+            second.observeReads(onSecond) { watched.intValue }
 
-        watched.intValue = 1
-        awaitIdle()
+            watched.intValue = 1
+            awaitIdle()
 
-        assertEquals(1, heard.size)
-        heard.clear()
-        owner.snapshotObserver.clear(first)
-        owner.snapshotObserver.clear(second)
-        detached.observeReads(onChanged = { heard += "reattached" }) { watched.intValue }
-        watched.intValue = 2
-        awaitIdle()
+            assertEquals(1, heard.size)
+            val survivorName = heard.single()
+            val survivor = if (survivorName == "first") first else second
+            invoked.clear()
+            watched.intValue = 2
+            awaitIdle()
 
-        assertEquals(listOf("reattached"), heard)
+            assertEquals(listOf(survivorName), invoked, "only the node still attached hears a later change")
+
+            invoked.clear()
+            survivor.observeReads(onChanged = { invoked += "observing again" }) { watched.intValue }
+            watched.intValue = 3
+            awaitIdle()
+
+            assertEquals(setOf(survivorName, "observing again"), invoked.toSet())
+        } finally {
+            firstHolder.attachedTo(null)
+            secondHolder.attachedTo(null)
+            owner.dispose()
+        }
     }
 
     @Test
@@ -328,7 +355,85 @@ class OwnerSnapshotObserverTest {
         }
     }
 
+    @ParameterizedTest
+    @MethodSource("localReplacementKinds")
+    fun anObservedLocalReportsAnEqualReplacementInstance(static: Boolean) = runComposeSwingTest {
+        val initial = listOf("value")
+        val replacement = listOf("value")
+        val local =
+            if (static) {
+                staticCompositionLocalOf { initial }
+            } else {
+                compositionLocalOf(referentialEqualityPolicy()) {
+                    initial
+                }
+            }
+        val unrelated = staticCompositionLocalOf { 0 }
+        val selected = mutableStateOf(false)
+        val other = mutableIntStateOf(0)
+        val first = local providesComputed { initial }
+        val second = local providesComputed { replacement }
+        val values = ArrayList<List<String>>()
+        lateinit var node: RenderingNode
+        setContent {
+            val provided =
+                if (static) {
+                    if (selected.value) second else first
+                } else {
+                    local provides if (selected.value) replacement else initial
+                }
+            CompositionLocalProvider(provided, unrelated provides other.intValue) {
+                Label("", modifier = SwingModifier then RenderingElement { node = it })
+            }
+        }
+        node.render = {
+            values += node.currentValueOf(local)
+            "Observed"
+        }
+        node.refresh()
+        assertSame(initial, values.single())
+
+        other.intValue = 1
+        awaitIdle()
+        assertEquals(1, values.size)
+
+        selected.value = true
+        awaitIdle()
+        assertEquals(2, values.size)
+        assertSame(replacement, values.last())
+    }
+
+    @Test
+    fun removingTheModifierEndsNotificationsForItsAttachment() = runComposeSwingTest {
+        val installed = mutableStateOf(true)
+        val watched = mutableStateOf("first")
+        lateinit var node: RenderingNode
+        val element = RenderingElement { node = it }
+        setContent {
+            Label("", modifier = if (installed.value) SwingModifier then element else SwingModifier)
+        }
+        node.render = { watched.value }
+        node.refresh()
+        val label = onAllNodesOfType<JLabel>().filterToOne(SwingMatcher.hasText("first"))
+        label.assertProperty("first") { text }
+
+        installed.value = false
+        awaitIdle()
+        watched.value = "next"
+        awaitIdle()
+        label.assertProperty("first") { text }
+    }
+
+    @Test
+    fun anUnattachedNodeCannotObserveReads() = runComposeSwingTest {
+        val node = RenderingNode()
+        assertFailsWith<IllegalStateException> { node.observeReads { error("Unattached read") } }
+    }
+
     companion object {
+        @JvmStatic
+        fun localReplacementKinds(): List<Boolean> = listOf(false, true)
+
         @JvmStatic
         fun observations(): List<Arguments> = listOf(
             Arguments.of(Named.of("as the first observation", false)),
@@ -353,7 +458,8 @@ private class RenderingElement(
 
 private class RenderingNode :
     SwingModifier.ComponentNode<JLabel>(),
-    ObserverModifierNode {
+    ObserverModifierNode,
+    CompositionLocalConsumerModifierNode {
     lateinit var render: () -> String
 
     fun refresh() = observeReads { component.text = render() }

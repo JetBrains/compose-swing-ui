@@ -10,6 +10,7 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.requireSingleElementRole
 import org.jetbrains.compose.swing.modifier.sameStyleTarget
 import org.jetbrains.compose.swing.node.SwingNodeHolder
+import org.jetbrains.compose.swing.node.currentValueOf
 import org.jetbrains.compose.swing.node.forEachStyle
 import org.jetbrains.compose.swing.node.forEachStyleReversed
 import org.jetbrains.compose.swing.util.fastFirstOrNull
@@ -101,7 +102,8 @@ internal class StyleCollector : NestedStyleProviderScope {
                     if (this@StyleCollector.node === owner) {
                         with(this@StyleCollector) { currentValue }
                     } else {
-                        owner.localMap[this]
+                        val holder = checkNotNull(owner.holder) { "Node is not attached" }
+                        holder.observedCompositionLocals.read(this)
                     }
         }
 
@@ -182,13 +184,9 @@ internal class StyleCollector : NestedStyleProviderScope {
     override val <T> CompositionLocal<T>.currentValue: T
         get() {
             val reading = checkNotNull(node) { "A composition local was read outside a collect" }
-            val provider = localProvider
-            if (provider == null) reading.readLocal()
-            return if (provider == null) {
-                checkNotNull(reading.holder) { "Node is not attached" }.compositionLocalMap[this]
-            } else {
-                provider.localMap[this]
-            }
+            val provider = localProvider ?: return reading.currentValueOf(this)
+            val holder = checkNotNull(provider.holder) { "Node is not attached" }
+            return holder.observedCompositionLocals.read(this)
         }
 
     /** Runs the styles the ancestors provide for [key] against this scope, farthest first. */

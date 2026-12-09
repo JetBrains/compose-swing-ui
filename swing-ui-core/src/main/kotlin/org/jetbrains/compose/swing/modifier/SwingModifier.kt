@@ -25,7 +25,6 @@
 
 package org.jetbrains.compose.swing.modifier
 
-import androidx.compose.runtime.CompositionLocalMap
 import androidx.compose.runtime.Stable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -43,24 +42,20 @@ import org.jetbrains.compose.swing.layout.ParentLayoutNode
 import org.jetbrains.compose.swing.layout.ParentLayoutNodeElement
 import org.jetbrains.compose.swing.layout.requireInheritableIsNotAdditive
 import org.jetbrains.compose.swing.modifier.layout.checkOnePlacement
-import org.jetbrains.compose.swing.node.CompositionLocalConsumerModifierNode
 import org.jetbrains.compose.swing.node.ImplicitDeclaration
 import org.jetbrains.compose.swing.node.ImplicitElementKey
 import org.jetbrains.compose.swing.node.SwingCompositionOwner
 import org.jetbrains.compose.swing.node.SwingNodeHolder
 import org.jetbrains.compose.swing.node.SwingNodeUpdater
 import org.jetbrains.compose.swing.node.checkParentElementsAccepted
-import org.jetbrains.compose.swing.node.forEachStyle
 import org.jetbrains.compose.swing.node.implicitDeclarations
 import org.jetbrains.compose.swing.node.invalidateDemandBelow
-import org.jetbrains.compose.swing.node.observeReads
-import org.jetbrains.compose.swing.node.observesLocals
 import org.jetbrains.compose.swing.node.parentReads
 import org.jetbrains.compose.swing.node.requireOwner
+import org.jetbrains.compose.swing.node.resolveStyleContributions
 import org.jetbrains.compose.swing.node.runReportingUncaught
 import org.jetbrains.compose.swing.style.StyleElement
 import org.jetbrains.compose.swing.style.StyleNode
-import org.jetbrains.compose.swing.util.fastFirstOrNull
 import org.jetbrains.compose.swing.util.fastForEach
 import org.jetbrains.compose.swing.util.fastForEachIn
 import org.jetbrains.compose.swing.util.fastForEachIndexed
@@ -187,24 +182,15 @@ public interface SwingModifier {
         public val isAttached: Boolean get() = holder != null
 
         /**
-         * Whether an element update or composition-local refresh automatically invalidates the consumer
+         * Whether an element update automatically invalidates the consumer
          * of this node's state.
          * A parent-layout node invalidates its measuring parent; a component node invalidates its component's
          * [DeclaredNodesListener]. `true` by default.
          *
-         * A node returning `false` requests the invalidation its update or local refresh needs itself, such as
+         * A node returning `false` requests the invalidation its update needs itself, such as
          * repainting its component. Structural changes still notify consumers regardless of this value.
          */
         public open val shouldAutoInvalidate: Boolean get() = true
-
-        /**
-         * Whether a composition-local map replacing the one this node's component was declared under refreshes this
-         * node; see [CompositionLocalConsumerModifierNode].
-         */
-        internal open val refreshesOnLocalMap: Boolean get() = this is CompositionLocalConsumerModifierNode
-
-        /** Whether this node or a record it holds is refreshed by such a map. */
-        internal open val holdsLocalConsumers: Boolean get() = refreshesOnLocalMap
 
         /**
          * A scope that runs for as long as this node is attached, on the composition's own coroutine
@@ -890,11 +876,7 @@ internal class ComponentNodeRecord<T : Component, N : SwingModifier.ComponentNod
             // Re-checks the target type: the component is stable, but re-narrowing keeps the error path
             // identical to first apply.
             checkedTarget(element, target)
-            if (node is CompositionLocalConsumerModifierNode && node !is PropertyModifierNode) {
-                node.observeReads(OnLocalReadChanged) { invalidates = element.updateAndInvalidate(node) }
-            } else {
-                invalidates = element.updateAndInvalidate(node)
-            }
+            invalidates = element.updateAndInvalidate(node)
         }
         return invalidates
     }
@@ -1223,14 +1205,6 @@ internal class NodeRecords : AbstractList<NodeRecord<*, *>>() {
 }
 
 /**
- * The one callback every observed local read shares, so the observer keeps a single scope map for them. It
- * runs only while the node is attached, so the node's modifier state is still there.
- */
-private val OnLocalReadChanged: (SwingModifier.ComponentNode<*>) -> Unit = { node ->
-    node.holder?.modifierState?.refreshLocalConsumer(node)
-}
-
-/**
  * The diff state for one node's modifier: the elements applied last, and the buffers the modifier
  * being applied is partitioned into.
  *
@@ -1301,7 +1275,7 @@ public class SwingModifierState internal constructor() {
      * Reuse decides what reaches the component, not what is held: a slot that reuses its element writes
      * nothing, but it still takes the new instance, releasing everything the replaced one captured.
      *
-     * An [UnfinishedPass] from the start of a pass or a refresh of a consumer node until it returns. If one is left
+     * An [UnfinishedPass] from the start of a pass until it returns. If one is left
      * behind because a write threw, it equals no declaration, so the next declaration is diffed. A style resolution
      * leaves it alone: the records it writes are marked by their owner, see [RecordWrites].
      */
@@ -1373,6 +1347,8 @@ public class SwingModifierState internal constructor() {
         }
     }
 
+    internal val hasDirtyProperties: Boolean get() = properties?.isDirty == true
+
     internal fun propertySlots(): StyleableProperties = properties ?: StyleableProperties().also { properties = it }
 
     internal fun invalidatePropertyOrder() {
@@ -1380,7 +1356,10 @@ public class SwingModifierState internal constructor() {
     }
 
     internal fun resolveProperties(holder: SwingNodeHolder<*>) {
-        properties?.resolve(this, holder)
+        runEveryStep(
+            { if (holder.modifierState === this) holder.resolveStyleContributions() },
+            { properties?.resolve(this, holder) },
+        )
     }
 
     /**
@@ -1421,30 +1400,6 @@ public class SwingModifierState internal constructor() {
         }
         return unwinding.isNotEmpty()
     }
-
-    /** Updates a consumer after a local or style input it observed changes. */
-    internal fun refreshLocalConsumer(node: SwingModifier.ComponentNode<*>) {
-        val holder = node.holder ?: return
-        val records = records ?: return
-        val diagnostics = holder.owner?.diagnostics
-        var changed = false
-        var held: SwingModifier? = null
-        updateProperties(holder, { changed }, afterResolve = { held?.let(::adopt) }) {
-            if (node is StyleNode) {
-                records.standing(ComponentNodeType, null).fastForEach { record ->
-                    if (!record.isStanding || !record.isAttached) return@fastForEach
-                    val style = record.node as? StyleNode
-                    if (style?.isStale == true && refreshRecord(record, holder.component, diagnostics)) {
-                        changed = true
-                    }
-                }
-            } else {
-                if (finished) held = startWrite()
-                val record = records.fastFirstOrNull { it.isStanding && it.node === node }
-                changed = record?.let { refreshRecord(it, holder.component, diagnostics) } == true
-            }
-        }
-    }
 }
 
 /**
@@ -1458,7 +1413,10 @@ internal class PropertyUpdates {
     /** Whether an update pass is running. */
     var running: Boolean = false
         private set
-    private var declaredNodesChanged: Boolean = false
+
+    /** Whether the declared nodes changed since the last [takeDeclaredNodesChanged]. */
+    var declaredNodesChanged: Boolean = false
+        private set
     private var notifying: Boolean = false
 
     /** Marks that the declared nodes changed, so the update pass in progress notifies the listener. */
@@ -1535,24 +1493,6 @@ internal class UnfinishedPass(
 }
 
 /**
- * Stores [map] - the whole set of [CompositionLocal][androidx.compose.runtime.CompositionLocal]s in
- * scope where this node was declared - on the node, so a capability that reads one of them does not need
- * a [SwingNode][org.jetbrains.compose.swing.node.SwingNode]/[MenuNode][org.jetbrains.compose.swing.node.MenuNode]
- * parameter of its own.
- *
- * Called before [applyModifier] in the same update block, so a node attached by that modifier reads the
- * current map. A map replacing the one a [CompositionLocalConsumerModifierNode] read holds this node for the end of
- * the batch, where [refreshLocalConsumers][org.jetbrains.compose.swing.node.refreshLocalConsumers] runs after every
- * node's update block and modifier diff, so the modifier writes last.
- */
-@PublishedApi
-internal fun SwingNodeUpdater<out Component>.applyCompositionLocalMap(map: CompositionLocalMap): Unit =
-    updater.set(map) {
-        compositionLocalMap = it
-        if (observesLocals()) requireOwner().updateBatch.holdForLocalsRefresh(this)
-    }
-
-/**
  * Applies [modifier] to this node, diffing against the modifier applied on the previous composition:
  * new elements are applied, persisting elements re-applied, and elements that disappeared are
  * [detached][SwingModifier.ComponentNode.onDetach] (restoring the value the component had before the modifier
@@ -1603,10 +1543,8 @@ internal inline fun SwingModifierState.runPropertyUpdate(
 internal fun SwingNodeHolder<*>.applyModifierDiff(modifier: SwingModifier) {
     val state = modifierState ?: SwingModifierState().also { modifierState = it }
     val incoming = partitionModifier(modifier, state)
-    if (state.demandInvalidated) {
-        state.demandInvalidated = false
-        state.forEachStyle(this) { it.restyle(replay = false) }
-    }
+    val demandOnly = state.finished && modifier === state.settledModifier && state.demandInvalidated
+    state.demandInvalidated = false
     val multipleStyles = state.firstStyle?.nextStyle != null || incoming.hasMultipleStyles
     val previousStyleLayout = if (multipleStyles) declaration.parentLayoutElements else null
     val batch = owner?.updateBatch
@@ -1641,6 +1579,7 @@ internal fun SwingNodeHolder<*>.applyModifierDiff(modifier: SwingModifier) {
         if (previousStyleLayout != null && previousStyleLayout != declaration.parentLayoutElements) {
             declaration.reapply()
         }
+        if (demandOnly) state.adopt(modifier)
     }
 }
 

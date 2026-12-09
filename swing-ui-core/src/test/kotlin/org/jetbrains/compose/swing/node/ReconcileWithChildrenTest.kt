@@ -1,14 +1,20 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.node
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
+import org.jetbrains.compose.swing.components.style.LabelStyleScope
 import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
+import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.toolTip
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import java.awt.BorderLayout
@@ -77,6 +83,43 @@ class ReconcileWithChildrenTest {
         awaitIdle()
 
         assertEquals(listOf("updated"), events)
+    }
+
+    @Test
+    fun childSettlementReadsTheCurrentLocalOutputAndGroupPlacement() = runComposeSwingTest {
+        val local = staticCompositionLocalOf { "default" }
+        var value by mutableStateOf("first")
+        var moved by mutableStateOf(false)
+        val output = SwingStyle<LabelStyleScope> { toolTip(local.currentValue) }
+        val seen = ArrayList<Pair<String?, String?>>()
+        setContent {
+            CompositionLocalProvider(local provides value) {
+                SwingNode(
+                    factory = { JPanel(BorderLayout()) },
+                    update = {
+                        reconcileWithChildren {
+                            val label = component.components.filterIsInstance<JLabel>().single()
+                            val layout = component.layout as BorderLayout
+                            seen += label.toolTipText to (layout.getConstraints(label) as? String)
+                        }
+                    },
+                ) {
+                    VirtualSwingNode(
+                        SwingModifier.layoutConstraint(if (moved) BorderLayout.SOUTH else BorderLayout.NORTH),
+                    ) {
+                        Label("child", style = output)
+                    }
+                }
+            }
+        }
+        assertEquals(listOf<Pair<String?, String?>>("first" to BorderLayout.NORTH), seen)
+        seen.clear()
+
+        value = "next"
+        moved = true
+        awaitIdle()
+
+        assertEquals(listOf<Pair<String?, String?>>("next" to BorderLayout.SOUTH), seen)
     }
 
     @Test

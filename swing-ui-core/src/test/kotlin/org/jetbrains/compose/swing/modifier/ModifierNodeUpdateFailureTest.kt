@@ -7,7 +7,6 @@ import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.swing.node.CompositionLocalConsumerModifierNode
 import org.jetbrains.compose.swing.node.CreatedNodeHolder
 import org.jetbrains.compose.swing.node.ObserverModifierNode
 import org.jetbrains.compose.swing.node.TestCompositionOwner
@@ -148,6 +147,35 @@ class ModifierNodeUpdateFailureTest {
     }
 
     @Test
+    fun aRetainedNodeWhoseSiblingUpdateThrewIsUpdatedAgainWhenDeclaredAgainWithEqualElements() {
+        val updates = ArrayList<String>()
+        val failing = UpdateSwitch()
+        val holder = CreatedNodeHolder(JButton("Save")).attachedTo(TestCompositionOwner())
+        holder.applyModifierDiff(
+            SwingModifier.then(SteadyElement("steady", updates)).then(ValuedElement("first", updates, failing)),
+        )
+        updates.clear()
+        failing.armed = true
+        assertFailsWith<IllegalStateException> {
+            holder.applyModifierDiff(
+                SwingModifier.then(SteadyElement("steady", updates)).then(ValuedElement("second", updates, failing)),
+            )
+        }
+        failing.armed = false
+        updates.clear()
+
+        holder.applyModifierDiff(
+            SwingModifier.then(SteadyElement("steady", updates)).then(ValuedElement("second", updates, failing)),
+        )
+
+        assertEquals(
+            listOf("steady", "second"),
+            updates,
+            "every retained node is updated again, though its element equals the one it was last given",
+        )
+    }
+
+    @Test
     fun aKeyedReplacementWhoseUpdateThrewIsUpdatedAgainWhenDeclaredAgain() {
         val events = ArrayList<String>()
         val holder = CreatedNodeHolder(JButton("Save")).attachedTo(TestCompositionOwner())
@@ -193,22 +221,41 @@ class ModifierNodeUpdateFailureTest {
     }
 
     @Test
-    fun aLocalConsumerNodeWhoseRefreshThrewIsUpdatedAgainWhenDeclaredAgain() = runSwingTest {
-        val events = ArrayList<String>()
-        val holder = CreatedNodeHolder(JButton("Save")).attachedTo(TestCompositionOwner())
-        val element = LocalConsumerElement(events)
-        val modifier = SwingModifier.then(element)
-        holder.applyModifierDiff(modifier)
-        element.fails = true
-        assertFailsWith<IllegalStateException> {
-            checkNotNull(holder.modifierState).refreshLocalConsumer(element.created.single())
+    fun aFailedContributionCanResolveAfterTheNextValidDeclaration() = runSwingTest {
+        val button = JButton("Save")
+        val owner = TestCompositionOwner()
+        val holder = CreatedNodeHolder(button).attachedTo(owner)
+        val phase = mutableIntStateOf(0)
+        val failure = IllegalStateException("Contribution failed")
+        try {
+            holder.applyModifierDiff(
+                SwingModifier then
+                    TooltipContribution {
+                        if (phase.intValue != 0) throw failure
+                        "first"
+                    },
+            )
+            assertEquals("first", button.toolTipText)
+
+            phase.intValue = 1
+            val thread = Thread.currentThread()
+            val previous = thread.uncaughtExceptionHandler
+            var reported: Throwable? = null
+            thread.setUncaughtExceptionHandler { _, thrown -> reported = thrown }
+            try {
+                Snapshot.sendApplyNotifications()
+            } finally {
+                thread.setUncaughtExceptionHandler(previous)
+            }
+            assertSame(failure, reported)
+            assertEquals("first", button.toolTipText)
+
+            holder.applyModifierDiff(SwingModifier then TooltipContribution { "next" })
+            assertEquals("next", button.toolTipText)
+        } finally {
+            holder.resetModifierState()
+            owner.dispose()
         }
-        element.fails = false
-        events.clear()
-
-        holder.applyModifierDiff(modifier)
-
-        assertEquals(listOf("update"), events, "the node whose refresh threw is updated again")
     }
 
     @Test
@@ -272,32 +319,26 @@ class ModifierNodeUpdateFailureTest {
         assertEquals(emptyList(), events, "a node whose onAttach never ran must not run onDetach either")
     }
 
-    /** An additive element whose node reads composition locals, and whose update fails while [fails]. */
-    private class LocalConsumerElement(
-        private val events: MutableList<String>,
-    ) : SwingModifier.NodeElement<JComponent, LocalConsumerNode>() {
-        override val declaredValues: Map<String, Any?> get() = mapOf("events" to events)
-
-        val created = ArrayList<LocalConsumerNode>()
-        var fails = false
-
+    private data class TooltipContribution(
+        private val value: () -> String,
+    ) : SwingModifier.NodeElement<JComponent, TooltipContribution.Node>() {
         override val targetType: Class<JComponent> get() = JComponent::class.java
 
-        override fun create(): LocalConsumerNode = LocalConsumerNode().also { created += it }
+        override fun create(): Node = Node(value)
 
-        override fun update(node: LocalConsumerNode) {
-            check(!fails) { "update fails" }
-            events += "update"
+        override fun update(node: Node) {
+            node.value = value
         }
 
-        override fun equals(other: Any?): Boolean = other === this
-
-        override fun hashCode(): Int = System.identityHashCode(this)
+        class Node(
+            var value: () -> String,
+        ) : SwingModifier.ComponentNode<JComponent>(),
+            PropertyModifierNode {
+            override fun ComponentPropertyScope.applyProperties() {
+                set(ComponentProperties.toolTipText, value())
+            }
+        }
     }
-
-    private class LocalConsumerNode :
-        SwingModifier.ComponentNode<JComponent>(),
-        CompositionLocalConsumerModifierNode
 
     /** An element under [key] whose update fails the first time only, recording its node's lifecycle. */
     private class FailingOnceElement(
@@ -330,6 +371,57 @@ class ModifierNodeUpdateFailureTest {
         override fun equals(other: Any?): Boolean = other === this
 
         override fun hashCode(): Int = System.identityHashCode(this)
+    }
+
+    /** Whether [ValuedElement]s fail to update their node. */
+    private class UpdateSwitch {
+        var armed = false
+    }
+
+    /** An element whose node records its updates in [updates] and whose equality ignores nothing it declares. */
+    private class SteadyElement(
+        override val key: String,
+        private val updates: MutableList<String>,
+    ) : SwingModifier.NodeElement<JComponent, LifecycleNode>() {
+        override val declaredValues: Map<String, Any?> get() = mapOf("key" to key, "updates" to updates)
+
+        override val targetType: Class<JComponent> get() = JComponent::class.java
+
+        override fun create(): LifecycleNode = LifecycleNode(key, ArrayList())
+
+        override fun update(node: LifecycleNode) {
+            updates += key
+        }
+
+        override fun equals(other: Any?): Boolean =
+            other is SteadyElement && key == other.key && updates === other.updates
+
+        override fun hashCode(): Int = 31 * key.hashCode() + System.identityHashCode(updates)
+    }
+
+    /** An element that records its [value] when its node is updated, failing while [failing] is armed. */
+    private class ValuedElement(
+        private val value: String,
+        private val updates: MutableList<String>,
+        private val failing: UpdateSwitch,
+    ) : SwingModifier.NodeElement<JComponent, LifecycleNode>() {
+        override val declaredValues: Map<String, Any?> get() = mapOf("value" to value, "updates" to updates)
+
+        override val targetType: Class<JComponent> get() = JComponent::class.java
+
+        override val key: Any get() = "valued"
+
+        override fun create(): LifecycleNode = LifecycleNode("valued", ArrayList())
+
+        override fun update(node: LifecycleNode) {
+            check(!failing.armed) { "update fails" }
+            updates += value
+        }
+
+        override fun equals(other: Any?): Boolean =
+            other is ValuedElement && value == other.value && updates === other.updates
+
+        override fun hashCode(): Int = 31 * value.hashCode() + System.identityHashCode(updates)
     }
 
     /** A property element whose one slot's node is updated with [value], failing to update it with `"failing"`. */

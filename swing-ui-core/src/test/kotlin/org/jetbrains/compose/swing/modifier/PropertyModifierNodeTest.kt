@@ -29,6 +29,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -87,6 +88,27 @@ class PropertyModifierNodeTest {
             assertEquals(index + 2, probe.applications, "invalidation $index resolves once")
             onNodeOfType<JLabel>().assertProperty("input $index", "invalidation $index shows the input") { name }
         }
+    }
+
+    @Test
+    fun aContributorCannotInvalidateItsPropertiesWhileContributing() = runComposeSwingTest {
+        val contribution = SettableContribution {}
+        var applications = 0
+        var rejection: Throwable? = null
+        contribution.contribute = {
+            set(LabelName, "contributed")
+            if (++applications == 1) {
+                rejection = runCatching { contribution.node.invalidateProperties() }.exceptionOrNull()
+            }
+        }
+
+        setContent { SwingNode(factory = ::JLabel, modifier = contribution) }
+        awaitIdle()
+
+        val failure = assertIs<IllegalStateException>(rejection)
+        assertContains(checkNotNull(failure.message), "Call invalidateProperties after applyProperties returns")
+        assertEquals(1, applications)
+        onNodeOfType<JLabel>().assertProperty("contributed") { name }
     }
 
     @Test

@@ -34,6 +34,7 @@ import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.awt.Color
 import javax.swing.JCheckBox
 import javax.swing.JComponent
@@ -486,31 +487,42 @@ internal class StyleCostTest {
     }
 
     @Test
-    fun aFailedStyleWriteLeavesItsDescendantsUnstyled() = runComposeSwingTest {
+    fun aThrowingStyleBlockLeavesTheLastPublishedStyleInEffect() = runComposeSwingTest {
         var phase by mutableStateOf(0)
-        val failure = IllegalStateException("Foreground write failed")
+        val failure = IllegalStateException("Provider style failed")
         setContent {
             SwingNode(
-                factory = { ForegroundFailingPanel(failure) },
+                factory = { JPanel() },
                 modifier =
                     SwingModifier.styleable {
-                        if (phase == 1) {
-                            foreground(Color.MAGENTA)
-                            provideNestedStyle(Labels) { foreground(Color.RED) }
+                        when (phase) {
+                            0 -> {
+                                provideNestedStyle(Labels) { foreground(Color.BLUE) }
+                            }
+
+                            1 -> {
+                                provideNestedStyle(Labels) { foreground(Color.RED) }
+                                throw failure
+                            }
+
+                            else -> {
+                                provideNestedStyle(Labels) { foreground(Color.GREEN) }
+                            }
                         }
                     },
             ) {
                 Label("child")
             }
         }
-        awaitIdle()
+        onNodeOfType<JLabel>().assertProperty(Color.BLUE) { foreground }
 
         phase = 1
         assertSame(failure, assertFailsWith<IllegalStateException> { awaitIdle() })
+        onNodeOfType<JLabel>().assertProperty(Color.BLUE) { foreground }
 
-        onNodeOfType<JLabel>().assertProperty(false, "the failed resolve provided nothing to the label") {
-            foreground == Color.RED
-        }
+        phase = 2
+        awaitIdle()
+        onNodeOfType<JLabel>().assertProperty(Color.GREEN) { foreground }
     }
 
     @Test
@@ -534,7 +546,15 @@ internal class StyleCostTest {
         var tint by mutableStateOf("light")
         var resolves = 0
         var compositions = 0
-        val kind = probeKind { resolves++ }
+        var scopes = 0
+        val kind =
+            SwingStyleKind<ProbeScope, Unit>(
+                { base, _ ->
+                    scopes++
+                    object : ProbeScope, ComponentStyleScope by base {}
+                },
+                default = { resolves++ },
+            )
         val style =
             SwingStyle<ProbeScope> {
                 ProbeFirst.provide("fixed")
@@ -547,6 +567,7 @@ internal class StyleCostTest {
         onProbe("probe").assertWrites(listOf("first=fixed", "second=light"))
         val composed = compositions
         val resolved = resolves
+        val builtScopes = scopes
         onProbe("probe").clearWrites()
 
         tint = "dark"
@@ -554,10 +575,12 @@ internal class StyleCostTest {
         onProbe("probe").assertWrites(listOf("second=dark"), "only the changed property is written")
         assertEquals(resolved + 1, resolves, "the state change resolves the style once")
         assertEquals(composed, compositions, "the state change recomposes nothing")
+        assertEquals(builtScopes, scopes, "the same state keeps its kind scope")
     }
 
-    @Test
-    fun changedProviderResolvesOnlyItsConsumers() = runComposeSwingTest {
+    @ParameterizedTest
+    @ValueSource(ints = [1, 16])
+    fun changedProviderResolvesOnlyItsConsumers(descendants: Int) = runComposeSwingTest {
         var dark by mutableStateOf(false)
         var consumerResolves = 0
         var bystanderResolves = 0
@@ -576,21 +599,26 @@ internal class StyleCostTest {
         val bystanderStyle = SwingStyle<ProbeScope> { ProbeSecond.provide("own style") }
         setContent {
             ProbeContainer(null, if (dark) darkStyle else light) {
-                ProbeLeaf("consumer", SwingStyle, consumerKind)
-                ProbeLeaf("bystander", bystanderStyle, bystanderKind)
+                repeat(descendants) { index ->
+                    ProbeLeaf("consumer $index", SwingStyle, consumerKind)
+                    ProbeLeaf("bystander $index", bystanderStyle, bystanderKind)
+                }
             }
         }
-        onProbe("consumer").assertProperty("light") { first }
+        repeat(descendants) { index ->
+            onProbe("consumer $index").assertProperty("light") { first }.clearWrites()
+            onProbe("bystander $index").clearWrites()
+        }
         val consumerResolved = consumerResolves
         val bystanderResolved = bystanderResolves
-        onProbe("consumer").clearWrites()
-        onProbe("bystander").clearWrites()
 
         dark = true
         awaitIdle()
-        onProbe("consumer").assertWrites(listOf("first=dark"))
-        assertEquals(consumerResolved + 1, consumerResolves, "the consumer of the key resolves once")
-        onProbe("bystander").assertWrites(emptyList(), "a component applying another key writes nothing")
+        repeat(descendants) { index ->
+            onProbe("consumer $index").assertWrites(listOf("first=dark"))
+            onProbe("bystander $index").assertWrites(emptyList())
+        }
+        assertEquals(consumerResolved + descendants, consumerResolves, "each consumer resolves once")
         assertEquals(bystanderResolved, bystanderResolves, "a component applying another key does not resolve")
     }
 
@@ -611,10 +639,9 @@ internal class StyleCostTest {
     }
 
     @Test
-    fun localMapChangeResolvesOnlyReaders() = runComposeSwingTest {
+    fun localMapChangeWritesOnlyTheChangedProperty() = runComposeSwingTest {
         var tone by mutableStateOf("light")
         var readerResolves = 0
-        var bystanderResolves = 0
         val readerKind =
             probeKind {
                 readerResolves++
@@ -622,24 +649,23 @@ internal class StyleCostTest {
             }
         val bystanderKind =
             probeKind {
-                bystanderResolves++
                 ProbeFirst.provide("own style")
             }
         setContent {
             CompositionLocalProvider(LocalTone provides tone) {
                 ProbeLeaf("reader", SwingStyle, readerKind)
-                ProbeLeaf(null, SwingStyle, bystanderKind)
+                ProbeLeaf("bystander", SwingStyle, bystanderKind)
             }
         }
         onProbe("reader").assertProperty("light") { first }
         val readerResolved = readerResolves
-        val bystanderResolved = bystanderResolves
+        onProbe("bystander").clearWrites()
 
         tone = "dark"
         awaitIdle()
         onProbe("reader").assertProperty("dark") { first }
         assertEquals(readerResolved + 1, readerResolves, "a style that read the local resolves once")
-        assertEquals(bystanderResolved, bystanderResolves, "a style that read no local does not resolve")
+        onProbe("bystander").assertProperty("own style") { first }.assertWrites(emptyList())
     }
 
     sealed class FirstFrameCase(
@@ -778,15 +804,6 @@ private fun Plain(
 }
 
 private val LocalTone = staticCompositionLocalOf { "plain" }
-
-private class ForegroundFailingPanel(
-    private val failure: Throwable,
-) : JPanel() {
-    override fun setForeground(foreground: Color?) {
-        if (foreground == Color.MAGENTA) throw failure
-        super.setForeground(foreground)
-    }
-}
 
 private data class ReadStyleForeground(
     val read: (Color?) -> Unit,

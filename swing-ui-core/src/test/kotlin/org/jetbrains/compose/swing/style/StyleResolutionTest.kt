@@ -35,9 +35,15 @@ import kotlin.test.assertFailsWith
 internal class StyleResolutionTest {
     @Test
     fun aWriteChangingStateAnotherStyleReadsResolvesItOnceTheOuterResolveIsWritten() = runComposeSwingTest {
-        var pass by mutableIntStateOf(0)
+        var revision by mutableIntStateOf(0)
         var otherValue by mutableStateOf<String?>("other 0")
         val valuesDuringWrite = ArrayList<String?>()
+        var otherResolves = 0
+        val otherStyle =
+            SwingStyle<ProbeScope> {
+                otherResolves++
+                ProbeFourth.provide(otherValue)
+            }
         val restylesOther =
             stylePropertyOf(
                 ComponentPropertyDescriptor<StyleProbe, String?>(
@@ -45,28 +51,34 @@ internal class StyleResolutionTest {
                     { it.fourth },
                     { component, value ->
                         component.fourth = value
-                        Snapshot.withMutableSnapshot { otherValue = value }
-                        Snapshot.sendApplyNotifications()
-                        if (value == "other 1") valuesDuringWrite += onProbe("other").fetch().fourth
+                        if (value == "other 1") {
+                            otherValue = "intermediate"
+                            Snapshot.sendApplyNotifications()
+                            otherValue = value
+                            Snapshot.sendApplyNotifications()
+                            valuesDuringWrite += onProbe("other").fetch().fourth
+                        }
                     },
                 ),
             )
         setContent {
-            val currentPass = pass
-            ProbeLeaf("other", { ProbeFourth.provide(otherValue) }, PlainProbe)
+            val declaredRevision = revision
+            ProbeLeaf("other", otherStyle, PlainProbe)
             SwingNode(
                 factory = { StyleProbe("outer") },
                 modifier =
                     SwingModifier.styleable(PlainProbe) {
-                        ProbeFirst.provide("first $currentPass")
-                        restylesOther.provide("other $currentPass")
-                        ProbeSecond.provide("second $currentPass")
-                        ProbeThird.provide("third $currentPass")
+                        ProbeFirst.provide("first $declaredRevision")
+                        restylesOther.provide("other $declaredRevision")
+                        ProbeSecond.provide("second $declaredRevision")
+                        ProbeThird.provide("third $declaredRevision")
                     },
             )
         }
 
-        pass = 1
+        onProbe("other").clearWrites()
+        assertEquals(1, otherResolves)
+        revision = 1
         awaitIdle()
 
         assertEquals<List<String?>>(listOf("other 0"), valuesDuringWrite)
@@ -74,82 +86,77 @@ internal class StyleResolutionTest {
             .assertProperty("first 1") { first }
             .assertProperty("second 1") { second }
             .assertProperty("third 1") { third }
-        onProbe("other").assertProperty("other 1") { fourth }
+        onProbe("other").assertProperty("other 1") { fourth }.assertWrites(listOf("fourth=other 1"))
+        assertEquals(2, otherResolves)
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun aRestyleAfterAFailedElementUpdateRetriesItAndLaterUpdatesApply(declaredInComposition: Boolean) =
-        runComposeSwingTest {
-            var restyle by mutableIntStateOf(0)
-            var declared by mutableStateOf("a")
-            var later by mutableStateOf<String?>(null)
-            val failures = UpdateFailures()
-            val retrying = stylePropertyOf { value: String -> RetryingUpdateElement(value, failures) }
-            setContent {
-                val captured = if (declaredInComposition) declared else null
-                SwingNode(
-                    factory = { StyleProbe("leaf") },
-                    modifier =
-                        SwingModifier.styleable(PlainProbe) {
-                            readPass(restyle)
-                            retrying.provide(later ?: captured ?: declared)
-                        },
-                )
-            }
-            onProbe("leaf").assertProperty("a") { first }
+    // A throw out of an update while the composition applies ends the recomposer, so no restyle follows it; the
+    // failure is raised from a restyle the style's own reads drive instead.
+    @Test
+    fun aRestyleAfterAFailedElementUpdateRetriesItAndLaterUpdatesApply() = runComposeSwingTest {
+        var restyle by mutableIntStateOf(0)
+        var declared by mutableStateOf("a")
+        var later by mutableStateOf<String?>(null)
+        val failures = UpdateFailures()
+        val retrying = stylePropertyOf { value: String -> RetryingUpdateElement(value, failures) }
+        setContent {
+            SwingNode(
+                factory = { StyleProbe("leaf") },
+                modifier =
+                    SwingModifier.styleable(PlainProbe) {
+                        readPass(restyle)
+                        retrying.provide(later ?: declared)
+                    },
+            )
+        }
+        onProbe("leaf").assertProperty("a") { first }
 
-            failures.armed = true
-            declared = "b"
-            assertFailsWith<IllegalStateException> { awaitIdle() }
-            onProbe("leaf").assertProperty("a") { first }
+        failures.armed = true
+        declared = "b"
+        assertFailsWith<IllegalStateException> { awaitIdle() }
+        onProbe("leaf").assertProperty("a") { first }
 
-            failures.armed = false
-            restyle = 1
-            awaitIdle()
-            onProbe("leaf").assertProperty("b") { first }
+        failures.armed = false
+        restyle = 1
+        awaitIdle()
+        onProbe("leaf").assertProperty("b") { first }
 
-            later = "c"
-            awaitIdle()
-            onProbe("leaf").assertProperty("c") { first }
+        later = "c"
+        awaitIdle()
+        onProbe("leaf").assertProperty("c") { first }
+    }
+
+    @Test
+    fun aRestyleAfterASuccessfulRetryDoesNotUpdateAnEqualElement() = runComposeSwingTest {
+        var restyle by mutableIntStateOf(0)
+        var declared by mutableStateOf("a")
+        val failures = UpdateFailures()
+        val retrying = stylePropertyOf { value: String -> RetryingUpdateElement(value, failures) }
+        setContent {
+            SwingNode(
+                factory = { StyleProbe("leaf") },
+                modifier =
+                    SwingModifier.styleable(PlainProbe) {
+                        readPass(restyle)
+                        retrying.provide(declared)
+                    },
+            )
         }
 
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun aRestyleWithAnEqualElementAfterASuccessfulRetryUpdatesNothing(declaredInComposition: Boolean) =
-        runComposeSwingTest {
-            var restyle by mutableIntStateOf(0)
-            var declared by mutableStateOf("a")
-            val failures = UpdateFailures()
-            val retrying = stylePropertyOf { value: String -> RetryingUpdateElement(value, failures) }
-            setContent {
-                val captured = if (declaredInComposition) declared else null
-                SwingNode(
-                    factory = { StyleProbe("leaf") },
-                    modifier =
-                        SwingModifier.styleable(PlainProbe) {
-                            readPass(restyle)
-                            retrying.provide(captured ?: declared)
-                        },
-                )
-            }
-            onProbe("leaf").assertProperty("a") { first }
+        failures.armed = true
+        declared = "b"
+        assertFailsWith<IllegalStateException> { awaitIdle() }
 
-            failures.armed = true
-            declared = "b"
-            assertFailsWith<IllegalStateException> { awaitIdle() }
+        failures.armed = false
+        restyle = 1
+        awaitIdle()
+        onProbe("leaf").assertProperty("b") { first }
 
-            failures.armed = false
-            restyle = 1
-            awaitIdle()
-            onProbe("leaf").assertProperty("b") { first }
-            val updatesAfterRetry = failures.updates
-
-            restyle = 2
-            awaitIdle()
-            onProbe("leaf").assertProperty("b") { first }
-            assertEquals(updatesAfterRetry, failures.updates, "an equal element is not updated again")
-        }
+        val updatesBefore = failures.updates
+        restyle = 2
+        awaitIdle()
+        assertEquals(updatesBefore, failures.updates, "an equal element is not updated again once the retry succeeded")
+    }
 
     @Test
     fun providerConditionUsesAncestorLocal() = runComposeSwingTest {

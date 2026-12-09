@@ -12,7 +12,6 @@ import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.annotations.SwingComposable
 import org.jetbrains.compose.swing.layout.ChildPlacement
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.modifier.applyCompositionLocalMap
 import org.jetbrains.compose.swing.modifier.applyModifier
 import org.jetbrains.compose.swing.modifier.materialize
 import java.awt.Component
@@ -65,7 +64,7 @@ public inline fun <reified T : Component> SwingNode(
         update = {
             set(childPlacement) { this.childPlacement = it }
             val updater = SwingNodeUpdater(this)
-            updater.applyCompositionLocalMap(localMap)
+            set(localMap) { compositionLocalMap = it }
             updater.update()
             updater.applyModifier(materialized)
             set(onRelease) { release ->
@@ -135,7 +134,7 @@ public inline fun <reified T : Component> SwingNode(
         update = {
             set(childPlacement) { this.childPlacement = it }
             val updater = SwingNodeUpdater(this)
-            updater.applyCompositionLocalMap(localMap)
+            set(localMap) { compositionLocalMap = it }
             updater.update()
             updater.applyModifier(materialized)
             set(onRelease) { release ->

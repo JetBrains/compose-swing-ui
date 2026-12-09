@@ -298,7 +298,7 @@ class SwingComponentNodeListenerTest {
         // test.
         "BlockingCallInComposition",
     )
-    fun aChangeQueuedBeforeTheNodeDetachesRunsNoCallback() = runComposeSwingTest {
+    fun aChangeQueuedBeforeTheNodeDetachesStillReachesItOnce() = runComposeSwingTest {
         var shown by mutableStateOf(true)
         val state = mutableIntStateOf(0)
         setContent {
@@ -340,9 +340,19 @@ class SwingComponentNodeListenerTest {
         awaitIdle()
 
         assertEquals(
+            setOf(removedNode, keptNode),
+            changes.toSet(),
+            "a change queued before a node detaches still reaches it",
+        )
+        assertEquals(2, changes.size, "each node hears the queued change once")
+
+        state.intValue = 2
+        awaitIdle()
+
+        assertEquals(
             listOf(keptNode),
-            changes,
-            "a change reported before a node detached runs the callback only for the node still attached",
+            changes.drop(2),
+            "a change after the detach reaches only the node still attached",
         )
     }
 
@@ -492,17 +502,17 @@ class SwingComponentNodeListenerTest {
                 "the node moved to the other composition",
             ) { events }
             assertEquals(
-                listOf(keptNode),
-                changes,
-                "a change the old composition reported before the move runs the callback only for the node still there",
+                mapOf(movedNode to 1, keptNode to 1),
+                changes.groupingBy { it }.eachCount(),
+                "a change queued before the move reaches each node once",
             )
 
             state.intValue = 2
             awaitIdle()
 
             assertEquals(
-                listOf(keptNode, keptNode),
-                changes,
+                listOf(keptNode),
+                changes.drop(2),
                 "a change after the move runs the callback only for the node still there",
             )
         }

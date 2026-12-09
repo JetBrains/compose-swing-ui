@@ -11,7 +11,6 @@ import androidx.compose.runtime.currentComposer
 import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.annotations.SwingMenuComposable
 import org.jetbrains.compose.swing.modifier.SwingModifier
-import org.jetbrains.compose.swing.modifier.applyCompositionLocalMap
 import org.jetbrains.compose.swing.modifier.applyModifier
 import org.jetbrains.compose.swing.modifier.materialize
 import java.awt.Component
@@ -47,7 +46,7 @@ public inline fun <reified T : Component> MenuNode(
         factory = { CreatedNodeHolder(factory()) },
         update = {
             val updater = SwingNodeUpdater(this)
-            updater.applyCompositionLocalMap(localMap)
+            set(localMap) { compositionLocalMap = it }
             updater.update()
             updater.applyModifier(materialized)
         },

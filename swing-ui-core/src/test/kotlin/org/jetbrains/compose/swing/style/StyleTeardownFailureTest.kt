@@ -262,6 +262,39 @@ class StyleTeardownFailureTest {
     }
 
     @Test
+    fun aFailedStyleLeavesAnIndependentStyleCurrentAndTheCallerModifierIntact() = runComposeSwingTest {
+        var phase by mutableStateOf("initial")
+        var ancestor by mutableStateOf("before")
+        val failure = IllegalStateException("Style block failed")
+        setContent {
+            ProbeContainer(null, { InheritedFirst.provide(ancestor) }) {
+                SwingNode(
+                    factory = { StyleProbe("failing") },
+                    modifier =
+                        SwingModifier
+                            .property(SecondDescriptor, "caller")
+                            .styleable(PlainProbe) {
+                                if (phase == "fail") throw failure
+                            },
+                )
+                ProbeLeaf("independent", { ProbeSecond.provide(phase) }, PlainProbe)
+            }
+        }
+        onProbe("failing").assertProperty("before") { first }.assertProperty("caller") { second }
+
+        phase = "fail"
+        assertSame(failure, assertFailsWith<IllegalStateException> { awaitIdle() })
+        onProbe("independent").assertProperty("fail") { second }
+
+        phase = "valid"
+        ancestor = "after"
+        awaitIdle()
+
+        onProbe("failing").assertProperty("after") { first }.assertProperty("caller") { second }
+        onProbe("independent").assertProperty("valid") { second }
+    }
+
+    @Test
     fun restyleRefusedForItsTargetReleasesTheDroppedPropertyOnTheNextValidRestyle() = runComposeSwingTest {
         var phase by mutableStateOf(0)
         setContent {

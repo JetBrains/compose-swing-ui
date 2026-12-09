@@ -23,6 +23,8 @@ import org.jetbrains.compose.swing.setContent
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.awt.Color
 import java.awt.Component
 import javax.swing.JLabel
@@ -154,11 +156,20 @@ class StylePropertyWriteTest {
         }
     }
 
-    @Test
-    fun aShadowedStyleChangeWritesNothingAfterTheFinalMountWrite() = runComposeSwingTest {
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun aShadowedStyleChangeWritesNothingAfterTheFinalMountWrite(readInComposition: Boolean) = runComposeSwingTest {
         val writes = mutableListOf<String>()
         var color by mutableStateOf(Color.RED)
+        val observed = SwingStyle<SwingComponentStyleScope> { foreground(color) }
         setContent {
+            val earlier =
+                if (readInComposition) {
+                    val declared = color
+                    SwingStyle { foreground(declared) }
+                } else {
+                    observed
+                }
             SwingNode(
                 factory =
                     {
@@ -168,7 +179,7 @@ class StylePropertyWriteTest {
                         }
                     },
                 modifier =
-                    SwingModifier.styleable { foreground(color) } then
+                    SwingModifier.styleable(earlier) then
                         SwingModifier.property(ComponentProperties.foreground, Color.BLUE),
             )
         }

@@ -34,9 +34,6 @@ internal class ComponentUpdateBatch {
      */
     private val changedContainers: MutableMap<Container, Rectangle> = IdentityHashMap()
 
-    /** The nodes whose composition locals map was replaced after an observed pass read it, run again at the end. */
-    private val heldForLocalsRefresh: MutableList<SwingNodeHolder<*>> = ArrayList()
-
     /** The nodes still to be settled against their children, in the order the batch held them. */
     private val heldForChildSettle: MutableList<SwingNodeHolder<*>> = ArrayList()
 
@@ -66,7 +63,6 @@ internal class ComponentUpdateBatch {
     fun begin() {
         changedGroups.clear()
         changedContainers.clear()
-        heldForLocalsRefresh.clear()
         heldForChildSettle.clear()
         declaredForChildSettle.clear()
         section?.close()
@@ -91,16 +87,7 @@ internal class ComponentUpdateBatch {
         if (area != null && !area.isEmpty) union.add(area)
     }
 
-    /**
-     * Holds [node] to bring each [CompositionLocalConsumerModifierNode] its modifier holds up to date once this batch
-     * has run every node's update block and modifier diff, so the modifier writes onto the component last. A node's
-     * locals are stored once per pass, so it is held at most once.
-     */
-    fun holdForLocalsRefresh(node: SwingNodeHolder<*>) {
-        heldForLocalsRefresh += node
-    }
-
-    /** Whether a batch is running: between [begin] and the end of [end]. */
+    /** Whether an applier update is active. */
     val isRunning: Boolean get() = section != null
 
     /**
@@ -139,11 +126,9 @@ internal class ComponentUpdateBatch {
     }
 
     /**
-     * Runs [bringWidgetsUpToDate], brings up to date the modifier nodes that read a composition locals map this batch
-     * replaced, brings the containers this batch changed up to date, runs every settle this batch held, and closes the
-     * section whichever way that goes - a batch that ends by throwing still leaves no section open. [endApplyChanges]
-     * flushes the requests the batch made, once the widgets are up to date and again after the settles, while the
-     * section is still open, so a request that fails fails the batch.
+     * Applies pending component changes and child settlements before closing the section. [endApplyChanges] flushes
+     * the requests the batch made, once the widgets are up to date and again after the settles, while the section is
+     * still open, so a request that fails fails the batch.
      *
      * The host of a group whose declaration changed settles in [GroupDeclarationEffect] instead, once the group's
      * components have taken that declaration.
@@ -156,7 +141,6 @@ internal class ComponentUpdateBatch {
     ) {
         try {
             bringWidgetsUpToDate()
-            heldForLocalsRefresh.fastForEach { it.refreshLocalConsumers() }
             endApplyChanges()
             changedGroups.hosts.fastForEach { heldForChildSettle.remove(it) }
             refreshChangedContainers()
@@ -164,7 +148,6 @@ internal class ComponentUpdateBatch {
             heldForChildSettle.fastForEach { it.childSettle?.invoke() }
             endApplyChanges()
         } finally {
-            heldForLocalsRefresh.clear()
             heldForChildSettle.clear()
             declaredForChildSettle.clear()
             changedContainers.clear()

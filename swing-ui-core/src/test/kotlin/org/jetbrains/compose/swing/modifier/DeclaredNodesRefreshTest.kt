@@ -1,7 +1,9 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.modifier
 
+import androidx.compose.runtime.CompositionLocal
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -14,10 +16,18 @@ import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.TestCompositionOwner
 import org.jetbrains.compose.swing.node.attachedChild
 import org.jetbrains.compose.swing.node.currentValueOf
+import org.jetbrains.compose.swing.style.PlainProbe
+import org.jetbrains.compose.swing.style.stylePropertyOf
+import org.jetbrains.compose.swing.style.styleable
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onAllNodesOfType
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
+import org.junit.jupiter.api.Named
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.awt.Component
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
@@ -104,15 +114,24 @@ class DeclaredNodesRefreshTest {
         assertEquals("b", reader.seen, "the equal reader after the write reads the new tooltip")
     }
 
-    @Test
-    fun anObservedPropertyHandsTheNodesOverToALaterEqualReader() = runComposeSwingTest {
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun anObservedPropertyHandsTheNodesOverToALaterEqualReader(fromStyle: Boolean) = runComposeSwingTest {
         val tip = mutableStateOf("a")
+        val styleTooltip = stylePropertyOf(ComponentProperties.toolTipText)
         lateinit var reader: ReadingNode
         setContent {
             Panel {
                 SwingNode(
                     factory = { ListeningPanel() },
-                    modifier = SwingModifier.then(ObservedTooltip(tip)).then(ReadingElement { reader = it }),
+                    modifier =
+                        (
+                            if (fromStyle) {
+                                SwingModifier.styleable(PlainProbe) { styleTooltip.provide(tip.value.trim()) }
+                            } else {
+                                SwingModifier then ObservedTooltip(tip)
+                            }
+                        ).then(ReadingElement { reader = it }),
                 )
             }
         }
@@ -134,18 +153,18 @@ class DeclaredNodesRefreshTest {
     }
 
     @Test
-    fun aCompositionLocalChangeThatRewritesANodeHandsTheNodesOver() = runComposeSwingTest {
+    fun aStaticLocalChangeHandsPaintNodesOver() = runComposeSwingTest {
         var value by mutableStateOf("a")
         setContent {
             CompositionLocalProvider(LocalStatic provides value) {
                 Panel {
                     SwingNode(
                         factory = { ListeningPanel() },
-                        modifier = SwingModifier.then(ConsumingAdditive("a")),
+                        modifier = SwingModifier.then(LocalPaintElement("a")),
                     )
                     SwingNode(
                         factory = { ListeningPanel() },
-                        modifier = SwingModifier.then(ConsumingAdditive("a", autoInvalidates = false)),
+                        modifier = SwingModifier.then(LocalPaintElement("a", autoInvalidates = false)),
                     )
                 }
             }
@@ -164,92 +183,37 @@ class DeclaredNodesRefreshTest {
         ) { received }
     }
 
-    @Test
-    fun aChangedLocalDynamicThatRewritesANodeHandsTheNodesOverOnce() = runComposeSwingTest {
-        var value by mutableStateOf("hello")
-        setContent {
-            CompositionLocalProvider(LocalDynamic provides value) {
-                Panel {
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("localKinds")
+    fun aChangedLocalInAPropertyHandsOverTheLaterReader(local: ProvidableCompositionLocal<String>) =
+        runComposeSwingTest {
+            var value by mutableStateOf("first")
+            lateinit var reader: ReadingNode
+            setContent {
+                CompositionLocalProvider(local provides value) {
                     SwingNode(
                         factory = { ListeningPanel() },
-                        modifier = SwingModifier.then(DynamicConsumingAdditive("a")),
-                    )
-                    SwingNode(
-                        factory = { ListeningPanel() },
-                        modifier = SwingModifier.then(DynamicConsumingAdditive("a", autoInvalidates = false)),
+                        modifier = SwingModifier.then(LocalTooltip(local)).then(ReadingElement { reader = it }),
                     )
                 }
             }
+            onNodeOfType<ListeningPanel>().assertProperty(1) { received.size }
+            assertEquals("first", reader.seen)
+
+            value = "changed"
+            awaitIdle()
+
+            onNodeOfType<ListeningPanel>().assertProperty(2) { received.size }
+            onNodeOfType<ListeningPanel>().assertProperty("changed") { toolTipText }
+            assertEquals("changed", reader.seen)
         }
 
-        value = "changed"
-        awaitIdle()
-
-        onAllNodesOfType<ListeningPanel>()[0].assertProperty(
-            2,
-            "the needed node hands over once for the local change",
-        ) { received.size }
-        onAllNodesOfType<ListeningPanel>()[1].assertProperty(
-            1,
-            "the node owns its update invalidation",
-        ) { received.size }
-    }
-
-    @Test
-    fun aStaticLocalRefreshOfAnAutoInvalidatingNodeHandsTheDeclaredNodesOver() = runComposeSwingTest {
-        var value by mutableStateOf("first")
-        lateinit var node: KeyedStaticConsumerNode
-        val element = KeyedStaticConsumerElement { node = it }
-        setContent {
-            CompositionLocalProvider(LocalStatic provides value) {
-                Panel {
-                    SwingNode(
-                        factory = { ListeningPanel() },
-                        modifier =
-                            SwingModifier.then(element).then(
-                                Additive("step", autoInvalidates = false),
-                            ),
-                    )
-                }
-            }
-        }
-        onNodeOfType<ListeningPanel>().assertProperty(listOf(listOf("first", "step"))) { received }
-        assertEquals("first", node.label)
-
-        value = "changed"
-        awaitIdle()
-
-        onNodeOfType<ListeningPanel>().assertProperty(
-            listOf(listOf("first", "step"), listOf("changed", "step")),
-        ) { received }
-        assertEquals("changed", node.label)
-    }
-
-    @Test
-    fun aDynamicLocalRefreshOfAnAutoInvalidatingNodeHandsTheDeclaredNodesOver() = runComposeSwingTest {
-        var value by mutableStateOf("first")
-        lateinit var node: KeyedDynamicConsumerNode
-        val element = KeyedDynamicConsumerElement { node = it }
-        setContent {
-            CompositionLocalProvider(LocalDynamic provides value) {
-                Panel {
-                    SwingNode(
-                        factory = { ListeningPanel() },
-                        modifier = SwingModifier.then(element).then(Additive("step", autoInvalidates = false)),
-                    )
-                }
-            }
-        }
-        onNodeOfType<ListeningPanel>().assertProperty(listOf(listOf("first", "step"))) { received }
-        assertEquals("first", node.label)
-
-        value = "changed"
-        awaitIdle()
-
-        onNodeOfType<ListeningPanel>().assertProperty(
-            listOf(listOf("first", "step"), listOf("changed", "step")),
-        ) { received }
-        assertEquals("changed", node.label)
+    companion object {
+        @JvmStatic
+        fun localKinds(): List<Arguments> = listOf(
+            Arguments.of(Named.of("dynamic local", LocalDynamic)),
+            Arguments.of(Named.of("static local", LocalStatic)),
+        )
     }
 }
 
@@ -327,8 +291,7 @@ private class CountingElement(
     override fun hashCode(): Int = 31 * label.hashCode() + System.identityHashCode(writes)
 }
 
-/** Updates its node when a static composition local changes. */
-private class ConsumingAdditive(
+private data class LocalPaintElement(
     private val label: String,
     private val autoInvalidates: Boolean = true,
 ) : SwingModifier.NodeElement<Component, ConsumingLabelNode>() {
@@ -341,10 +304,6 @@ private class ConsumingAdditive(
     override fun update(node: ConsumingLabelNode) {
         node.label = label
     }
-
-    override fun equals(other: Any?): Boolean = other is ConsumingAdditive && other.label == label
-
-    override fun hashCode(): Int = label.hashCode()
 }
 
 private class ConsumingLabelNode(
@@ -352,67 +311,24 @@ private class ConsumingLabelNode(
 ) : LabelNode(autoInvalidates),
     CompositionLocalConsumerModifierNode
 
-/** Reads [LocalDynamic] on update. */
-private class DynamicConsumingAdditive(
-    private val label: String,
-    private val autoInvalidates: Boolean = true,
-) : SwingModifier.NodeElement<Component, DynamicConsumingLabelNode>() {
-    override val declaredValues: Map<String, Any?> get() = mapOf("label" to label, "autoInvalidates" to autoInvalidates)
+private data class LocalTooltip(
+    private val local: CompositionLocal<String>,
+) : SwingModifier.NodeElement<Component, LocalTooltip.Node>() {
+    override val declaredValues: Map<String, Any?> get() = mapOf("local" to local)
 
     override val targetType: Class<Component> get() = Component::class.java
 
-    override fun create(): DynamicConsumingLabelNode = DynamicConsumingLabelNode(autoInvalidates)
+    override fun create(): Node = Node(local)
 
-    override fun update(node: DynamicConsumingLabelNode) {
-        node.label = "$label:${node.currentValueOf(LocalDynamic)}"
+    override fun update(node: Node) = Unit
+
+    class Node(
+        private val local: CompositionLocal<String>,
+    ) : SwingModifier.ComponentNode<Component>(),
+        CompositionLocalConsumerModifierNode,
+        PropertyModifierNode {
+        override fun ComponentPropertyScope.applyProperties() {
+            set(ComponentProperties.toolTipText, currentValueOf(local))
+        }
     }
-
-    override fun equals(other: Any?): Boolean = other is DynamicConsumingAdditive && other.label == label
-
-    override fun hashCode(): Int = label.hashCode()
 }
-
-private class DynamicConsumingLabelNode(
-    autoInvalidates: Boolean,
-) : LabelNode(autoInvalidates),
-    CompositionLocalConsumerModifierNode
-
-private class KeyedStaticConsumerElement(
-    private val onCreate: (KeyedStaticConsumerNode) -> Unit,
-) : SwingModifier.NodeElement<Component, KeyedStaticConsumerNode>() {
-    override val targetType: Class<Component> get() = Component::class.java
-
-    override fun create(): KeyedStaticConsumerNode = KeyedStaticConsumerNode().also(onCreate)
-
-    override fun update(node: KeyedStaticConsumerNode) {
-        node.label = node.currentValueOf(LocalStatic)
-    }
-
-    override fun equals(other: Any?): Boolean = other === this
-
-    override fun hashCode(): Int = System.identityHashCode(this)
-}
-
-private class KeyedStaticConsumerNode :
-    LabelNode(),
-    CompositionLocalConsumerModifierNode
-
-private class KeyedDynamicConsumerElement(
-    private val onCreate: (KeyedDynamicConsumerNode) -> Unit,
-) : SwingModifier.NodeElement<Component, KeyedDynamicConsumerNode>() {
-    override val targetType: Class<Component> get() = Component::class.java
-
-    override fun create(): KeyedDynamicConsumerNode = KeyedDynamicConsumerNode().also(onCreate)
-
-    override fun update(node: KeyedDynamicConsumerNode) {
-        node.label = node.currentValueOf(LocalDynamic)
-    }
-
-    override fun equals(other: Any?): Boolean = other === this
-
-    override fun hashCode(): Int = System.identityHashCode(this)
-}
-
-private class KeyedDynamicConsumerNode :
-    LabelNode(),
-    CompositionLocalConsumerModifierNode
