@@ -50,8 +50,8 @@ class TableBehaviorTest {
             Table(
                 rows = listOf(Person("Ada", 36), Person("Alan", 41)),
                 columns = {
-                    column("Name") { it.name }
-                    column("Age") { it.age }
+                    column("Name", value = { it.name })
+                    column("Age", value = { it.age })
                 },
             )
         }
@@ -73,7 +73,7 @@ class TableBehaviorTest {
         setContent {
             // Read here, so each pass declares a column whose extractor holds a plain value.
             val declaredUnit = unit
-            Table(rows = listOf(Person("Ada", 36)), columns = { column("Age") { "${it.age} $declaredUnit" } })
+            Table(rows = listOf(Person("Ada", 36)), columns = { column("Age", value = { "${it.age} $declaredUnit" }) })
         }
 
         val model = onNodeOfType<JTable>().fetch().model
@@ -90,7 +90,7 @@ class TableBehaviorTest {
         var unit by mutableStateOf("years")
         setContent {
             val declaredUnit = unit
-            Table(rows = listOf(Person("Ada", 36)), columns = { column("Age") { "${it.age} $declaredUnit" } })
+            Table(rows = listOf(Person("Ada", 36)), columns = { column("Age", value = { "${it.age} $declaredUnit" }) })
         }
         val table = onNodeOfType<JTable>().fetch()
         withRecordedRepaints { recorded ->
@@ -109,7 +109,11 @@ class TableBehaviorTest {
     fun aPassThatKeepsTheColumnsLeavesTheTablesColumnsAlone() = runComposeSwingTest {
         var rowHeight by mutableStateOf(20)
         setContent {
-            Table(rows = listOf(Person("Ada", 36)), columns = { column("Age") { it.age } }, rowHeight = rowHeight)
+            Table(
+                rows = listOf(Person("Ada", 36)),
+                columns = { column("Age", value = { it.age }) },
+                rowHeight = rowHeight,
+            )
         }
         val table = onNodeOfType<JTable>()
         table
@@ -133,7 +137,7 @@ class TableBehaviorTest {
         setContent {
             Table(
                 rows = listOf(Person("Ada", 36), Person("Alan", 41), Person("Grace", 50)),
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 selectionMode = ListSelectionModel.MULTIPLE_INTERVAL_SELECTION,
             )
         }
@@ -149,17 +153,21 @@ class TableBehaviorTest {
     }
 
     @Test
-    fun editingAnEditableCellFiresOnCellEdit() = runComposeSwingTest {
+    fun editingAnEditableCellFiresOnValueChange() = runComposeSwingTest {
         val edits = mutableListOf<Triple<String, Int, Any?>>()
         setContent {
             Table(
                 rows = listOf(Person("Ada", 36), Person("Alan", 41)),
                 columns = {
-                    column("Name") { it.name }
+                    column("Name", value = { it.name })
                     column(
                         header = "Age",
-                        onCellEdit = { row, rowIndex, newValue -> edits += Triple(row.name, rowIndex, newValue) },
-                    ) { it.age }
+                        value = { it.age },
+                        editor =
+                            ColumnEditor.Default { row, rowIndex, newValue ->
+                                edits += Triple(row.name, rowIndex, newValue)
+                            },
+                    )
                 },
             )
         }
@@ -181,9 +189,9 @@ class TableBehaviorTest {
             Table(
                 rows = listOf(Person("Ada", 36)),
                 columns = {
-                    column("Name") { it.name }
-                    column("Age") { it.age }
-                    column("Senior") { it.age > 40 }
+                    column("Name", value = { it.name })
+                    column("Age", value = { it.age })
+                    column("Senior", value = { it.age > 40 })
                 },
             )
         }
@@ -203,8 +211,8 @@ class TableBehaviorTest {
             Table(
                 rows = listOf(Person("Ada", 36)),
                 columns = {
-                    column("Name") { it.name }
-                    column("Senior") { it.age > 40 }
+                    column("Name", value = { it.name })
+                    column("Senior", value = { it.age > 40 })
                 },
             )
         }
@@ -232,7 +240,15 @@ class TableBehaviorTest {
             Table(
                 rows = listOf(Person("Ada", 36)),
                 columns = {
-                    column("Age", onCellEdit = { _, _, newValue -> edits += newValue }) { it.age }
+                    column(
+                        "Age",
+                        value = { it.age },
+                        editor =
+                            ColumnEditor.Default { _, _, newValue ->
+                                edits +=
+                                    newValue
+                            },
+                    )
                 },
             )
         }
@@ -254,7 +270,7 @@ class TableBehaviorTest {
     fun stateDrivenRowsUpdateTheTable() = runComposeSwingTest {
         val rows = mutableStateListOf(Person("Ada", 36))
         setContent {
-            Table(rows = rows.toList(), columns = { column("Name") { it.name } })
+            Table(rows = rows.toList(), columns = { column("Name", value = { it.name }) })
         }
 
         val table = onNodeOfType<JTable>()
@@ -282,7 +298,7 @@ class TableBehaviorTest {
         // lead and the anchor stand as well.
         val rows = mutableStateListOf(Person("Ada", 36), Person("Alan", 41))
         setContent {
-            Table(rows = rows, columns = { column("Name") { it.name } })
+            Table(rows = rows, columns = { column("Name", value = { it.name }) })
         }
 
         val table = onNodeOfType<JTable>()
@@ -311,7 +327,7 @@ class TableBehaviorTest {
     fun aSelectionTheUserMadeStandsWhenARowIsInsertedAboveIt() = runComposeSwingTest {
         val rows = mutableStateListOf(Person("Ada", 36), Person("Alan", 41), Person("Grace", 45))
         setContent {
-            Table(rows = rows, columns = { column("Name") { it.name } })
+            Table(rows = rows, columns = { column("Name", value = { it.name }) })
         }
 
         val table = onNodeOfType<JTable>()
@@ -332,7 +348,7 @@ class TableBehaviorTest {
     fun aSelectionTheUserMadeStandsWhenARowAboveItIsRemoved() = runComposeSwingTest {
         val rows = mutableStateListOf(Person("Ada", 36), Person("Alan", 41), Person("Grace", 45))
         setContent {
-            Table(rows = rows, columns = { column("Name") { it.name } })
+            Table(rows = rows, columns = { column("Name", value = { it.name }) })
         }
 
         val table = onNodeOfType<JTable>()
@@ -354,7 +370,7 @@ class TableBehaviorTest {
         val rows = listOf(Person("Ada", 36), Person("Alan", 41), Person("Grace", 45))
         val state = TableState(initialSelectedRowIndices = setOf(0))
         setContent {
-            Table(rows = rows, columns = { column("Name") { it.name } }, state = state)
+            Table(rows = rows, columns = { column("Name", value = { it.name }) }, state = state)
         }
         val table = onNodeOfType<JTable>().fetch()
         table.selectionModel.valueIsAdjusting = true
@@ -378,7 +394,7 @@ class TableBehaviorTest {
         val rows = listOf(Person("Ada", 36), Person("Alan", 41), Person("Grace", 45), Person("Edsger", 51))
         val state = TableState(initialSelectedRowIndices = setOf(1, 2, 3))
         setContent {
-            Table(rows = rows, columns = { column("Name") { it.name } }, state = state)
+            Table(rows = rows, columns = { column("Name", value = { it.name }) }, state = state)
         }
 
         val table = onNodeOfType<JTable>()
@@ -427,7 +443,7 @@ class TableBehaviorTest {
         setContent {
             Table(
                 rows = listOf(Person("Ada", 36)),
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 modifier = SwingModifier.name(label),
             )
         }
@@ -458,7 +474,7 @@ class TableBehaviorTest {
                 Table(
                     factory = factory,
                     rows = listOf("Ada"),
-                    columns = { column("Name") { it } },
+                    columns = { column("Name", value = { it }) },
                     state = remember { TableState() },
                 )
             }
@@ -494,7 +510,7 @@ class TableBehaviorTest {
             Named.of("declared rows") { state ->
                 Table(
                     rows = listOf(Person("Ada", 36), Person("Alan", 41), Person("Grace", 50)),
-                    columns = { column("Name") { it.name } },
+                    columns = { column("Name", value = { it.name }) },
                     state = state,
                 )
             },

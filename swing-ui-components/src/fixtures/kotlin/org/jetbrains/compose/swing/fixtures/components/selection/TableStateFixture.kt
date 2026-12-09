@@ -59,7 +59,7 @@ public object TableStateFixture : ComposableFixture<TableStateParameters, JTable
         }
         Table(
             rows = listOf("Alpha", "Beta", "Gamma"),
-            columns = { column("Name") { it } },
+            columns = { column("Name", value = { it }) },
             state = state,
             sortable = true,
         )

@@ -43,7 +43,7 @@ class TableStateTest {
         lateinit var state: TableState
         setContent {
             state = rememberTableState(initialSelectedRowIndices = setOf(1))
-            Table(rows = people, columns = { column("Name") { it.name } }, state = state)
+            Table(rows = people, columns = { column("Name", value = { it.name }) }, state = state)
         }
 
         onNodeOfType<JTable>().assertProperty(
@@ -57,7 +57,7 @@ class TableStateTest {
     fun assigningTheStateSelectsTheRowsItNames() = runComposeSwingTest {
         val state = TableState()
         setContent {
-            Table(rows = people, columns = { column("Name") { it.name } }, state = state)
+            Table(rows = people, columns = { column("Name", value = { it.name }) }, state = state)
         }
         awaitIdle()
         mainClock.autoAdvance = false
@@ -81,7 +81,7 @@ class TableStateTest {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
         val state = TableState()
         setContent {
-            HeaderPane { Table(rows = people, columns = { column("Name") { it.name } }, state = state) }
+            HeaderPane { Table(rows = people, columns = { column("Name", value = { it.name }) }, state = state) }
         }
 
         val table = onNodeOfType<JTable>()
@@ -100,7 +100,7 @@ class TableStateTest {
         var shown by mutableStateOf(people)
         val state = TableState(initialSelectedRowIndices = setOf(2))
         setContent {
-            Table(rows = shown, columns = { column("Name") { it.name } }, state = state)
+            Table(rows = shown, columns = { column("Name", value = { it.name }) }, state = state)
         }
 
         val table = onNodeOfType<JTable>()
@@ -142,7 +142,7 @@ class TableStateTest {
         setContent {
             ScrollPane(style = { preferredSize(160, 80) }) {
                 Viewport {
-                    Table(rows = rows, columns = { column("Name") { it.name } }, state = state)
+                    Table(rows = rows, columns = { column("Name", value = { it.name }) }, state = state)
                 }
             }
         }
@@ -160,7 +160,7 @@ class TableStateTest {
     fun aStateRevealsOnlyARowTheTableShows() = runComposeSwingTest {
         val state = TableState()
         setContent {
-            Table(rows = people, columns = { column("Name") { it.name } }, state = state)
+            Table(rows = people, columns = { column("Name", value = { it.name }) }, state = state)
         }
 
         assertTrue(state.revealRow(people.lastIndex), "the last row of the bound table is there to reveal")
@@ -179,7 +179,7 @@ class TableStateTest {
         setContent {
             Table(
                 rows = people,
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 state = state,
                 sortable = true,
                 rowFilter = hidingTheLast,
@@ -201,7 +201,7 @@ class TableStateTest {
         val state = TableState()
         setContent {
             if (shown) {
-                Table(rows = people, columns = { column("Name") { it.name } }, state = state)
+                Table(rows = people, columns = { column("Name", value = { it.name }) }, state = state)
             }
         }
         assertTrue(state.revealRow(0), "the bound table reveals a row")
@@ -218,9 +218,9 @@ class TableStateTest {
         var second by mutableStateOf(false)
         val state = TableState()
         setContent {
-            Table(rows = people, columns = { column("Name") { it.name } }, state = state)
+            Table(rows = people, columns = { column("Name", value = { it.name }) }, state = state)
             if (second) {
-                Table(rows = people.take(1), columns = { column("Name") { it.name } }, state = state)
+                Table(rows = people.take(1), columns = { column("Name", value = { it.name }) }, state = state)
             }
         }
         assertEquals(people.size, state.rowCount, "the first table is the one driven")
@@ -236,7 +236,7 @@ class TableStateTest {
         val rows = (0 until ROW_COUNT).map { Person("person $it", it) }
         val state = TableState()
         setContent {
-            Table(rows = rows, columns = { column("Name") { it.name } }, state = state)
+            Table(rows = rows, columns = { column("Name", value = { it.name }) }, state = state)
         }
 
         val table = onNodeOfType<JTable>()

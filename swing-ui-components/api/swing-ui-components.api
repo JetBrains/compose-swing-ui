@@ -395,6 +395,30 @@ public final class org/jetbrains/compose/swing/components/modifier/listener/List
 	public static synthetic fun treeWillExpandListener$default (Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lorg/jetbrains/compose/swing/modifier/SwingModifier;
 }
 
+public abstract interface class org/jetbrains/compose/swing/components/selection/ColumnEditor {
+}
+
+public final class org/jetbrains/compose/swing/components/selection/ColumnEditor$Content : org/jetbrains/compose/swing/components/selection/ColumnEditor {
+	public static final field $stable I
+	public fun <init> ()V
+	public fun <init> (Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function4;)V
+	public synthetic fun <init> (Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function4;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getContent ()Lkotlin/jvm/functions/Function4;
+	public fun hashCode ()I
+	public final fun isCellEditable ()Lkotlin/jvm/functions/Function2;
+}
+
+public final class org/jetbrains/compose/swing/components/selection/ColumnEditor$Default : org/jetbrains/compose/swing/components/selection/ColumnEditor {
+	public static final field $stable I
+	public fun <init> (Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function3;)V
+	public synthetic fun <init> (Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function3;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getOnValueChange ()Lkotlin/jvm/functions/Function3;
+	public fun hashCode ()I
+	public final fun isCellEditable ()Lkotlin/jvm/functions/Function2;
+}
+
 public final class org/jetbrains/compose/swing/components/selection/ComposableSingletons$TableContentScopeKt {
 	public static final field INSTANCE Lorg/jetbrains/compose/swing/components/selection/ComposableSingletons$TableContentScopeKt;
 	public fun <init> ()V
@@ -419,6 +443,27 @@ public final class org/jetbrains/compose/swing/components/selection/ListState {
 	public final fun setSelectedIndices (Ljava/util/Set;)V
 }
 
+public abstract interface class org/jetbrains/compose/swing/components/selection/NodeEditor {
+}
+
+public final class org/jetbrains/compose/swing/components/selection/NodeEditor$Content : org/jetbrains/compose/swing/components/selection/NodeEditor {
+	public static final field $stable I
+	public fun <init> ()V
+	public fun <init> (Lkotlin/jvm/functions/Function4;)V
+	public synthetic fun <init> (Lkotlin/jvm/functions/Function4;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getContent ()Lkotlin/jvm/functions/Function4;
+	public fun hashCode ()I
+}
+
+public final class org/jetbrains/compose/swing/components/selection/NodeEditor$Default : org/jetbrains/compose/swing/components/selection/NodeEditor {
+	public static final field $stable I
+	public fun <init> (Lkotlin/jvm/functions/Function3;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getOnValueChange ()Lkotlin/jvm/functions/Function3;
+	public fun hashCode ()I
+}
+
 public abstract interface class org/jetbrains/compose/swing/components/selection/RadioGroupScope {
 	public abstract fun option (Ljava/lang/String;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;)V
 	public static synthetic fun option$default (Lorg/jetbrains/compose/swing/components/selection/RadioGroupScope;Ljava/lang/String;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;ILjava/lang/Object;)V
@@ -434,12 +479,12 @@ public final class org/jetbrains/compose/swing/components/selection/SelectionCom
 	public static final fun Table (Ljavax/swing/table/TableModel;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;Lorg/jetbrains/compose/swing/components/selection/TableState;IZLjavax/swing/RowFilter;Ljava/lang/Integer;IZLkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;III)V
 	public static final fun Table (Lkotlin/jvm/functions/Function0;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lorg/jetbrains/compose/swing/components/selection/TableState;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;IZLjavax/swing/RowFilter;Ljava/lang/Integer;IZLkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;III)V
 	public static final fun Table (Lkotlin/jvm/functions/Function0;Ljavax/swing/table/TableModel;Lorg/jetbrains/compose/swing/components/selection/TableState;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;IZLjavax/swing/RowFilter;Ljava/lang/Integer;IZLkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;III)V
-	public static final fun Tree (Ljava/lang/Object;Lkotlin/jvm/functions/Function1;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;Lorg/jetbrains/compose/swing/components/selection/TreeState;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ZLkotlin/jvm/functions/Function3;IZLjava/lang/Boolean;Ljava/lang/Integer;IILkotlin/jvm/functions/Function4;Landroidx/compose/runtime/Composer;III)V
+	public static final fun Tree (Ljava/lang/Object;Lkotlin/jvm/functions/Function1;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;Lorg/jetbrains/compose/swing/components/selection/TreeState;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lorg/jetbrains/compose/swing/components/selection/NodeEditor;IZLjava/lang/Boolean;Ljava/lang/Integer;IILkotlin/jvm/functions/Function4;Landroidx/compose/runtime/Composer;III)V
 	public static final fun Tree (Ljavax/swing/tree/TreeModel;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;Lorg/jetbrains/compose/swing/components/selection/TreeState;IZLjava/lang/Boolean;Ljava/lang/Integer;IILandroidx/compose/runtime/Composer;II)V
-	public static final fun Tree (Lkotlin/jvm/functions/Function0;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;Lorg/jetbrains/compose/swing/components/selection/TreeState;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ZLkotlin/jvm/functions/Function3;IZLjava/lang/Boolean;Ljava/lang/Integer;IILkotlin/jvm/functions/Function4;Landroidx/compose/runtime/Composer;III)V
+	public static final fun Tree (Lkotlin/jvm/functions/Function0;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;Lorg/jetbrains/compose/swing/components/selection/TreeState;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lorg/jetbrains/compose/swing/components/selection/NodeEditor;IZLjava/lang/Boolean;Ljava/lang/Integer;IILkotlin/jvm/functions/Function4;Landroidx/compose/runtime/Composer;III)V
 	public static final fun Tree (Lkotlin/jvm/functions/Function0;Ljavax/swing/tree/TreeModel;Lorg/jetbrains/compose/swing/components/selection/TreeState;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;IZLjava/lang/Boolean;Ljava/lang/Integer;IILandroidx/compose/runtime/Composer;III)V
-	public static final fun column (Lorg/jetbrains/compose/swing/components/selection/TableScope;Ljava/lang/String;Ljava/lang/Class;Lkotlin/jvm/functions/Function2;ZLjava/util/Comparator;IILkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function1;)V
-	public static synthetic fun column$default (Lorg/jetbrains/compose/swing/components/selection/TableScope;Ljava/lang/String;Ljava/lang/Class;Lkotlin/jvm/functions/Function2;ZLjava/util/Comparator;IILkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public static final fun column (Lorg/jetbrains/compose/swing/components/selection/TableScope;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Ljava/lang/Class;Lorg/jetbrains/compose/swing/components/selection/ColumnEditor;ZLjava/util/Comparator;IILkotlin/jvm/functions/Function4;)V
+	public static synthetic fun column$default (Lorg/jetbrains/compose/swing/components/selection/TableScope;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Ljava/lang/Class;Lorg/jetbrains/compose/swing/components/selection/ColumnEditor;ZLjava/util/Comparator;IILkotlin/jvm/functions/Function4;ILjava/lang/Object;)V
 	public static final fun getListBoxKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
 	public static final fun getRadioGroupKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
 	public static final fun getTableHeaderKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
@@ -456,6 +501,7 @@ public abstract interface class org/jetbrains/compose/swing/components/selection
 	public abstract fun getColumnIndex ()I
 	public abstract fun getHasFocus ()Z
 	public abstract fun getRowIndex ()I
+	public abstract fun isEditing ()Z
 	public abstract fun isSelected ()Z
 }
 
@@ -499,6 +545,7 @@ public final class org/jetbrains/compose/swing/components/selection/TableState {
 public abstract interface class org/jetbrains/compose/swing/components/selection/TreeNodeScope {
 	public abstract fun getHasFocus ()Z
 	public abstract fun getRow ()I
+	public abstract fun isEditing ()Z
 	public abstract fun isExpanded ()Z
 	public abstract fun isLeaf ()Z
 	public abstract fun isSelected ()Z

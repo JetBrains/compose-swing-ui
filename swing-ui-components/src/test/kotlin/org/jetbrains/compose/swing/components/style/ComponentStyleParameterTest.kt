@@ -323,7 +323,7 @@ private fun selectionComponentCases(): List<ComponentCase> = listOf(
     ComponentCase("Table") {
         Table(
             rows = listOf("a"),
-            columns = { column("c") { it } },
+            columns = { column("c", value = { it }) },
             modifier = SwingModifier.tagged(),
             style = testedStyle,
         )
@@ -331,7 +331,7 @@ private fun selectionComponentCases(): List<ComponentCase> = listOf(
     ComponentCase("Table.Header") {
         ScrollPane {
             Viewport {
-                Table(rows = listOf("a"), columns = { column("c") { it } }) {
+                Table(rows = listOf("a"), columns = { column("c", value = { it }) }) {
                     Header(modifier = SwingModifier.tagged(), style = testedStyle)
                 }
             }
@@ -416,7 +416,7 @@ private fun tableFactoryComponentCases(): List<ComponentCase> = listOf(
         Table(
             factory = { JTable() },
             rows = listOf("a"),
-            columns = { column("c") { it } },
+            columns = { column("c", value = { it }) },
             state = rememberTableState(),
             modifier = SwingModifier.tagged(),
             style = testedStyle,

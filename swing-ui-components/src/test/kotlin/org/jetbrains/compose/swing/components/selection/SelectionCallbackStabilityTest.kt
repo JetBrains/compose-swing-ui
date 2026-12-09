@@ -36,7 +36,7 @@ class SelectionCallbackStabilityTest {
             declared
             Table(
                 rows = listOf(Person("Ada", 36), Person("Alan", 41)),
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 state = state,
             )
         }

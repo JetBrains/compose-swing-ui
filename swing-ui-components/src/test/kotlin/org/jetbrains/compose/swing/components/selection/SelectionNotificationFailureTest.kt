@@ -150,7 +150,7 @@ class SelectionNotificationFailureTest {
         if (widget == "Table") {
             Table(
                 rows = listOf("a", "b", "c"),
-                columns = { column("Name") { it } },
+                columns = { column("Name", value = { it }) },
                 modifier = SwingModifier.listener(listener, registration),
                 state = tableState,
             )

@@ -24,13 +24,14 @@ internal data class TreeContent<T>(
     val hasChildren: ((T) -> Boolean)?,
 ) {
     /**
-     * The model this content renders as, reporting an edit committed on one of its nodes to [onNodeEdit].
+     * The model this content renders as, reporting an edit committed on one of its nodes to [onValueChange];
+     * a `null` callback leaves a committed edit unreported.
      *
      * A node answers for its own leafness only while [hasChildren] is declared, which is what asking a
      * node whether it allows children expresses; without it a node is a leaf exactly when it has none.
      */
-    fun toModel(onNodeEdit: State<(value: T, path: List<Int>, newValue: Any?) -> Unit>): DeclaredTreeModel<T> =
-        DeclaredTreeModel(this, onNodeEdit)
+    fun toModel(onValueChange: State<((value: T, path: List<Int>, newValue: Any?) -> Unit)?>): DeclaredTreeModel<T> =
+        DeclaredTreeModel(this, onValueChange)
 
     /**
      * Whether [other] reaches the same nodes from the same values: the accessors are compared by identity,
@@ -180,14 +181,14 @@ internal data class TreeContent<T>(
 /**
  * The model a value-driven [Tree] builds from the caller's data, and walks each later structure into.
  *
- * An edit committed on a node is reported through [onNodeEdit] and changes nothing here: the node goes on
+ * An edit committed on a node is reported through [onValueChange] and changes nothing here: the node goes on
  * carrying the value it was built from, so the row follows the data alone and moves once a composition
- * supplies data that has moved. [onNodeEdit] is read through a [State], so the model reports to the callback
- * the composition last declared.
+ * supplies data that has moved. [onValueChange] is read through a [State], so the model reports to the
+ * callback the composition last declared, and to none where it declares none.
  */
 internal class DeclaredTreeModel<T>(
     declared: TreeContent<T>,
-    private val onNodeEdit: State<(value: T, path: List<Int>, newValue: Any?) -> Unit>,
+    private val onValueChange: State<((value: T, path: List<Int>, newValue: Any?) -> Unit)?>,
 ) : DefaultTreeModel(declared.buildNode(declared.root), declared.hasChildren != null) {
     /** The content these nodes were last walked from. */
     var content: TreeContent<T> = declared
@@ -203,7 +204,7 @@ internal class DeclaredTreeModel<T>(
         path: TreePath,
         newValue: Any?,
     ) {
-        onNodeEdit.value(valueAt(path), pathToIndices(this, path), newValue)
+        onValueChange.value?.invoke(valueAt(path), pathToIndices(this, path), newValue)
     }
 }
 

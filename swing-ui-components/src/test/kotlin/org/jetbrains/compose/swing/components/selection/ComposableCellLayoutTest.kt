@@ -133,11 +133,12 @@ class ComposableCellLayoutTest {
                     columns = {
                         column(
                             header = "Name",
+                            value = { it },
                             cellContent = { row ->
                                 Label("*")
                                 Label(row)
                             },
-                        ) { it }
+                        )
                     },
                 )
             }

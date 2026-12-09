@@ -332,7 +332,7 @@ class TreeBehaviorTest {
     @Test
     fun aSelectionModeAndEditabilityAreWrittenOverAFactorys() = runComposeSwingTest {
         var selectionMode by mutableIntStateOf(TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION)
-        var isEditable by mutableStateOf(false)
+        var editor by mutableStateOf<NodeEditor<Node>?>(null)
         setContent {
             Tree(
                 factory = {
@@ -344,7 +344,7 @@ class TreeBehaviorTest {
                 root = sample,
                 children = { it.children },
                 state = remember { TreeState() },
-                isEditable = isEditable,
+                editor = editor,
                 selectionMode = selectionMode,
             )
         }
@@ -357,7 +357,7 @@ class TreeBehaviorTest {
         tree.assertProperty(false, "the declared editability should be written over the factory's") { this.isEditable }
 
         selectionMode = TreeSelectionModel.CONTIGUOUS_TREE_SELECTION
-        isEditable = true
+        editor = NodeEditor.Default { _, _, _ -> }
         awaitIdle()
         tree.assertProperty(
             TreeSelectionModel.CONTIGUOUS_TREE_SELECTION,

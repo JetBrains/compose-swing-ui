@@ -47,6 +47,9 @@ public sealed interface TreeNodeScope {
 
     /** Whether the node being rendered currently draws the focus decoration. */
     public val hasFocus: Boolean
+
+    /** Whether this node runs live in a composable editor. */
+    public val isEditing: Boolean
 }
 
 /**
@@ -78,6 +81,14 @@ internal class TreeNodeValue<T>(
     ) {
         this.value = value
         this.text = text
+    }
+
+    companion object {
+        /** The wrapper [node] carries; `null` where [node] is not a node a value-driven [Tree] built. */
+        fun <T> carriedBy(node: Any?): TreeNodeValue<T>? {
+            @Suppress("UNCHECKED_CAST")
+            return (node as? DefaultMutableTreeNode)?.userObject as? TreeNodeValue<T>
+        }
     }
 }
 
@@ -124,14 +135,16 @@ internal class ComposingTreeCellRenderer<T>(
         // A node the tree renders carries the TreeNodeValue wrapper; the value it holds is the node's own
         // to be `null` or not. The wrapper's presence is what names a node, never the value's nullity.
         val carried = (value as? DefaultMutableTreeNode)?.userObject as? TreeNodeValue<*>
-        return cellComposition.render(tree.ui, hasCell = carried != null) {
-            currentValue = valueOf(carried)
-            scope.row = row
-            scope.isSelected = selected
-            scope.isExpanded = expanded
-            scope.isLeaf = leaf
-            scope.hasFocus = hasFocus
-        }
+        val component =
+            cellComposition.render(tree.ui, hasCell = carried != null) {
+                currentValue = valueOf(carried)
+                scope.row = row
+                scope.isSelected = selected
+                scope.isExpanded = expanded
+                scope.isLeaf = leaf
+                scope.hasFocus = hasFocus
+            }
+        return component
     }
 
     /** Disposes this renderer's node composition; see [CellRendererComposition.dispose]. */
@@ -154,7 +167,7 @@ internal class ComposingTreeCellRenderer<T>(
  */
 @Suppress("StateParam")
 @Composable
-private fun <T> TreeNodeCell(
+internal fun <T> TreeNodeCell(
     valueState: State<T?>,
     scope: TreeNodeScope,
     nodeContent: State<@Composable TreeNodeScope.(value: T) -> Unit>,
@@ -165,12 +178,13 @@ private fun <T> TreeNodeCell(
 }
 
 /** The mutable backing of [TreeNodeScope]; its fields are written once per render. */
-private class MutableTreeNodeScope : TreeNodeScope {
+internal class MutableTreeNodeScope : TreeNodeScope {
     override var row: Int by mutableIntStateOf(-1)
     override var isSelected: Boolean by mutableStateOf(false)
     override var isExpanded: Boolean by mutableStateOf(false)
     override var isLeaf: Boolean by mutableStateOf(false)
     override var hasFocus: Boolean by mutableStateOf(false)
+    override var isEditing: Boolean by mutableStateOf(false)
 }
 
 /**

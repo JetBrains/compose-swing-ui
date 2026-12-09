@@ -171,7 +171,7 @@ A callback that reports an action rather than a state - `Button`'s `onClick`, `M
 
 The trailing position never holds a callback. It is the slot the caller fills with what the component shows: a composable content block, as `TabbedPane` and `SplitPane` trail with; a scope builder, as `RadioGroup` does; or a draw block - `Canvas(modifier = ..., onDraw)` trails with `onDraw` because what it paints is content, not a report. A modifier is the exception: it has no content slot to reserve, so `SwingModifier.onKeyStroke { }` and `SwingModifier.actionListener { }` keep the trailing lambda, the way `Modifier.clickable { }` does.
 
-A callback can be the switch for what it reports. A table column is editable exactly when it sets `onCellEdit`, so a read-only column declares no handler and every edit the table accepts reaches one. A callback that only a sibling flag, defaulting to off, can reach stays optional: `Tree`'s `onNodeEdit` sits behind `isEditable`.
+A callback can be the switch for what it reports. A table column is editable exactly when it declares a `ColumnEditor`, so a read-only column declares no editor and every edit a `ColumnEditor.Default` accepts reaches its `onValueChange`. `Tree` does the same through its `editor`: a tree without one edits nothing, and a `NodeEditor.Default` carries the one callback its commits reach.
 
 ### A callback your component calls itself
 

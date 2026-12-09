@@ -92,7 +92,7 @@ class AnimatedScrollableTest {
                 ScrollPane(style = { preferredSize(PANE_SIDE, PANE_SIDE) }) {
                     Viewport {
                         animated.Wrap(SwingModifier.testTag(ANIMATED)) {
-                            Table(rows = people, columns = { column("Name") { it.name } })
+                            Table(rows = people, columns = { column("Name", value = { it.name }) })
                         }
                     }
                 }
@@ -119,10 +119,10 @@ class AnimatedScrollableTest {
                             Table(
                                 rows = people,
                                 columns = {
-                                    column("Name") { it.name }
-                                    column("Age") { it.age }
-                                    column("Also name") { it.name }
-                                    column("Also age") { it.age }
+                                    column("Name", value = { it.name })
+                                    column("Age", value = { it.age })
+                                    column("Also name", value = { it.name })
+                                    column("Also age", value = { it.age })
                                 },
                             )
                         }
@@ -153,7 +153,7 @@ class AnimatedScrollableTest {
                 ScrollPane(style = { preferredSize(PANE_SIDE, PANE_SIDE) }) {
                     Viewport {
                         AnimatedContent(targetState = state) { shown ->
-                            Table(rows = people, columns = { column("Name $shown") { it.name } })
+                            Table(rows = people, columns = { column("Name $shown", value = { it.name }) })
                         }
                     }
                 }

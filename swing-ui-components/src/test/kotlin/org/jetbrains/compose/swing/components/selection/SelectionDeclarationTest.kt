@@ -84,7 +84,7 @@ class SelectionDeclarationTest {
         setContent {
             Table(
                 rows = people,
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 modifier = SwingModifier.name(label),
             )
         }
@@ -107,7 +107,7 @@ class SelectionDeclarationTest {
         setContent {
             Table(
                 rows = rows.toList(),
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
             )
         }
 
@@ -248,7 +248,7 @@ class SelectionDeclarationTest {
         setContent {
             Table(
                 rows = people,
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 modifier = SwingModifier.name(label),
                 state = state,
             )
@@ -281,7 +281,7 @@ class SelectionDeclarationTest {
                     "Table" -> {
                         Table(
                             rows = people,
-                            columns = { column("Name") { it.name } },
+                            columns = { column("Name", value = { it.name }) },
                             modifier = modifier,
                             state = tableState,
                         )
@@ -325,7 +325,7 @@ class SelectionDeclarationTest {
         setContent {
             when (widget) {
                 "ListBox" -> ListBox(items = listOf("red", "green", "blue"), state = listState)
-                "Table" -> Table(rows = people, columns = { column("Name") { it.name } }, state = tableState)
+                "Table" -> Table(rows = people, columns = { column("Name", value = { it.name }) }, state = tableState)
                 else -> Tree(model = treeModel("root"), state = treeState)
             }
         }
@@ -354,7 +354,7 @@ class SelectionDeclarationTest {
     fun aTableSelectionIsAppliedAscendingWhateverOrderItIsDeclaredIn() = runComposeSwingTest {
         val state = TableState(initialSelectedRowIndices = linkedSetOf(2, 0, 1))
         setContent {
-            Table(rows = people, columns = { column("Name") { it.name } }, state = state)
+            Table(rows = people, columns = { column("Name", value = { it.name }) }, state = state)
         }
 
         val table = onNodeOfType<JTable>()

@@ -38,7 +38,7 @@ class TableSelectionModeTest {
     fun theDeclaredModeReachesTheRowAndTheColumnSelectionModel() = runComposeSwingTest {
         var mode by mutableStateOf(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION)
         setContent {
-            Table(rows = people, columns = { column("Name") { it.name } }, selectionMode = mode)
+            Table(rows = people, columns = { column("Name", value = { it.name }) }, selectionMode = mode)
         }
 
         val table = onNodeOfType<JTable>()
@@ -82,7 +82,7 @@ class TableSelectionModeTest {
         setContent {
             Table(
                 rows = people,
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 state = state,
                 selectionMode = mode,
             )
@@ -106,7 +106,7 @@ class TableSelectionModeTest {
         setContent {
             Table(
                 rows = people,
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 selectionMode = mode,
             )
             ListBox(items = colors, selectionMode = mode)
@@ -136,7 +136,7 @@ class TableSelectionModeTest {
             val rows: @Composable TableSelectionModeTest.(Int) -> Unit = { mode ->
                 Table(
                     rows = people,
-                    columns = { column("Name") { it.name } },
+                    columns = { column("Name", value = { it.name }) },
                     selectionMode = mode,
                 )
             }

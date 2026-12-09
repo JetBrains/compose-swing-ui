@@ -45,8 +45,8 @@ class TableStateOrderAndLayoutTest {
             Table(
                 rows = people,
                 columns = {
-                    column("Name") { it.name }
-                    column("Age") { it.age }
+                    column("Name", value = { it.name })
+                    column("Age", value = { it.age })
                 },
                 state = state,
                 sortable = true,
@@ -71,8 +71,8 @@ class TableStateOrderAndLayoutTest {
                 Table(
                     rows = people,
                     columns = {
-                        column("Name") { it.name }
-                        column("Age") { it.age }
+                        column("Name", value = { it.name })
+                        column("Age", value = { it.age })
                     },
                     state = state,
                     sortable = true,
@@ -97,7 +97,7 @@ class TableStateOrderAndLayoutTest {
         val state = TableState(initialSortKeys = keys)
         var sortable by mutableStateOf(false)
         setContent {
-            Table(rows = people, columns = { column("Name") { it.name } }, state = state, sortable = sortable)
+            Table(rows = people, columns = { column("Name", value = { it.name }) }, state = state, sortable = sortable)
         }
 
         val table = onNodeOfType<JTable>()
@@ -122,8 +122,8 @@ class TableStateOrderAndLayoutTest {
                 Table(
                     rows = people,
                     columns = {
-                        column("Name") { it.name }
-                        column("Age") { it.age }
+                        column("Name", value = { it.name })
+                        column("Age", value = { it.age })
                     },
                     state = state,
                 )
@@ -159,8 +159,8 @@ class TableStateOrderAndLayoutTest {
                 Table(
                     rows = rows,
                     columns = {
-                        column("Name") { it.name }
-                        column("Age") { it.age }
+                        column("Name", value = { it.name })
+                        column("Age", value = { it.age })
                     },
                     state = state,
                     autoResizeMode = JTable.AUTO_RESIZE_OFF,
@@ -211,8 +211,8 @@ class TableStateOrderAndLayoutTest {
             Table(
                 rows = people,
                 columns = {
-                    column("Name") { it.name }
-                    column("Age") { it.age }
+                    column("Name", value = { it.name })
+                    column("Age", value = { it.age })
                 },
                 state = state,
             )
@@ -240,8 +240,8 @@ class TableStateOrderAndLayoutTest {
                 Table(
                     rows = people,
                     columns = {
-                        column("Name") { it.name }
-                        column("Age") { it.age }
+                        column("Name", value = { it.name })
+                        column("Age", value = { it.age })
                     },
                     state = state,
                 )
@@ -266,8 +266,8 @@ class TableStateOrderAndLayoutTest {
                 Table(
                     rows = people,
                     columns = {
-                        column("Name") { it.name }
-                        column("Age") { it.age }
+                        column("Name", value = { it.name })
+                        column("Age", value = { it.age })
                     },
                     state = state,
                     autoResizeMode = JTable.AUTO_RESIZE_OFF,
@@ -341,8 +341,8 @@ class TableStateOrderAndLayoutTest {
             Table(
                 rows = people,
                 columns = {
-                    column("Name") { it.name }
-                    column("Age") { it.age }
+                    column("Name", value = { it.name })
+                    column("Age", value = { it.age })
                 },
                 state = state,
                 sortable = true,
@@ -375,8 +375,8 @@ class TableStateOrderAndLayoutTest {
             Table(
                 rows = people,
                 columns = {
-                    column("Name") { it.name }
-                    column("Age") { it.age }
+                    column("Name", value = { it.name })
+                    column("Age", value = { it.age })
                 },
                 state = state,
                 autoResizeMode = JTable.AUTO_RESIZE_OFF,
@@ -410,8 +410,8 @@ class TableStateOrderAndLayoutTest {
                 Table(
                     rows = people,
                     columns = {
-                        column("Name") { it.name }
-                        column("Age") { it.age }
+                        column("Name", value = { it.name })
+                        column("Age", value = { it.age })
                     },
                     state = state,
                     autoResizeMode = JTable.AUTO_RESIZE_OFF,
@@ -449,8 +449,8 @@ class TableStateOrderAndLayoutTest {
                     Table(
                         rows = people,
                         columns = {
-                            column("Name") { it.name }
-                            column("Age") { it.age }
+                            column("Name", value = { it.name })
+                            column("Age", value = { it.age })
                         },
                         state = state,
                         sortable = true,

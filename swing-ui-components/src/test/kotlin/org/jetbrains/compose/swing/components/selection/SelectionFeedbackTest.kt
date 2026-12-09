@@ -69,7 +69,7 @@ class SelectionFeedbackTest {
         setContent {
             Table(
                 rows = rows.toList(),
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 state = state,
             )
         }
@@ -93,8 +93,8 @@ class SelectionFeedbackTest {
             Table(
                 rows = listOf(Person("Ada", 36), Person("Alan", 41), Person("Grace", 50)),
                 columns = {
-                    column("Name") { it.name }
-                    if (withAge) column("Age") { it.age }
+                    column("Name", value = { it.name })
+                    if (withAge) column("Age", value = { it.age })
                 },
                 state = state,
             )
@@ -117,7 +117,7 @@ class SelectionFeedbackTest {
         setContent {
             Table(
                 rows = listOf(Person("Ada", 36), Person("Alan", 41), Person("Grace", 50)),
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 state = state,
             )
         }
@@ -267,7 +267,7 @@ class SelectionFeedbackTest {
         var rows by mutableStateOf(listOf(Person("Ada", 36), Person("Alan", 41), Person("Grace", 50)))
         val state = TableState(initialSelectedRowIndices = setOf(2))
         setContent {
-            Table(rows = rows, columns = { column("Name") { it.name } }, state = state)
+            Table(rows = rows, columns = { column("Name", value = { it.name }) }, state = state)
         }
 
         val table = onNodeOfType<JTable>()
@@ -384,7 +384,7 @@ class SelectionFeedbackTest {
         var rows by mutableStateOf(listOf(Person("Ada", 36), Person("Alan", 41), Person("Grace", 50)))
         val state = TableState(initialSelectedRowIndices = setOf(0, 1, 2))
         setContent {
-            Table(rows = rows, columns = { column("Name") { it.name } }, state = state)
+            Table(rows = rows, columns = { column("Name", value = { it.name }) }, state = state)
         }
 
         val table = onNodeOfType<JTable>()
@@ -535,7 +535,7 @@ class SelectionFeedbackTest {
     fun rowsThatLoseTableRowsReportTheNewSelection(case: TableSelectionLossCase) = runComposeSwingTest {
         var rows by mutableStateOf(listOf(Person("Ada", 36), Person("Alan", 41), Person("Grace", 50)))
         setContent {
-            Table(rows = rows, columns = { column("Name") { it.name } })
+            Table(rows = rows, columns = { column("Name", value = { it.name }) })
         }
         val table = onNodeOfType<JTable>()
         table.fetch().selectionModel.setSelectionInterval(case.first, 2)

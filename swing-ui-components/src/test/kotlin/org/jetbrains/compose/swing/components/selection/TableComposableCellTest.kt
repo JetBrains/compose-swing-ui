@@ -54,8 +54,8 @@ class TableComposableCellTest {
             Table(
                 rows = people,
                 columns = {
-                    column("Name", cellContent = { row -> Label("<${row.name}>") }) { it.name }
-                    column("Age", cellContent = { row -> Label("[${row.age}]") }) { it.age }
+                    column("Name", value = { it.name }, cellContent = { row -> Label("<${row.name}>") })
+                    column("Age", value = { it.age }, cellContent = { row -> Label("[${row.age}]") })
                 },
             )
         }
@@ -79,9 +79,11 @@ class TableComposableCellTest {
             Table(
                 rows = people,
                 columns = {
-                    column("Name", cellContent = { row -> Label(if (isSelected) "${row.name}*" else row.name) }) {
-                        it.name
-                    }
+                    column(
+                        "Name",
+                        value = { it.name },
+                        cellContent = { row -> Label(if (isSelected) "${row.name}*" else row.name) },
+                    )
                 },
             )
         }
@@ -103,8 +105,10 @@ class TableComposableCellTest {
             Table(
                 rows = people,
                 columns = {
-                    column("Name") { it.name }
-                    column("Age", cellContent = { row -> Label("$rowIndex/$columnIndex ${row.name}") }) { it.age }
+                    column("Name", value = { it.name })
+                    column("Age", value = { it.age }, cellContent = { row ->
+                        Label("$rowIndex/$columnIndex ${row.name}")
+                    })
                 },
                 state = rememberTableState(initialSortKeys = listOf(SortKey(1, SortOrder.DESCENDING))),
                 sortable = true,
@@ -129,7 +133,11 @@ class TableComposableCellTest {
                 Viewport {
                     Table(
                         rows = people,
-                        columns = { column("Name", cellContent = { row -> Panel { Label(row.name) } }) { it.name } },
+                        columns = {
+                            column("Name", value = { it.name }, cellContent = { row ->
+                                Panel { Label(row.name) }
+                            })
+                        },
                         state = rememberTableState(initialSelectedRowIndices = setOf(0)),
                     )
                 }
@@ -148,8 +156,8 @@ class TableComposableCellTest {
             Table(
                 rows = people,
                 columns = {
-                    column("Name") { it.name }
-                    column("Age", cellContent = { row -> Label("${row.age}!") }) { it.age }
+                    column("Name", value = { it.name })
+                    column("Age", value = { it.age }, cellContent = { row -> Label("${row.age}!") })
                 },
             )
         }
@@ -179,13 +187,14 @@ class TableComposableCellTest {
                 columns = {
                     column(
                         header = "Name",
+                        value = { it.name },
                         cellContent =
                             if (composableCells) {
                                 { row -> Panel { Label("<${row.name}>") } }
                             } else {
                                 null
                             },
-                    ) { it.name }
+                    )
                 },
             )
         }
@@ -225,15 +234,16 @@ class TableComposableCellTest {
             Table(
                 rows = people,
                 columns = {
-                    column("Name") { it.name }
+                    column("Name", value = { it.name })
                     if (showBadge) {
                         column(
                             header = "Badge",
+                            value = { badge },
                             cellContent = { row ->
                                 composed += "${row.name} $badge"
                                 Label("${row.name} $badge")
                             },
-                        ) { badge }
+                        )
                     }
                 },
             )

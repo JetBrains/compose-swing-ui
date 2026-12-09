@@ -35,7 +35,7 @@ class UnheldColumnComparatorScopeTest {
 
                 fun table(byName: Comparator<Any?>) {
                     Table(rows = emptyList<String>(), columns = {
-                        column("Name", comparator = byName) { it }
+                        column("Name", value = { it }, comparator = byName)
                     })
                 }
                 """.trimIndent(),
@@ -62,7 +62,7 @@ class UnheldColumnComparatorScopeTest {
                         consume(byName)
                     }
                     Table(rows = emptyList<String>(), columns = {
-                        column("Name", comparator = byName) { it }
+                        column("Name", value = { it }, comparator = byName)
                     })
                 }
                 """.trimIndent(),
@@ -85,7 +85,7 @@ class UnheldColumnComparatorScopeTest {
 
                 fun table() {
                     Table(rows = emptyList<String>(), columns = {
-                        column("Name", comparator = byName) { it }
+                        column("Name", value = { it }, comparator = byName)
                     })
                 }
                 """.trimIndent(),
@@ -106,7 +106,7 @@ class UnheldColumnComparatorScopeTest {
 
                 fun table() {
                     Table(rows = emptyList<String>(), columns = {
-                        column("Name", null, true, compareBy<Any?> { it.toString() }) { it }
+                        column("Name", value = { it }, null, true, compareBy<Any?> { it.toString() })
                     })
                 }
                 """.trimIndent(),
@@ -158,7 +158,7 @@ class UnheldColumnComparatorScopeTest {
 
                 fun table() {
                     Grid(rows = emptyList<String>(), columns = {
-                        column("Name", comparator = compareBy<Any?> { it.toString() }) { it }
+                        column("Name", value = { it }, comparator = compareBy<Any?> { it.toString() })
                     })
                 }
                 """.trimIndent(),
@@ -178,7 +178,7 @@ class UnheldColumnComparatorScopeTest {
 
                 fun table() {
                     org.jetbrains.compose.swing.components.selection.Table(rows = emptyList<String>(), columns = {
-                        column("Name", comparator = compareBy<Any?> { it.toString() }) { it }
+                        column("Name", value = { it }, comparator = compareBy<Any?> { it.toString() })
                     })
                 }
                 """.trimIndent(),
@@ -198,7 +198,7 @@ class UnheldColumnComparatorScopeTest {
 
                 fun table() {
                     Table(rows = emptyList<String>(), columns = {
-                        column("Name", comparator = compareBy<Any?> { it.toString() }) { it }
+                        column("Name", value = { it }, comparator = compareBy<Any?> { it.toString() })
                     })
                 }
                 """.trimIndent(),
@@ -216,7 +216,7 @@ class UnheldColumnComparatorScopeTest {
 
                 fun table() {
                     Table(rows = emptyList<String>(), columns = {
-                        column("Name", comparator = compareBy<Any?> { it.toString() }) { it }
+                        column("Name", value = { it }, comparator = compareBy<Any?> { it.toString() })
                     })
                 }
                 """.trimIndent(),
@@ -300,7 +300,7 @@ class UnheldColumnComparatorScopeTest {
 
                 fun table() {
                     Table(emptyList()) {
-                        column("Name", comparator = compareBy<Any?> { it.toString() }) { it }
+                        column("Name", value = { it }, comparator = compareBy<Any?> { it.toString() })
                     }
                 }
                 """.trimIndent(),

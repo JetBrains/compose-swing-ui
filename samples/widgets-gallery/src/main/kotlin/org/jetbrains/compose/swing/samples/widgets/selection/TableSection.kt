@@ -14,6 +14,7 @@ import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.button.CheckBox
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.ScrollPane
+import org.jetbrains.compose.swing.components.selection.ColumnEditor
 import org.jetbrains.compose.swing.components.selection.RadioGroup
 import org.jetbrains.compose.swing.components.selection.Table
 import org.jetbrains.compose.swing.components.selection.column
@@ -128,19 +129,21 @@ private fun ColumnScope.SelectableTableCard() {
                 Table(
                     rows = people,
                     columns = {
-                        column("Name") { it.name }
-                        column("Role") { it.role }
+                        column("Name", value = { it.name })
+                        column("Role", value = { it.role })
                         column(
                             header = "Age",
-                            onCellEdit = { _, rowIndex, age ->
-                                if (age != null) {
-                                    people =
-                                        people.mapIndexed { index, person ->
-                                            if (index == rowIndex) person.copy(age = age) else person
-                                        }
-                                }
-                            },
-                        ) { it.age }
+                            value = { it.age },
+                            editor =
+                                ColumnEditor.Default { _, rowIndex, age ->
+                                    if (age != null) {
+                                        people =
+                                            people.mapIndexed { index, person ->
+                                                if (index == rowIndex) person.copy(age = age) else person
+                                            }
+                                    }
+                                },
+                        )
                     },
                     modifier = SwingModifier.testTag(PRIMARY_TABLE_TAG),
                     state = selectionState,
@@ -206,12 +209,15 @@ private fun ColumnScope.SortingFilteringTableCard() {
                 Table(
                     rows = sampleBooks,
                     columns = {
-                        column("Title") { it.title }
-                        column(header = "Author", comparator = authorCaseInsensitive) { it.author }
-                        column("Year", minWidth = 60, maxWidth = 100) { it.year }
-                        column(header = "Rating", isSortable = false, cellContent = { book -> RatingLabel(book) }) {
-                            it.rating
-                        }
+                        column("Title", value = { it.title })
+                        column(header = "Author", value = { it.author }, comparator = authorCaseInsensitive)
+                        column("Year", value = { it.year }, minWidth = 60, maxWidth = 100)
+                        column(
+                            header = "Rating",
+                            value = { it.rating },
+                            isSortable = false,
+                            cellContent = { book -> RatingLabel(book) },
+                        )
                     },
                     state = tableState,
                     modifier = SwingModifier.testTag(SORT_FILTER_TABLE_TAG),

@@ -286,7 +286,7 @@ class SelectionStateTest {
                     ListBox(model = colorModel, state = state)
                 },
                 selectionWrite("Table rows", TableState(), { selectedRowIndices = setOf(1) }, tableShown) { state ->
-                    Table(rows = colors, columns = { column("Name") { it } }, state = state)
+                    Table(rows = colors, columns = { column("Name", value = { it }) }, state = state)
                 },
                 selectionWrite("Table model", TableState(), { selectedRowIndices = setOf(1) }, tableShown) { state ->
                     Table(model = colorTable, state = state)

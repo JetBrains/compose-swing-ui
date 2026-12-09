@@ -143,7 +143,7 @@ internal class RowSortChannel(
         table: JTable,
         sortable: Boolean,
         held: List<SortKey>?,
-        columns: List<ColumnDeclaration<*>> = emptyList(),
+        columns: List<ColumnDeclaration<*, *>> = emptyList(),
         install: () -> Unit = {},
     ) {
         val retained = held ?: sorter?.sortKeys?.toList().orEmpty()

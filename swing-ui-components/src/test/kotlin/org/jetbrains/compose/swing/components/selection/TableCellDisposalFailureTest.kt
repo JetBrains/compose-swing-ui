@@ -37,6 +37,7 @@ class TableCellDisposalFailureTest {
                             for (index in failures.indices) {
                                 column(
                                     header = "column-$index",
+                                    value = { it },
                                     cellContent =
                                         if (keepCells) {
                                             { row ->
@@ -51,7 +52,7 @@ class TableCellDisposalFailureTest {
                                         } else {
                                             null
                                         },
-                                ) { it }
+                                )
                             }
                         }
                     },

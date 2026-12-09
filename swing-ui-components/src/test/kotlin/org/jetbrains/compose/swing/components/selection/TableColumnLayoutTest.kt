@@ -82,8 +82,8 @@ class TableColumnLayoutTest {
                 Table(
                     rows = people,
                     columns = {
-                        column("Name") { it.name }
-                        column("Age") { it.age }
+                        column("Name", value = { it.name })
+                        column("Age", value = { it.age })
                     },
                     state = state,
                 )
@@ -108,8 +108,8 @@ class TableColumnLayoutTest {
                 Table(
                     rows = people,
                     columns = {
-                        column("Name") { it.name }
-                        column("Age") { it.age }
+                        column("Name", value = { it.name })
+                        column("Age", value = { it.age })
                     },
                     state = state,
                     autoResizeMode = JTable.AUTO_RESIZE_OFF,
@@ -141,9 +141,9 @@ class TableColumnLayoutTest {
                 Table(
                     rows = people,
                     columns = {
-                        column("Name") { it.name }
-                        column("Age") { it.age }
-                        if (withCity) column("City") { "Cambridge" }
+                        column("Name", value = { it.name })
+                        column("Age", value = { it.age })
+                        if (withCity) column("City", value = { "Cambridge" })
                     },
                     state = state,
                 )
@@ -173,9 +173,9 @@ class TableColumnLayoutTest {
                 Table(
                     rows = people,
                     columns = {
-                        column("Name") { it.name }
-                        column("Age") { it.age }
-                        if (withCity) column("City") { "Cambridge" }
+                        column("Name", value = { it.name })
+                        column("Age", value = { it.age })
+                        if (withCity) column("City", value = { "Cambridge" })
                     },
                     state = state,
                 )
@@ -203,8 +203,8 @@ class TableColumnLayoutTest {
                 Table(
                     rows = people,
                     columns = {
-                        column("Name") { it.name }
-                        if (withAge) column("Age") { it.age }
+                        column("Name", value = { it.name })
+                        if (withAge) column("Age", value = { it.age })
                     },
                     state = state,
                 )
@@ -236,8 +236,8 @@ class TableColumnLayoutTest {
                 Table(
                     rows = rows,
                     columns = {
-                        column("Name") { it.name }
-                        column("Age") { it.age }
+                        column("Name", value = { it.name })
+                        column("Age", value = { it.age })
                     },
                     state = state,
                     autoResizeMode = JTable.AUTO_RESIZE_OFF,
@@ -275,8 +275,8 @@ class TableColumnLayoutTest {
                 Table(
                     rows = people,
                     columns = {
-                        column("Name") { it.name }
-                        column("Age") { it.age }
+                        column("Name", value = { it.name })
+                        column("Age", value = { it.age })
                     },
                     state = state,
                 )

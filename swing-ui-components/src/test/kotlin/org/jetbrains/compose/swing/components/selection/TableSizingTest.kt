@@ -34,7 +34,7 @@ class TableSizingTest {
     @Test
     fun undeclaredSizingLeavesTheTablesOwnDefaults() = runComposeSwingTest {
         setContent {
-            Table(rows = people, columns = { column("Name") { it.name } })
+            Table(rows = people, columns = { column("Name", value = { it.name }) })
         }
 
         val rows = people.map { arrayOf<Any?>(it.name) }.toTypedArray()
@@ -49,7 +49,7 @@ class TableSizingTest {
         setContent {
             Table(
                 rows = people,
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 rowHeight = rowHeight,
                 autoResizeMode = autoResizeMode,
                 fillsViewportHeight = fillsViewportHeight,
@@ -111,8 +111,8 @@ class TableSizingTest {
             Table(
                 rows = people,
                 columns = {
-                    column("Name", minWidth = minWidth, maxWidth = maxWidth) { it.name }
-                    column("Age") { it.age }
+                    column("Name", value = { it.name }, minWidth = minWidth, maxWidth = maxWidth)
+                    column("Age", value = { it.age })
                 },
             )
         }
@@ -161,7 +161,7 @@ class TableSizingTest {
         setContent {
             Table(
                 rows = people,
-                columns = { column("Name", maxWidth = 120) { it.name } },
+                columns = { column("Name", value = { it.name }, maxWidth = 120) },
                 state = rememberTableState(initialColumnLayout = TableColumnLayout(listOf(0), listOf(500))),
             )
         }
@@ -181,7 +181,7 @@ class TableSizingTest {
                 Named.of<@Composable (Int?) -> Unit>(
                     "stock table",
                     { rowHeight ->
-                        Table(rows = people, columns = { column("Name") { it.name } }, rowHeight = rowHeight)
+                        Table(rows = people, columns = { column("Name", value = { it.name }) }, rowHeight = rowHeight)
                     },
                 ),
                 null,
@@ -193,7 +193,7 @@ class TableSizingTest {
                         Table(
                             factory = { JTable().apply { setRowHeight(33) } },
                             rows = people,
-                            columns = { column("Name") { it.name } },
+                            columns = { column("Name", value = { it.name }) },
                             state = rememberTableState(),
                             rowHeight = rowHeight,
                         )

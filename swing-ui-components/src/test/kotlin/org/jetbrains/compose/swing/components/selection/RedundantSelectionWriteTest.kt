@@ -69,7 +69,7 @@ class RedundantSelectionWriteTest {
         setContent {
             Table(
                 rows = listOf(Person("Ada", 36), Person("Alan", 41), Person("Grace", 50)),
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 modifier = SwingModifier.name(label),
                 state = rememberTableState(initialSelectedRowIndices = linkedSetOf(2, 0, 1)),
             )
@@ -102,7 +102,7 @@ class RedundantSelectionWriteTest {
         setContent {
             Table(
                 rows = listOf(Person("Ada", 36), Person("Alan", 41), Person("Grace", 50)),
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 modifier = SwingModifier.name(label),
                 state =
                     rememberTableState(
@@ -150,7 +150,7 @@ class RedundantSelectionWriteTest {
         setContent {
             Table(
                 rows = listOf(Person("Ada", 36), Person("Alan", 41), Person("Grace", 50)),
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 modifier = SwingModifier.name(label),
                 state = rememberTableState(initialSelectedRowIndices = linkedSetOf(2, 0, 1)),
                 sortable = true,

@@ -41,7 +41,7 @@ class SelectionModelWriteTest {
             if (widget == "Table") {
                 Table(
                     rows = (0..7).toList(),
-                    columns = { column("Number") { it } },
+                    columns = { column("Number", value = { it }) },
                     modifier = SwingModifier.name(marker),
                     state = tableState,
                 )

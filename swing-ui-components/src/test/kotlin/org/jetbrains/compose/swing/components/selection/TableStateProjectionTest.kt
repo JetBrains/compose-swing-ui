@@ -39,7 +39,7 @@ class TableStateProjectionTest {
             state = rememberTableState()
             Table(
                 rows = people,
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 state = state,
                 sortable = true,
                 rowFilter = filter,
@@ -67,7 +67,7 @@ class TableStateProjectionTest {
         lateinit var state: TableState
         setContent {
             state = rememberTableState()
-            Table(rows = people, columns = { column("Name") { it.name } }, state = state)
+            Table(rows = people, columns = { column("Name", value = { it.name }) }, state = state)
         }
 
         state.selectedRowIndices = setOf(0, people.size)
@@ -88,7 +88,7 @@ class TableStateProjectionTest {
             state = rememberTableState()
             Table(
                 rows = people,
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 state = state,
                 selectionMode = ListSelectionModel.SINGLE_SELECTION,
             )
@@ -119,7 +119,7 @@ class TableStateProjectionTest {
             state = rememberTableState()
             Table(
                 rows = people,
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 state = state,
                 sortable = true,
                 rowFilter = hidingRow(1),
@@ -142,7 +142,7 @@ class TableStateProjectionTest {
         lateinit var state: TableState
         setContent {
             state = rememberTableState()
-            Table(rows = people, columns = { column("Name") { it.name } }, state = state)
+            Table(rows = people, columns = { column("Name", value = { it.name }) }, state = state)
         }
 
         val table = onNodeOfType<JTable>().fetch()

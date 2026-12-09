@@ -51,8 +51,8 @@ class TableNodeReuseTest {
                 Table(
                     rows = rows,
                     columns = {
-                        column("Name") { it.name }
-                        column("Age") { it.age }
+                        column("Name", value = { it.name })
+                        column("Age", value = { it.age })
                     },
                 )
             }
@@ -85,7 +85,7 @@ class TableNodeReuseTest {
             ReusableContentHost(active = active) {
                 Table(
                     rows = people,
-                    columns = { column("Name") { it.name } },
+                    columns = { column("Name", value = { it.name }) },
                     state = state,
                 )
             }
@@ -139,7 +139,11 @@ class TableNodeReuseTest {
             ReusableContentHost(active = active) {
                 Table(
                     rows = people,
-                    columns = { column(header = "Name", cellContent = { row -> Label("<${row.name}>") }) { it.name } },
+                    columns = {
+                        column(header = "Name", value = { it.name }, cellContent = { row ->
+                            Label("<${row.name}>")
+                        })
+                    },
                 )
             }
         }

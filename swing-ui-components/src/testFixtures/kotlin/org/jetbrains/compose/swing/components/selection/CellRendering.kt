@@ -6,6 +6,8 @@ import java.awt.Container
 import javax.swing.JComboBox
 import javax.swing.JLabel
 import javax.swing.JList
+import javax.swing.JTable
+import javax.swing.JTree
 import javax.swing.ListCellRenderer
 
 /**
@@ -46,6 +48,30 @@ fun <T> JComboBox<T>.renderCell(index: Int): Component = renderer.renderCell(get
  */
 internal fun <T> JComboBox<T>.renderDisplayArea(value: Any? = selectedItem): Component =
     renderer.renderCell(value, index = -1, list = JList(model))
+
+/** Renders the cell at [row]/[column] through the renderer the table picks for it, as painting does. */
+internal fun JTable.renderCell(
+    row: Int,
+    column: Int,
+    isSelected: Boolean = false,
+    hasFocus: Boolean = false,
+): Component =
+    getCellRenderer(row, column)
+        .getTableCellRendererComponent(this, getValueAt(row, column), isSelected, hasFocus, row, column)
+
+/** Renders the node at [row] through the renderer this tree carries, with the inputs the tree reports for it. */
+internal fun JTree.renderRow(row: Int): Component {
+    val node = getPathForRow(row).lastPathComponent
+    return cellRenderer.getTreeCellRendererComponent(
+        this,
+        node,
+        isRowSelected(row),
+        isExpanded(row),
+        model.isLeaf(node),
+        row,
+        hasFocus(),
+    )
+}
 
 /** The text of the first [JLabel] anywhere in this component subtree, or `null` if there is none. */
 fun Component.firstLabelText(): String? = firstLabel()?.text

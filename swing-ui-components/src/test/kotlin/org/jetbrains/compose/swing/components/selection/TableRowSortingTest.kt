@@ -57,7 +57,7 @@ class TableRowSortingTest {
     @Test
     fun aTableDoesNotSortUntilItIsAskedTo() = runComposeSwingTest {
         setContent {
-            Table(rows = people, columns = { column("Name") { it.name } })
+            Table(rows = people, columns = { column("Name", value = { it.name }) })
         }
 
         onNodeOfType<JTable>().assertProperty(null, "a table sorts nothing until sortable turns it on") { rowSorter }
@@ -69,7 +69,7 @@ class TableRowSortingTest {
         val state = TableState()
         setContent {
             HeaderPane {
-                Table(rows = people, columns = { column("Name") { it.name } }, state = state)
+                Table(rows = people, columns = { column("Name", value = { it.name }) }, state = state)
             }
         }
 
@@ -87,8 +87,8 @@ class TableRowSortingTest {
             Table(
                 rows = people,
                 columns = {
-                    column("Name") { it.name }
-                    column("Age") { it.age }
+                    column("Name", value = { it.name })
+                    column("Age", value = { it.age })
                 },
                 state =
                     rememberTableState(
@@ -117,8 +117,8 @@ class TableRowSortingTest {
                 Table(
                     rows = people,
                     columns = {
-                        column("Name") { it.name }
-                        column("Age") { it.age }
+                        column("Name", value = { it.name })
+                        column("Age", value = { it.age })
                     },
                     state = state,
                     sortable = true,
@@ -143,8 +143,8 @@ class TableRowSortingTest {
                 Table(
                     rows = people,
                     columns = {
-                        column("Name") { it.name }
-                        column("Age") { it.age }
+                        column("Name", value = { it.name })
+                        column("Age", value = { it.age })
                     },
                     state = state,
                     sortable = true,
@@ -174,7 +174,7 @@ class TableRowSortingTest {
         setContent {
             Table(
                 rows = people,
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 state = state,
                 sortable = true,
                 rowFilter = filter,
@@ -205,7 +205,7 @@ class TableRowSortingTest {
         setContent {
             Table(
                 rows = people,
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 state = state,
                 sortable = true,
                 rowFilter = filter,
@@ -227,7 +227,7 @@ class TableRowSortingTest {
         var rows by mutableStateOf(people)
         val filter = RowFilter.regexFilter<TableModel, Int>("A", 0)
         setContent {
-            Table(rows = rows, columns = { column("Name") { it.name } }, sortable = true, rowFilter = filter)
+            Table(rows = rows, columns = { column("Name", value = { it.name }) }, sortable = true, rowFilter = filter)
         }
 
         val table = onNodeOfType<JTable>()
@@ -249,7 +249,7 @@ class TableRowSortingTest {
         setContent {
             Table(
                 rows = people,
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 state = state,
                 sortable = true,
                 rowFilter = filter,
@@ -274,7 +274,12 @@ class TableRowSortingTest {
         var sortable by mutableStateOf(false)
         val filter = RowFilter.regexFilter<TableModel, Int>("A", 0)
         setContent {
-            Table(rows = people, columns = { column("Name") { it.name } }, sortable = sortable, rowFilter = filter)
+            Table(
+                rows = people,
+                columns = { column("Name", value = { it.name }) },
+                sortable = sortable,
+                rowFilter = filter,
+            )
         }
 
         val table = onNodeOfType<JTable>()
@@ -316,8 +321,8 @@ class TableRowSortingTest {
                 Table(
                     rows = people,
                     columns = {
-                        column("Name") { it.name }
-                        column("Age") { it.age }
+                        column("Name", value = { it.name })
+                        column("Age", value = { it.age })
                     },
                     state = state,
                     sortable = true,
@@ -373,8 +378,8 @@ class TableRowSortingTest {
                 Table(
                     rows = rows,
                     columns = {
-                        column("Name") { it.name }
-                        column("Age") { it.age }
+                        column("Name", value = { it.name })
+                        column("Age", value = { it.age })
                     },
                     sortable = true,
                 )
@@ -403,8 +408,8 @@ class TableRowSortingTest {
             Table(
                 rows = people,
                 columns = {
-                    column("Name", isSortable = false) { it.name }
-                    column("Age") { it.age }
+                    column("Name", value = { it.name }, isSortable = false)
+                    column("Age", value = { it.age })
                 },
                 sortable = true,
             )
@@ -425,8 +430,8 @@ class TableRowSortingTest {
             Table(
                 rows = people,
                 columns = {
-                    column(header = "Name", comparator = byLengthDescending) { it.name }
-                    column("Age") { it.age }
+                    column(header = "Name", value = { it.name }, comparator = byLengthDescending)
+                    column("Age", value = { it.age })
                 },
                 state = rememberTableState(initialSortKeys = listOf(SortKey(0, SortOrder.ASCENDING))),
                 sortable = true,
@@ -449,7 +454,7 @@ class TableRowSortingTest {
         setContent {
             Table(
                 rows = people,
-                columns = { column(header = "Name", comparator = comparator) { it.name } },
+                columns = { column(header = "Name", value = { it.name }, comparator = comparator) },
                 state = rememberTableState(initialSortKeys = listOf(SortKey(0, SortOrder.ASCENDING))),
                 sortable = true,
             )
@@ -470,7 +475,7 @@ class TableRowSortingTest {
         setContent {
             Table(
                 rows = people,
-                columns = { column(header = header, comparator = byLengthDescending) { it.name } },
+                columns = { column(header = header, value = { it.name }, comparator = byLengthDescending) },
                 state = rememberTableState(initialSortKeys = listOf(SortKey(0, SortOrder.ASCENDING))),
                 sortable = true,
             )
@@ -495,7 +500,7 @@ class TableRowSortingTest {
         setContent {
             Table(
                 rows = people,
-                columns = { column(header = "Name", comparator = comparator) { it.name } },
+                columns = { column(header = "Name", value = { it.name }, comparator = comparator) },
                 state = rememberTableState(initialSortKeys = listOf(SortKey(0, SortOrder.ASCENDING))),
                 sortable = true,
             )
@@ -524,7 +529,7 @@ class TableRowSortingTest {
         setContent {
             Table(
                 rows = people,
-                columns = { column(header = "Name", comparator = comparator) { it.name } },
+                columns = { column(header = "Name", value = { it.name }, comparator = comparator) },
                 state = state,
                 sortable = true,
             )
@@ -555,7 +560,7 @@ class TableRowSortingTest {
         setContent {
             Table(
                 rows = people,
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 state = rememberTableState(initialSortKeys = listOf(SortKey(0, SortOrder.ASCENDING))),
                 sortable = true,
                 rowHeight = rowHeight,
@@ -586,7 +591,7 @@ class TableRowSortingTest {
         setContent {
             Table(
                 rows = rows,
-                columns = { column("Name", comparator = byNameAscending) { it.name } },
+                columns = { column("Name", value = { it.name }, comparator = byNameAscending) },
                 state = rememberTableState(initialSortKeys = listOf(SortKey(0, SortOrder.ASCENDING))),
                 sortable = true,
                 rowHeight = rowHeight,
@@ -619,7 +624,7 @@ class TableRowSortingTest {
             HeaderPane {
                 Table(
                     rows = rows,
-                    columns = { column("Name", comparator = byNameAscending) { it } },
+                    columns = { column("Name", value = { it }, comparator = byNameAscending) },
                     state = rememberTableState(initialSortKeys = listOf(SortKey(0, SortOrder.ASCENDING))),
                     sortable = true,
                     rowHeight = rowHeight,
@@ -658,7 +663,7 @@ class TableRowSortingTest {
             HeaderPane {
                 Table(
                     rows = rows,
-                    columns = { column("Name", comparator = comparator) { it } },
+                    columns = { column("Name", value = { it }, comparator = comparator) },
                     state = state,
                     sortable = true,
                 )
@@ -688,7 +693,7 @@ class TableRowSortingTest {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
         var sortable by mutableStateOf(false)
         setContent {
-            Table(rows = people, columns = { column("Name") { it.name } }, sortable = sortable)
+            Table(rows = people, columns = { column("Name", value = { it.name }) }, sortable = sortable)
         }
 
         val table = onNodeOfType<JTable>()
@@ -748,7 +753,7 @@ private fun assertOnlyHeaderGesturesReachTheSortKeys(
             } else {
                 Table(
                     rows = rows,
-                    columns = { column(header) { it.name } },
+                    columns = { column(header, value = { it.name }) },
                     state = state,
                     sortable = true,
                 )

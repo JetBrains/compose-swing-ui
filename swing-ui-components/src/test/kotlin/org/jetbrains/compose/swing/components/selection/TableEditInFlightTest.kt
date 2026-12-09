@@ -32,9 +32,11 @@ class TableEditInFlightTest {
             Table(
                 rows = rows,
                 columns = {
-                    column("Name", onCellEdit = { row, _, value -> edited += row to value }) {
-                        it.name
-                    }
+                    column(
+                        "Name",
+                        value = { it.name },
+                        editor = ColumnEditor.Default { row, _, value -> edited += row to value },
+                    )
                 },
             )
         }
@@ -54,7 +56,19 @@ class TableEditInFlightTest {
     fun aRowTakingAnothersPlaceUnderAnEditorEndsTheEdit() = runComposeSwingTest {
         var rows by mutableStateOf(listOf(Person("Ada", 36), Person("Alan", 41)))
         setContent {
-            Table(rows = rows, columns = { column("Name", onCellEdit = { _, _, _ -> }) { it.name } })
+            Table(rows = rows, columns = {
+                column(
+                    "Name",
+                    value = { it.name },
+                    editor =
+                        ColumnEditor.Default {
+                            _,
+                            _,
+                            _,
+                            ->
+                        },
+                )
+            })
         }
 
         val table = onNodeOfType<JTable>()
@@ -71,7 +85,19 @@ class TableEditInFlightTest {
     fun aChangeElsewhereLeavesAnEditStanding() = runComposeSwingTest {
         var rows by mutableStateOf(listOf(Person("Ada", 36), Person("Alan", 41)))
         setContent {
-            Table(rows = rows, columns = { column("Name", onCellEdit = { _, _, _ -> }) { it.name } })
+            Table(rows = rows, columns = {
+                column(
+                    "Name",
+                    value = { it.name },
+                    editor =
+                        ColumnEditor.Default {
+                            _,
+                            _,
+                            _,
+                            ->
+                        },
+                )
+            })
         }
 
         val table = onNodeOfType<JTable>()
@@ -96,9 +122,11 @@ class TableEditInFlightTest {
             Table(
                 rows = rows,
                 columns = {
-                    column("Name", onCellEdit = { row, _, value -> edited += row to value }) {
-                        it.name
-                    }
+                    column(
+                        "Name",
+                        value = { it.name },
+                        editor = ColumnEditor.Default { row, _, value -> edited += row to value },
+                    )
                 },
                 state = rememberTableState(initialSortKeys = listOf(SortKey(0, SortOrder.DESCENDING))),
                 sortable = true,
@@ -132,9 +160,11 @@ class TableEditInFlightTest {
             Table(
                 rows = rows,
                 columns = {
-                    column("Name", onCellEdit = { row, _, value -> edited += row to value }) {
-                        it.name
-                    }
+                    column(
+                        "Name",
+                        value = { it.name },
+                        editor = ColumnEditor.Default { row, _, value -> edited += row to value },
+                    )
                 },
             )
         }
@@ -162,7 +192,7 @@ class TableEditInFlightTest {
         setContent {
             Table(
                 rows = rows,
-                columns = { column("Name", onCellEdit = { _, _, _ -> }) { it.name } },
+                columns = { column("Name", value = { it.name }, editor = ColumnEditor.Default { _, _, _ -> }) },
                 state = rememberTableState(initialSortKeys = listOf(SortKey(0, SortOrder.DESCENDING))),
                 sortable = true,
             )
@@ -193,7 +223,7 @@ class TableEditInFlightTest {
         setContent {
             Table(
                 rows = rows,
-                columns = { column("Name", onCellEdit = { _, _, _ -> }) { it.name } },
+                columns = { column("Name", value = { it.name }, editor = ColumnEditor.Default { _, _, _ -> }) },
                 state = rememberTableState(initialSortKeys = listOf(SortKey(0, SortOrder.DESCENDING))),
                 sortable = true,
             )
@@ -218,7 +248,19 @@ class TableEditInFlightTest {
         // A row list holds whatever the caller declares, `null` among it.
         var rows by mutableStateOf(listOf<String?>("Ada", null))
         setContent {
-            Table(rows = rows, columns = { column("Name", onCellEdit = { _, _, _ -> }) { it } })
+            Table(rows = rows, columns = {
+                column(
+                    "Name",
+                    value = { it },
+                    editor =
+                        ColumnEditor.Default {
+                            _,
+                            _,
+                            _,
+                            ->
+                        },
+                )
+            })
         }
 
         val table = onNodeOfType<JTable>()
@@ -247,9 +289,11 @@ class TableEditInFlightTest {
             Table(
                 rows = rows,
                 columns = {
-                    column("Name", onCellEdit = { row, _, value -> edited += row to value }) {
-                        it.name
-                    }
+                    column(
+                        "Name",
+                        value = { it.name },
+                        editor = ColumnEditor.Default { row, _, value -> edited += row to value },
+                    )
                 },
             )
         }
@@ -284,9 +328,11 @@ class TableEditInFlightTest {
             Table(
                 rows = rows,
                 columns = {
-                    column("Name", onCellEdit = { row, _, value -> edited += row to value }) {
-                        it
-                    }
+                    column(
+                        "Name",
+                        value = { it },
+                        editor = ColumnEditor.Default { row, _, value -> edited += row to value },
+                    )
                 },
             )
         }
@@ -317,7 +363,7 @@ class TableEditInFlightTest {
         setContent {
             Table(
                 rows = rows,
-                columns = { column("Name", onCellEdit = { _, _, _ -> }) { it.name } },
+                columns = { column("Name", value = { it.name }, editor = ColumnEditor.Default { _, _, _ -> }) },
                 state = rememberTableState(initialSortKeys = listOf(SortKey(0, SortOrder.DESCENDING))),
                 sortable = true,
             )
@@ -346,9 +392,11 @@ class TableEditInFlightTest {
             Table(
                 rows = rows,
                 columns = {
-                    column("Name", onCellEdit = { row, _, value -> edited += row to value }) {
-                        it.name
-                    }
+                    column(
+                        "Name",
+                        value = { it.name },
+                        editor = ColumnEditor.Default { row, _, value -> edited += row to value },
+                    )
                 },
                 state = rememberTableState(initialSortKeys = listOf(SortKey(0, SortOrder.DESCENDING))),
                 sortable = sortable,
@@ -371,15 +419,15 @@ class TableEditInFlightTest {
     }
 
     @Test
-    fun turningOnCellEditOffUnderAnEditorEndsTheEdit() = runComposeSwingTest {
-        // onCellEdit turning off is a structure change: it rebuilds the columns, the editor's among them.
+    fun turningTheEditorOffUnderAnEditorEndsTheEdit() = runComposeSwingTest {
+        // The editor turning off is a structure change: it rebuilds the columns, the editor's among them.
         var editable by mutableStateOf(true)
-        val onCellEdit: (Person, Int, Any?) -> Unit = { _, _, _ -> }
+        val editor = ColumnEditor.Default<Person, String> { _, _, _ -> }
         val rows = listOf(Person("Ada", 36), Person("Alan", 41))
         setContent {
             Table(
                 rows = rows,
-                columns = { column("Name", onCellEdit = if (editable) onCellEdit else null) { it.name } },
+                columns = { column("Name", value = { it.name }, editor = if (editable) editor else null) },
             )
         }
 
@@ -405,10 +453,12 @@ class TableEditInFlightTest {
             Table(
                 rows = rows,
                 columns = {
-                    column("Name", onCellEdit = { _, _, value -> edited += "Name" to value }) {
-                        it.name
-                    }
-                    column("Age") { it.age }
+                    column(
+                        "Name",
+                        value = { it.name },
+                        editor = ColumnEditor.Default { _, _, value -> edited += "Name" to value },
+                    )
+                    column("Age", value = { it.age })
                 },
                 state = state,
             )
@@ -442,12 +492,22 @@ class TableEditInFlightTest {
             Table(
                 rows = rows,
                 columns = {
-                    column("Name", onCellEdit = { _, _, value -> edited += "Name" to value }) {
-                        it.name
-                    }
+                    column(
+                        "Name",
+                        value = { it.name },
+                        editor = ColumnEditor.Default { _, _, value -> edited += "Name" to value },
+                    )
                     // The column the move draws in the editor's place, listening so that a commit into it is
                     // seen.
-                    column("Age", onCellEdit = { _, _, value -> edited += "Age" to value }) { it.age }
+                    column(
+                        "Age",
+                        value = { it.age },
+                        editor =
+                            ColumnEditor.Default { _, _, value ->
+                                edited +=
+                                    "Age" to value
+                            },
+                    )
                 },
                 state = state,
             )
@@ -482,9 +542,11 @@ class TableEditInFlightTest {
             Table(
                 rows = rows,
                 columns = {
-                    column("Name", onCellEdit = { row, _, value -> edited += row to value }) {
-                        it.name
-                    }
+                    column(
+                        "Name",
+                        value = { it.name },
+                        editor = ColumnEditor.Default { row, _, value -> edited += row to value },
+                    )
                 },
                 state = rememberTableState(initialSortKeys = listOf(SortKey(0, SortOrder.ASCENDING))),
                 sortable = sortable,
@@ -521,9 +583,11 @@ class TableEditInFlightTest {
             Table(
                 rows = rows,
                 columns = {
-                    column("Name", onCellEdit = { row, _, value -> edited += row to value }) {
-                        it.name
-                    }
+                    column(
+                        "Name",
+                        value = { it.name },
+                        editor = ColumnEditor.Default { row, _, value -> edited += row to value },
+                    )
                 },
                 state = rememberTableState(initialSortKeys = listOf(SortKey(0, SortOrder.DESCENDING))),
                 sortable = sortable,
@@ -558,9 +622,11 @@ class TableEditInFlightTest {
             Table(
                 rows = rows,
                 columns = {
-                    column("Name", onCellEdit = { row, _, value -> edited += row to value }) {
-                        it.name
-                    }
+                    column(
+                        "Name",
+                        value = { it.name },
+                        editor = ColumnEditor.Default { row, _, value -> edited += row to value },
+                    )
                 },
                 sortable = sortable,
                 rowFilter = RowFilter.regexFilter("Alan", 0),

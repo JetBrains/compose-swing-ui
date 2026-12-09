@@ -250,7 +250,7 @@ class SelectionLossFeedbackTest {
         setContent {
             Table(
                 rows = people,
-                columns = { column("Name") { it.name } },
+                columns = { column("Name", value = { it.name }) },
                 state = state,
                 selectionMode = mode,
             )

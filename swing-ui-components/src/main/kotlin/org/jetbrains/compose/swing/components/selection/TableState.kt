@@ -51,7 +51,7 @@ import javax.swing.RowSorter.SortKey
  * LaunchedEffect(people) { state.revealRow(people.lastIndex) }
  * ScrollPane {
  *     Viewport {
- *         Table(rows = people, columns = { column("Name") { it.name } }, state = state)
+ *         Table(rows = people, columns = { column("Name", value = { it.name }) }, state = state)
  *     }
  * }
  * ```

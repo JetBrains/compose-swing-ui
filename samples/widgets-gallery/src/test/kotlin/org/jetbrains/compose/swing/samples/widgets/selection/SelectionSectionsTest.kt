@@ -67,6 +67,24 @@ class SelectionSectionsTest {
         }
 
     @Test
+    fun theTreeEditorKeepsTheRenamedTextAcrossEdits() =
+        runComposeSwingTest {
+            openSection("Tree")
+
+            val tree = onNodeWithTag(EDITABLE_TREE_TAG).fetch<JTree>()
+            val root = tree.getPathForRow(0)
+            tree.startEditingAtPath(root)
+            assertTrue(tree.isEditing)
+            onNodeWithTag(TREE_EDITOR_TAG).fetch<JTextField>().text = "Renamed"
+            tree.stopEditing()
+            awaitIdle()
+
+            tree.startEditingAtPath(root)
+            assertTrue(tree.isEditing)
+            assertEquals("Renamed", onNodeWithTag(TREE_EDITOR_TAG).fetch<JTextField>().text)
+        }
+
+    @Test
     fun expandAllOpensEveryNodeAndCollapseAllClosesThem() =
         runComposeSwingTest {
             openSection("Tree")

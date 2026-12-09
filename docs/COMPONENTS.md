@@ -276,11 +276,11 @@ A list measures each row by what its cell asks for. A tree does the same where i
 
 A `ComboBox` renders its selected item in a display area whose height its look and feel fixes, whatever the cell asks for, so a cell taller than that is cut off there. Check a tall cell against the look and feel the application actually runs under, since each one sets that height for itself.
 
-A `Table`'s columns are declared in `columns`, each with a header and a value extractor over the row type. A column is **typed**: the class the extractor returns is what the table renders and edits the column's cells as, so a `Boolean` column draws a checkbox and hands `onCellEdit` a `Boolean`, and an `Int` column hands it an `Int`. Where the class is not the extractor's own, declare it with the overload that takes a `columnClass`. Put a table in a `ScrollPane` to scroll it and to show its column header.
+A `Table`'s columns are declared in `columns`, each with a header and a value extractor over the row type. A column is **typed**: the class the extractor returns is what the table renders and edits the column's cells as, so a `Boolean` column draws a checkbox and hands a `ColumnEditor.Default` a `Boolean`, and an `Int` column hands it an `Int`. Where the class is not the extractor's own, declare it with the overload that takes a `columnClass`. Put a table in a `ScrollPane` to scroll it and to show its column header.
 
 A row is always named by its index into `rows` - the model's own row space, the space `TableColumnLayout.modelIndices` names columns in - and never by the position it is drawn at. Sorting and filtering move where a row is shown and leave the row each index names alone, so a selection, a cell edit and a column layout all keep meaning what they meant.
 
-Editing is per column and, where you want it, per row: a column is editable exactly when it sets `onCellEdit`, and `isCellEditable` narrows it to the rows it answers `true` for. A committed edit arrives at `onCellEdit` with the row, its index and the new value; the displayed value changes when the next composition supplies fresh `rows`. An open edit ends and commits nothing when a composition no longer puts the same row under it - the row went away, was rewritten in place, or the columns were rebuilt. An edit follows its row across rows a later composition inserts or removes elsewhere. A composition that both adds and removes rows ends an edit on any row at or past the first row where the two lists differ - and on any row at all where the table is sorted or filtered.
+Editing is per column and, where you want it, per row: a column is editable exactly when it declares an `editor`, and the editor's `isCellEditable` narrows it to the rows it answers `true` for. `ColumnEditor.Default` is Swing's own editor for the column's class, and a committed edit arrives at its `onValueChange` with the row, its index and the new value; the displayed value changes when the next composition supplies fresh `rows`. `ColumnEditor.Content` runs composable content live in the cell being edited - its own `content`, or the column's `cellContent` where it has none - so a button or a picker in a cell works as it does anywhere else. The first click on a control in the cell starts the edit and reaches the control, each edit starts the content afresh, and the content reads `isEditing` where the live cell differs from the painted one. The content changes data through the caller's state: Swing's stop, from Enter, Tab or a click on another cell, ends the edit and writes nothing. A `Default` editor beside a `cellContent` is refused, because Swing's text field would cover the cell the content draws, and so is a `Content()` with neither content of its own nor a `cellContent`. An open edit ends and commits nothing when a composition no longer puts the same row under it - the row went away, was rewritten in place, or the columns were rebuilt. An edit follows its row across rows a later composition inserts or removes elsewhere. A composition that both adds and removes rows ends an edit on any row at or past the first row where the two lists differ - and on any row at all where the table is sorted or filtered.
 
 Sorting is off until `sortable` turns it on, as it is on a bare `JTable`. With it on, a click on a column header sorts by that column and the order the click leaves the rows in is written into the table's state when one is given, and `rowFilter` decides which of them are shown at all. Each column brings its own `isSortable` and `comparator` to that sorting.
 
@@ -298,13 +298,14 @@ ScrollPane {
         Table(
             rows = people,
             columns = {
-                column("Name", onCellEdit = { row, _, value -> rename(row, value) }) { it.name }
+                column("Name", value = { it.name }, editor = ColumnEditor.Default { row, _, value -> rename(row, value) })
                 column(
                     header = "Age",
-                    isCellEditable = { row, _ -> row.isDraft },
-                    onCellEdit = { row, _, age -> setAge(row, age) },
-                ) { it.age }
-                column("Owner", cellContent = { row -> Panel { Label(row.avatar); Label(row.owner) } }) { it.owner }
+                    value = { it.age },
+                    editor = ColumnEditor.Default(isCellEditable = { row, _ -> row.isDraft }) { row, _, age -> setAge(row, age) },
+                )
+                column("Owner", value = { it.owner }) { row -> Panel { Label(row.avatar); Label(row.owner) } }
+                column("Run", value = { it.id }, editor = ColumnEditor.Content()) { row -> Button("Run", onClick = { run(row) }) }
             },
             state = state,
             sortable = true,
@@ -320,9 +321,11 @@ ScrollPane {
 
 A `Tree` is built from your own node type: a `root`, a `children` function, and a `label` for the text of a node. Selection and expansion are both a set of index paths - a `List<Int>` of child positions per node, walked from the root - so they mean the same thing across two compositions of the same shape. `rootVisible` defaults to `true`.
 
-`nodeContent` renders a node as a composable of its own, against a `TreeNodeScope` carrying the node's `row`, `isSelected`, `isExpanded`, `isLeaf` and `hasFocus`. `label` keeps its meaning either way: it is the node's text where the tree renders the text itself, and its accessible text in both cases. Give a tree with composable nodes a `rowHeight` of `0` so each node is measured by what it composes.
+`nodeContent` renders a node as a composable of its own, against a `TreeNodeScope` carrying the node's `row`, `isSelected`, `isExpanded`, `isLeaf`, `hasFocus` and `isEditing`. `label` keeps its meaning either way: it is the node's text where the tree renders the text itself, and its accessible text in both cases. Give a tree with composable nodes a `rowHeight` of `0` so each node is measured by what it composes.
 
-`isEditable` lets the user edit a node's text in place, and a committed edit hands `onNodeEdit` the value edited, its index path and what was entered. Editing is a report and never a mutation: the row goes on showing what the data says until a later composition supplies data that says otherwise, and the tree `root` and `children` describe is never written to. An open edit ends and commits nothing when a composition no longer puts the same value under it - the node took another value over, or left the structure.
+`editor` lets the user edit a node: `null` - the default - leaves the nodes read-only. `NodeEditor.Default` is Swing's text editor, started by F2, a triple click, or a pause after a click on a selected node, and a committed edit hands its `onValueChange` the value edited, its index path and what was entered. Editing is a report and never a mutation: the row goes on showing what the data says until a later composition supplies data that says otherwise, and the tree `root` and `children` describe is never written to. An open edit ends and commits nothing when a composition no longer puts the same value under it - the node took another value over, or left the structure. A tree with `NodeEditor.Default` takes no `nodeContent`, since the text field would cover the node it draws.
+
+`NodeEditor.Content` runs composable content live in the node being edited, as Swing's tree cell editor does, so a button or field in a node answers the first click on it. It runs its own `content`, or the tree's `nodeContent` where it has none; with neither it is refused. The content owns its changes and reads `isEditing` where the live node differs from the painted one: Swing's stop or cancel, as Escape gives, ends the edit and writes nothing, and each edit starts the content afresh, so state remembered in one edit does not reach the next. In the live node `isSelected` follows the node, `hasFocus` and `isEditing` are `true`, and `background` and `foreground` are the colors of the node's row, selected or not.
 
 `onWillExpand` is asked before a node opens - whether the user opened it or the tree did to show a selection or a `TreeState`'s expansion - and returning `false` leaves it closed. Together with `hasChildren` that is also how children are loaded lazily: a value `children` yields nothing for is a leaf with no handle to click, and declaring `hasChildren` lets such a value call itself a branch all the same, so the user can ask for children the data does not hold yet and `onWillExpand` is where fetching them starts.
 

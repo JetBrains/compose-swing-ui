@@ -26,6 +26,7 @@ import org.jetbrains.compose.swing.components.layout.TabbedPane
 import org.jetbrains.compose.swing.components.layout.ToolBar
 import org.jetbrains.compose.swing.components.layout.ToolBarSeparator
 import org.jetbrains.compose.swing.components.selection.ListBox
+import org.jetbrains.compose.swing.components.selection.NodeEditor
 import org.jetbrains.compose.swing.components.selection.RadioGroup
 import org.jetbrains.compose.swing.components.selection.Table
 import org.jetbrains.compose.swing.components.selection.Tree
@@ -244,7 +245,7 @@ class WidgetIdentityTest {
                     assertProperty(30) { this.rowHeight }
                 },
             ) {
-                Table(rows = listOf("a"), columns = { column("name") { it } }, rowHeight = if (it) 30 else 20)
+                Table(rows = listOf("a"), columns = { column("name", value = { it }) }, rowHeight = if (it) 30 else 20)
             },
             case<JList<*>>(
                 "ListBox",
@@ -504,7 +505,7 @@ class WidgetIdentityTest {
             ) {
                 Table(
                     rows = listOf("a"),
-                    columns = { column("name") { it } },
+                    columns = { column("name", value = { it }) },
                     autoResizeMode = if (it) JTable.AUTO_RESIZE_OFF else JTable.AUTO_RESIZE_ALL_COLUMNS,
                 )
             },
@@ -513,7 +514,7 @@ class WidgetIdentityTest {
                 applied = {
                     assertProperty(true) { this.fillsViewportHeight }
                 },
-            ) { Table(rows = listOf("a"), columns = { column("name") { it } }, fillsViewportHeight = it) },
+            ) { Table(rows = listOf("a"), columns = { column("name", value = { it }) }, fillsViewportHeight = it) },
             case<JScrollPane>(
                 "ScrollPane wheelScrollingEnabled",
                 applied = {
@@ -552,7 +553,23 @@ class WidgetIdentityTest {
                 applied = {
                     assertProperty(true) { this.isEditable }
                 },
-            ) { Tree(root = "root", children = { emptyList() }, isEditable = it) },
+            ) {
+                Tree(
+                    root = "root",
+                    children = { emptyList() },
+                    editor =
+                        if (it) {
+                            NodeEditor.Default {
+                                _,
+                                _,
+                                _,
+                                ->
+                            }
+                        } else {
+                            null
+                        },
+                )
+            },
         )
     }
 
@@ -641,7 +658,7 @@ class WidgetIdentityTest {
                             StandInTable().apply { rowHeight = 33 }
                         },
                     rows = listOf("a"),
-                    columns = { column("name") { it } },
+                    columns = { column("name", value = { it }) },
                     state = rememberTableState(),
                     rowHeight = if (changed) 30 else 20,
                 )
@@ -844,7 +861,7 @@ class WidgetIdentityTest {
                     }
                 },
             ) {
-                Table(rows = if (it) listOf("b", "c") else listOf("a"), columns = { column("name") { it } })
+                Table(rows = if (it) listOf("b", "c") else listOf("a"), columns = { column("name", value = { it }) })
             },
             case<JList<*>>(
                 "ListBox items change",
@@ -873,7 +890,7 @@ class WidgetIdentityTest {
                 val filter = remember(changed) { RowFilter.regexFilter<TableModel, Int>(if (changed) "b" else "a") }
                 Table(
                     rows = listOf("a", "b"),
-                    columns = { column("name") { it } },
+                    columns = { column("name", value = { it }) },
                     sortable = true,
                     rowFilter = filter,
                 )
@@ -897,7 +914,7 @@ class WidgetIdentityTest {
                     }
                 Table(
                     rows = listOf("a", "b"),
-                    columns = { column("name", comparator = comparator) { it } },
+                    columns = { column("name", value = { it }, comparator = comparator) },
                     state = rememberTableState(initialSortKeys = listOf(SortKey(0, SortOrder.ASCENDING))),
                     sortable = true,
                 )
@@ -911,8 +928,8 @@ class WidgetIdentityTest {
                 Table(
                     rows = listOf("a"),
                     columns = {
-                        column("name") { it }
-                        if (changed) column("length") { it.length }
+                        column("name", value = { it })
+                        if (changed) column("length", value = { it.length })
                     },
                 )
             },

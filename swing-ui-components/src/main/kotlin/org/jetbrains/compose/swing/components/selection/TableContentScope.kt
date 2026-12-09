@@ -33,7 +33,7 @@ import javax.swing.table.JTableHeader
  * declaration while keeping the same header:
  *
  * ```
- * Table(rows = people, columns = { column("Name") { it.name } }) {
+ * Table(rows = people, columns = { column("Name", value = { it.name }) }) {
  *     if (compact) {
  *         Header(style = { background(surface) }, reorderingAllowed = false)
  *     } else {

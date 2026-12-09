@@ -57,7 +57,7 @@ class SelectionDifferenceTest {
     fun aTableSelectionThatShrinksKeepsTheRowsItStillNames() = runComposeSwingTest {
         val state = TableState(initialSelectedRowIndices = setOf(0, 1, 2, 3))
         setContent {
-            Table(rows = people, columns = { column("Name") { it.name } }, state = state)
+            Table(rows = people, columns = { column("Name", value = { it.name }) }, state = state)
         }
 
         state.selectedRowIndices = setOf(1, 2)
@@ -170,7 +170,7 @@ class SelectionDifferenceTest {
                     SelectionWidget(
                         "table",
                         { tableState.selectedRowIndices = it },
-                        { Table(rows = people, columns = { column("Name") { it.name } }, state = tableState) },
+                        { Table(rows = people, columns = { column("Name", value = { it.name }) }, state = tableState) },
                         { onNodeOfType<JTable>() },
                         { selectionModel },
                     ),

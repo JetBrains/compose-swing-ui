@@ -2698,7 +2698,7 @@ Giving a sorted column a different comparator instance makes the table sort its 
 fun StatusTable(rows: SnapshotStateList<String>, modifier: SwingModifier = SwingModifier) {
     Table(rows = rows.toList(), columns = {
         // A fresh comparator can sort the rows again.
-        column("Status", comparator = compareBy<Any?> { it.toString() }) { it }
+        column("Status", value = { it }, comparator = compareBy<Any?> { it.toString() })
     }, modifier = modifier, sortable = true)
 }
 ```
@@ -2714,7 +2714,7 @@ private val statusOrder: Comparator<Any?> = compareBy<Any?> { it.toString() }
 @Composable
 fun StatusTable(rows: SnapshotStateList<String>, modifier: SwingModifier = SwingModifier) {
     Table(rows = rows.toList(), columns = {
-        column("Status", comparator = statusOrder) { it }
+        column("Status", value = { it }, comparator = statusOrder)
     }, modifier = modifier, sortable = true)
 }
 ```

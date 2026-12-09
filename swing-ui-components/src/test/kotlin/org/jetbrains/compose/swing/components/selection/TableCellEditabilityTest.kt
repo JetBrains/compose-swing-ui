@@ -13,39 +13,38 @@ import javax.swing.RowSorter.SortKey
 import javax.swing.SortOrder
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
- * Which cells of a column can be edited in place: every cell of a column that sets `onCellEdit`, narrowed
- * to the rows a per-row `isCellEditable` admits - which answers for every row of the column while it is
- * declared. A column without `onCellEdit` edits nothing.
+ * Which cells of a column can be edited in place: every cell of a column that declares an editor, narrowed
+ * to the rows the editor's `isCellEditable` admits - which answers for every row of the column while it is
+ * declared. A column without an editor edits nothing.
  *
  * The rows a predicate is asked about are the ones the table was declared with, whatever order they are
- * drawn in, and an edit committed on a cell it admits reaches `onCellEdit` like any other.
+ * drawn in, and an edit committed on a cell it admits reaches `onValueChange` like any other.
  */
 class TableCellEditabilityTest {
     private val people = listOf(Person("Ada", 36), Person("Alan", 41))
 
     @Test
-    fun onlyAColumnWithOnCellEditStartsAnEditorAndItsEditArrivesInTheColumnsClass() = runComposeSwingTest {
+    fun onlyAColumnWithAnEditorStartsAnEditorAndItsEditArrivesInTheColumnsClass() = runComposeSwingTest {
         val edits = mutableListOf<Any?>()
         setContent {
             Table(
                 rows = people,
                 columns = {
-                    column("Name") { it.name }
-                    column("Age", onCellEdit = { _, _, age -> edits += age }) { it.age }
+                    column("Name", value = { it.name })
+                    column("Age", value = { it.age }, editor = ColumnEditor.Default { _, _, age -> edits += age })
                 },
             )
         }
 
         val table = onNodeOfType<JTable>().fetch<JTable>()
-        assertFalse(table.editCellAt(0, 0), "a column without onCellEdit should not start an editor")
-        assertTrue(table.editCellAt(0, 1), "a column with onCellEdit should start one")
+        assertFalse(table.editCellAt(0, 0), "a column without an editor should not start one")
+        assertTrue(table.editCellAt(0, 1), "a column with an editor should start one")
         assertIs<JTextField>(table.editorComponent).text = "37"
         table.cellEditor.stopCellEditing()
 
@@ -55,13 +54,42 @@ class TableCellEditabilityTest {
     }
 
     @Test
+    fun aColumnDeclaredWithAPrimitiveClassEditsAsItsBoxedClass() = runComposeSwingTest {
+        val edits = mutableListOf<Int?>()
+        setContent {
+            Table(
+                rows = people,
+                columns = {
+                    column(
+                        "Age",
+                        value = { it.age },
+                        columnClass = Int::class.java,
+                        editor = ColumnEditor.Default { _, _, age -> edits += age },
+                    )
+                },
+            )
+        }
+
+        val table = onNodeOfType<JTable>().fetch()
+        assertTrue(table.editCellAt(0, 0), "Int::class.java should declare a column Swing's number editor edits")
+        assertIs<JTextField>(table.editorComponent).text = "37"
+        table.cellEditor.stopCellEditing()
+
+        assertEquals(listOf<Int?>(37), edits)
+    }
+
+    @Test
     fun aPerRowPredicateNarrowsEditingToTheRowsItAdmits() = runComposeSwingTest {
         setContent {
             Table(
                 rows = people,
                 columns = {
-                    column("Name") { it.name }
-                    column("Age", isCellEditable = { row, _ -> row.age > 40 }, onCellEdit = { _, _, _ -> }) { it.age }
+                    column("Name", value = { it.name })
+                    column(
+                        "Age",
+                        value = { it.age },
+                        editor = ColumnEditor.Default(isCellEditable = { row, _ -> row.age > 40 }) { _, _, _ -> },
+                    )
                 },
             )
         }
@@ -72,30 +100,17 @@ class TableCellEditabilityTest {
             "the predicate should keep the younger row's cell read-only",
         ) { isCellEditable(0, 1) }
         table.assertProperty(true, "and make the older row's cell editable") { isCellEditable(1, 1) }
-        table.assertProperty(false, "a column without onCellEdit stays read-only") { isCellEditable(1, 0) }
+        table.assertProperty(false, "a column without an editor stays read-only") { isCellEditable(1, 0) }
     }
 
     @Test
-    fun aPerRowPredicateWithoutOnCellEditIsRefused() = runComposeSwingTest {
-        assertFailsWith<IllegalArgumentException>("the refusal names the missing callback") {
-            setContent {
-                Table(
-                    rows = people,
-                    columns = { column("Age", isCellEditable = { _, _ -> true }) { it.age } },
-                )
-            }
-            awaitIdle()
-        }
-    }
-
-    @Test
-    fun togglingOnCellEditTurnsEditingOffAndOn() = runComposeSwingTest {
+    fun togglingTheEditorTurnsEditingOffAndOn() = runComposeSwingTest {
         var editable by mutableStateOf(false)
-        val onCellEdit: (Person, Int, Int?) -> Unit = { _, _, _ -> }
+        val editor = ColumnEditor.Default<Person, Int> { _, _, _ -> }
         setContent {
             Table(
                 rows = people,
-                columns = { column("Age", onCellEdit = if (editable) onCellEdit else null) { it.age } },
+                columns = { column("Age", value = { it.age }, editor = if (editable) editor else null) },
             )
         }
 
@@ -104,12 +119,12 @@ class TableCellEditabilityTest {
 
         editable = true
         awaitIdle()
-        assertTrue(table.editCellAt(0, 0), "setting onCellEdit should make the column editable")
+        assertTrue(table.editCellAt(0, 0), "declaring an editor should make the column editable")
         table.cellEditor.cancelCellEditing()
 
         editable = false
         awaitIdle()
-        assertFalse(table.editCellAt(0, 0), "taking onCellEdit away should make it read-only again")
+        assertFalse(table.editCellAt(0, 0), "taking the editor away should make it read-only again")
     }
 
     @Test
@@ -121,12 +136,15 @@ class TableCellEditabilityTest {
                 columns = {
                     column(
                         header = "Name",
-                        isCellEditable = { row, rowIndex ->
-                            asked += row.name to rowIndex
-                            true
-                        },
-                        onCellEdit = { _, _, _ -> },
-                    ) { it.name }
+                        value = { it.name },
+                        editor =
+                            ColumnEditor.Default(
+                                isCellEditable = { row, rowIndex ->
+                                    asked += row.name to rowIndex
+                                    true
+                                },
+                            ) { _, _, _ -> },
+                    )
                 },
                 state = rememberTableState(initialSortKeys = listOf(SortKey(0, SortOrder.DESCENDING))),
                 sortable = true,
@@ -147,9 +165,17 @@ class TableCellEditabilityTest {
             Table(
                 rows = people,
                 columns = {
-                    column("Age", isCellEditable = { row, _ -> row.age > threshold }, onCellEdit = { _, _, _ -> }) {
-                        it.age
-                    }
+                    column(
+                        "Age",
+                        value = { it.age },
+                        editor =
+                            ColumnEditor.Default(isCellEditable = {
+                                row,
+                                _,
+                                ->
+                                row.age > threshold
+                            }) { _, _, _ -> },
+                    )
                 },
             )
         }
@@ -165,6 +191,55 @@ class TableCellEditabilityTest {
     }
 
     @Test
+    fun aReplacedPredicateDecidesWhetherTheCellIsEditable() = runComposeSwingTest {
+        var admits by mutableStateOf<(Person, Int) -> Boolean>({ _, _ -> false })
+        setContent {
+            Table(
+                rows = people,
+                columns = {
+                    column("Age", value = { it.age }, editor = ColumnEditor.Default(admits) { _, _, _ -> })
+                },
+            )
+        }
+
+        val table = onNodeOfType<JTable>()
+        table.assertProperty(false, "the declared predicate refuses the cell") { isCellEditable(0, 0) }
+
+        admits = { _, _ -> true }
+        awaitIdle()
+        table.assertProperty(true, "a replaced predicate decides the next answer") { isCellEditable(0, 0) }
+    }
+
+    @Test
+    fun aReplacedOnValueChangeReceivesTheNextCommit() = runComposeSwingTest {
+        val first = mutableListOf<Any?>()
+        val second = mutableListOf<Any?>()
+        var onValueChange by mutableStateOf<(Person, Int, Int?) -> Unit>({ _, _, age -> first += age })
+        setContent {
+            Table(
+                rows = people,
+                columns = {
+                    column("Age", value = { it.age }, editor = ColumnEditor.Default(onValueChange = onValueChange))
+                },
+            )
+        }
+
+        val table = onNodeOfType<JTable>().fetch<JTable>()
+        assertTrue(table.editCellAt(0, 0))
+        assertIs<JTextField>(table.editorComponent).text = "37"
+        table.cellEditor.stopCellEditing()
+
+        onValueChange = { _, _, age -> second += age }
+        awaitIdle()
+        assertTrue(table.editCellAt(0, 0))
+        assertIs<JTextField>(table.editorComponent).text = "38"
+        table.cellEditor.stopCellEditing()
+
+        assertEquals(listOf<Any?>(37), first, "the callback declared first receives the first commit")
+        assertEquals(listOf<Any?>(38), second, "the callback that replaced it receives the next")
+    }
+
+    @Test
     fun anEditOnAPerRowEditableCellCommits() = runComposeSwingTest {
         val edits = mutableListOf<Triple<String, Int, Any?>>()
         setContent {
@@ -173,9 +248,17 @@ class TableCellEditabilityTest {
                 columns = {
                     column(
                         header = "Age",
-                        isCellEditable = { row, _ -> row.age > 40 },
-                        onCellEdit = { row, rowIndex, newValue -> edits += Triple(row.name, rowIndex, newValue) },
-                    ) { it.age }
+                        value = { it.age },
+                        editor =
+                            ColumnEditor.Default(isCellEditable = {
+                                row,
+                                _,
+                                ->
+                                row.age > 40
+                            }) { row, rowIndex, newValue ->
+                                edits += Triple(row.name, rowIndex, newValue)
+                            },
+                    )
                 },
             )
         }

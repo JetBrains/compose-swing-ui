@@ -83,7 +83,7 @@ class CatalogChainInspectionTest {
                 )
                 Table(
                     rows = listOf("a"),
-                    columns = { column("c", cellContent = { Label("cell") }) { it } },
+                    columns = { column("c", value = { it }, cellContent = { Label("cell") }) },
                     modifier = SwingModifier.testTag("table"),
                     rowHeight = 20,
                 )
@@ -156,7 +156,7 @@ class CatalogChainInspectionTest {
             Panel {
                 Table(
                     rows = listOf("a"),
-                    columns = { column("c", cellContent = { Label("cell") }) { it } },
+                    columns = { column("c", value = { it }, cellContent = { Label("cell") }) },
                     modifier = SwingModifier.testTag("table"),
                     rowHeight = 20,
                 )

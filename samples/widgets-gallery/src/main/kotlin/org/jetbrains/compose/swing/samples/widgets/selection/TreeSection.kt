@@ -14,10 +14,14 @@ import org.jetbrains.compose.swing.components.button.CheckBox
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.layout.ScrollPane
+import org.jetbrains.compose.swing.components.selection.NodeEditor
 import org.jetbrains.compose.swing.components.selection.RadioGroup
 import org.jetbrains.compose.swing.components.selection.Tree
 import org.jetbrains.compose.swing.components.selection.rememberTreeState
 import org.jetbrains.compose.swing.components.style.icon
+import org.jetbrains.compose.swing.components.text.DocumentState
+import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.layout.ColumnScope
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
@@ -41,6 +45,18 @@ private class Node(
     val children: List<Node> = emptyList(),
 )
 
+private class EditableNode(
+    val name: DocumentState,
+    val children: List<EditableNode>,
+)
+
+@Composable
+private fun rememberEditableNode(node: Node): EditableNode {
+    val name = rememberDocumentState(node.name)
+    val children = node.children.map { rememberEditableNode(it) }
+    return remember(node, name, children) { EditableNode(name, children) }
+}
+
 private val sampleTree =
     Node(
         "Project",
@@ -62,6 +78,8 @@ private val sampleTree =
 
 internal const val PRIMARY_TREE_TAG = "tree-primary"
 internal const val EXPANSION_TREE_TAG = "tree-expansion"
+internal const val EDITABLE_TREE_TAG = "tree-editable"
+internal const val TREE_EDITOR_TAG = "tree-editor"
 
 // Tree: a nested-data demo with the selection and the tree's own display knobs (mode, root visibility,
 // handles, click-to-toggle, row height) driven live, a demo of expansion held in a TreeState together
@@ -180,16 +198,19 @@ private fun ColumnScope.ExpansionTreeCard() {
 @Composable
 private fun ColumnScope.EditableTreeCard() {
     ExampleCard("Tree editing & composable nodes") {
-        var renamed by remember { mutableStateOf<Map<Node, String>>(emptyMap()) }
+        val editableTree = rememberEditableNode(sampleTree)
 
         ScrollPane(style = { preferredSize(Dimension(360, 180)) }) {
             Viewport {
                 Tree(
-                    root = sampleTree,
+                    root = editableTree,
                     children = { it.children },
-                    label = { renamed[it] ?: it.name },
-                    isEditable = true,
-                    onNodeEdit = { value, _, newValue -> renamed = renamed + (value to newValue.toString()) },
+                    modifier = SwingModifier.testTag(EDITABLE_TREE_TAG),
+                    label = { it.name.text.toString() },
+                    editor =
+                        NodeEditor.Content { value ->
+                            TextField(value.name, modifier = SwingModifier.testTag(TREE_EDITOR_TAG))
+                        },
                 ) { value ->
                     Panel(
                         PanelLayout.Flow(alignment = FlowLayout.LEADING, vgap = 0),
@@ -201,12 +222,12 @@ private fun ColumnScope.EditableTreeCard() {
                                 if (this@Tree.isLeaf) "FileView.fileIcon" else "FileView.directoryIcon",
                             )
                         Label("", style = { icon(icon) })
-                        Label(renamed[value] ?: value.name)
+                        Label(value.name.text.toString())
                     }
                 }
             }
         }
-        Label("Double-click a node's text to rename it.")
+        Label("Click a node to rename it; Escape or another click ends the edit.")
     }
 }
 

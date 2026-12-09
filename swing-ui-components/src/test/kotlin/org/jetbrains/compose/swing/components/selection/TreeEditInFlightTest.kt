@@ -34,8 +34,7 @@ class TreeEditInFlightTest {
                 root = root,
                 children = { it.children },
                 label = { it.name },
-                isEditable = true,
-                onNodeEdit = { value, path, newValue -> edits += Triple(value.name, path, newValue) },
+                editor = NodeEditor.Default { value, path, newValue -> edits += Triple(value.name, path, newValue) },
             )
         }
 
@@ -61,8 +60,7 @@ class TreeEditInFlightTest {
                 root = root,
                 children = { it.children },
                 label = { it.name },
-                isEditable = true,
-                onNodeEdit = { value, path, newValue -> edits += Triple(value.name, path, newValue) },
+                editor = NodeEditor.Default { value, path, newValue -> edits += Triple(value.name, path, newValue) },
             )
         }
 
@@ -90,8 +88,7 @@ class TreeEditInFlightTest {
                 root = root,
                 children = { it.children },
                 label = { it.name },
-                isEditable = true,
-                onNodeEdit = { value, path, newValue -> edits += Triple(value.name, path, newValue) },
+                editor = NodeEditor.Default { value, path, newValue -> edits += Triple(value.name, path, newValue) },
             )
         }
 
@@ -125,8 +122,7 @@ class TreeEditInFlightTest {
                 root = root,
                 children = { it.children },
                 label = { it.name },
-                isEditable = true,
-                onNodeEdit = { value, path, newValue -> edits += Triple(value.name, path, newValue) },
+                editor = NodeEditor.Default { value, path, newValue -> edits += Triple(value.name, path, newValue) },
             )
         }
 
@@ -161,8 +157,7 @@ class TreeEditInFlightTest {
                 root = root,
                 children = { it.children },
                 label = { it.name },
-                isEditable = true,
-                onNodeEdit = { value, path, newValue -> edits += Triple(value.name, path, newValue) },
+                editor = NodeEditor.Default { value, path, newValue -> edits += Triple(value.name, path, newValue) },
             )
         }
 
@@ -199,8 +194,7 @@ class TreeEditInFlightTest {
                 children = { it.children },
                 label = { it.name },
                 hasChildren = hasChildren,
-                isEditable = true,
-                onNodeEdit = { value, path, newValue -> edits += Triple(value.name, path, newValue) },
+                editor = NodeEditor.Default { value, path, newValue -> edits += Triple(value.name, path, newValue) },
             )
         }
 

@@ -47,8 +47,8 @@ class TableStateArrangementTest {
                 Table(
                     rows = people,
                     columns = {
-                        column("Name") { it.name }
-                        if (withAge) column("Age") { it.age }
+                        column("Name", value = { it.name })
+                        if (withAge) column("Age", value = { it.age })
                     },
                     state = state,
                 )
@@ -79,8 +79,8 @@ class TableStateArrangementTest {
             Table(
                 rows = people,
                 columns = {
-                    column("Name") { it.name }
-                    if (withAge) column("Age") { it.age }
+                    column("Name", value = { it.name })
+                    if (withAge) column("Age", value = { it.age })
                 },
                 state = state,
                 sortable = true,
@@ -107,7 +107,7 @@ class TableStateArrangementTest {
     fun aSortKeyForAColumnTheTableLacksStaysInTheState() = runComposeSwingTest {
         val state = TableState()
         setContent {
-            Table(rows = people, columns = { column("Name") { it.name } }, state = state, sortable = true)
+            Table(rows = people, columns = { column("Name", value = { it.name }) }, state = state, sortable = true)
         }
 
         val keys = listOf(SortKey(5, SortOrder.ASCENDING), SortKey(0, SortOrder.DESCENDING))
@@ -129,8 +129,8 @@ class TableStateArrangementTest {
                 Table(
                     rows = people,
                     columns = {
-                        column("Name") { it.name }
-                        column("Age") { it.age }
+                        column("Name", value = { it.name })
+                        column("Age", value = { it.age })
                     },
                     state = state,
                     autoResizeMode = JTable.AUTO_RESIZE_OFF,
@@ -170,8 +170,8 @@ class TableStateArrangementTest {
                             Table(
                                 rows = people,
                                 columns = {
-                                    column("Name") { it.name }
-                                    column("Age") { it.age }
+                                    column("Name", value = { it.name })
+                                    column("Age", value = { it.age })
                                 },
                                 state = state,
                             )
@@ -289,8 +289,8 @@ class TableStateArrangementTest {
                 Table(
                     rows = people,
                     columns = {
-                        column("Name") { it.name }
-                        column("Age") { it.age }
+                        column("Name", value = { it.name })
+                        column("Age", value = { it.age })
                     },
                     state = state,
                 )

@@ -13,7 +13,7 @@ import javax.swing.table.AbstractTableModel
  * Declares the columns of a [Table]. Each [column] call appends one column, in call order.
  *
  * The receiver type parameter [R] is the table's row type; a column's [column] `value` extractor,
- * `cellContent` body and `onCellEdit` callback are expressed in terms of [R].
+ * `cellContent` body and [ColumnEditor] are expressed in terms of [R].
  *
  * @see javax.swing.table.TableColumn
  */
@@ -23,20 +23,23 @@ public sealed interface TableScope<R>
  * Declares one column of [V] values, taking the column's class from the type [value] returns.
  *
  * The class is what the table renders and edits the column's cells as, so a `Boolean` column draws a
- * checkbox and hands [onCellEdit] a `Boolean`, and an `Int` column hands it an `Int`:
+ * checkbox and hands [ColumnEditor.Default.onValueChange] a `Boolean`, and an `Int` column hands it an `Int`:
  *
  * ```
- * column("Name") { it.name }
- * column("Done", onCellEdit = { row, _, done -> setDone(row, done) }) { it.isDone }
- * column("Owner", cellContent = { row -> Panel { Label(row.owner) } }) { it.owner }
+ * column("Name", value = { it.name })
+ * column("Done", value = { it.isDone }, editor = ColumnEditor.Default { row, _, done -> setDone(row, done) })
+ * column("Owner", value = { it.owner }) { row -> Panel { Label(row.owner) } }
+ * column("Run", value = { it.id }, editor = ColumnEditor.Content()) { run -> RunRow(run) }
  * ```
  *
  * Where the class is not the extractor's own, declare the column with the overload that takes it.
  *
  * @param header the column's header text
- * @param isCellEditable narrows the editing [onCellEdit] turns on to the rows it answers `true` for,
- *   answering for every row of the column while it is declared; `null` (the default) leaves editing to
- *   [onCellEdit] alone. Declaring it without [onCellEdit] is refused
+ * @param value extracts the cell value to display for a given row. Hold one instance across passes: an
+ *   extractor is compared by identity, so one built anew each pass - a capturing lambda - updates every row
+ *   each pass
+ * @param editor how this column's cells are edited in place; `null` (the default) makes the column
+ *   read-only. [ColumnEditor.Default] cannot be declared together with [cellContent]
  * @param isSortable whether a click on this column's header sorts the rows by it; `true` (the default)
  *   lets it, while the table sorts at all
  * @param comparator orders this column's cell values, or `null` (the default) to order them the way a
@@ -47,15 +50,6 @@ public sealed interface TableScope<R>
  *   the minimum a `TableColumn` sets for itself
  * @param maxWidth the widest this column may be dragged or stretched to; `Int.MAX_VALUE` -
  *   the default - leaves it unbounded
- * @param onCellEdit invoked when a cell in this column is edited and the edit is committed, receiving the
- *   row, the row index, and the newly entered value; update the backing state from here so the next
- *   composition reflects the edit. The column's cells can be edited in place exactly while it is set;
- *   `null` (the default) makes the column read-only. An edit still open on a cell a later composition no
- *   longer describes - its row gone, rewritten in place, or its column rebuilt - ends there and commits
- *   nothing. An edit follows its row across rows inserted or removed elsewhere; a
- *   composition that both adds and removes rows ends an edit on any row at or past the first row where the
- *   two lists differ, and one on any row at all where the table is sorted or filtered, since a `JTable`
- *   cancels an editor over a change it cannot map an index across
  * @param cellContent renders this column's cells through a composable body, against a [TableCellScope]
  *   and the row each cell belongs to; `null` (the default) renders a cell through the renderer the table
  *   picks by [V]
@@ -69,28 +63,24 @@ public sealed interface TableScope<R>
 // optional and named at the call site.
 public inline fun <R, reified V : Any> TableScope<R>.column(
     header: @Nls String,
-    noinline isCellEditable: ((row: R, rowIndex: Int) -> Boolean)? = null,
+    noinline value: (row: R) -> V?,
+    editor: ColumnEditor<R, V>? = null,
     isSortable: Boolean = true,
     comparator: Comparator<Any?>? = null,
     minWidth: Int = COLUMN_MIN_WIDTH,
     maxWidth: Int = COLUMN_MAX_WIDTH,
-    noinline onCellEdit: ((row: R, rowIndex: Int, newValue: V?) -> Unit)? = null,
     noinline cellContent: (@Composable TableCellScope.(row: R) -> Unit)? = null,
-    noinline value: (row: R) -> V?,
 ) {
     column(
         header = header,
+        value = value,
         columnClass = V::class.javaObjectType,
-        isCellEditable = isCellEditable,
+        editor = editor,
         isSortable = isSortable,
         comparator = comparator,
         minWidth = minWidth,
         maxWidth = maxWidth,
-        // Handed over as the same instance, so a pass declaring the same callback declares the same column.
-        // The model casts each committed value to the column class, V, before it reaches the callback.
-        onCellEdit = @Suppress("UNCHECKED_CAST") (onCellEdit as ((row: R, rowIndex: Int, newValue: Any?) -> Unit)?),
         cellContent = cellContent,
-        value = value,
     )
 }
 
@@ -103,10 +93,13 @@ public inline fun <R, reified V : Any> TableScope<R>.column(
  * ordinary way to declare a column; reach for this one where the class is not the extractor's own.
  *
  * @param header the column's header text
- * @param columnClass the class of the values this column holds
- * @param isCellEditable narrows the editing [onCellEdit] turns on to the rows it answers `true` for,
- *   answering for every row of the column while it is declared; `null` (the default) leaves editing to
- *   [onCellEdit] alone. Declaring it without [onCellEdit] is refused
+ * @param value extracts the cell value to display for a given row. Hold one instance across passes: an
+ *   extractor is compared by identity, so one built anew each pass - a capturing lambda - updates every row
+ *   each pass
+ * @param columnClass the class of the values this column holds; a primitive class, such as `Int::class.java`,
+ *   declares its boxed class
+ * @param editor how this column's cells are edited in place; `null` (the default) makes the column
+ *   read-only. [ColumnEditor.Default] cannot be declared together with [cellContent]
  * @param isSortable whether a click on this column's header sorts the rows by it; `true` (the default)
  *   lets it, while the table sorts at all
  * @param comparator orders this column's cell values, or `null` (the default) to order them the way a
@@ -117,15 +110,6 @@ public inline fun <R, reified V : Any> TableScope<R>.column(
  *   the minimum a `TableColumn` sets for itself
  * @param maxWidth the widest this column may be dragged or stretched to; `Int.MAX_VALUE` -
  *   the default - leaves it unbounded
- * @param onCellEdit invoked when a cell in this column is edited and the edit is committed, receiving the
- *   row, the row index, and the newly entered value; update the backing state from here so the next
- *   composition reflects the edit. The column's cells can be edited in place exactly while it is set;
- *   `null` (the default) makes the column read-only. An edit still open on a cell a later composition no
- *   longer describes - its row gone, rewritten in place, or its column rebuilt - ends there and commits
- *   nothing. An edit follows its row across rows inserted or removed elsewhere; a
- *   composition that both adds and removes rows ends an edit on any row at or past the first row where the
- *   two lists differ, and one on any row at all where the table is sorted or filtered, since a `JTable`
- *   cancels an editor over a change it cannot map an index across
  * @param cellContent renders this column's cells through a composable body, against a [TableCellScope]
  *   and the row each cell belongs to; `null` (the default) renders a cell through the renderer the table
  *   picks by [columnClass]
@@ -135,83 +119,82 @@ public inline fun <R, reified V : Any> TableScope<R>.column(
  * @see javax.swing.table.TableColumn
  */
 @Suppress("LongParameterList")
-// One parameter per independent declarative aspect of a column, all but the header, the class and the
-// value extractor optional and named at the call site.
-public fun <R> TableScope<R>.column(
+// One parameter per independent declarative aspect of a column, all but the header, the value extractor and
+// the class optional and named at the call site.
+public fun <R, V : Any> TableScope<R>.column(
     header: @Nls String,
-    columnClass: Class<*>,
-    isCellEditable: ((row: R, rowIndex: Int) -> Boolean)? = null,
+    value: (row: R) -> V?,
+    columnClass: Class<V>,
+    editor: ColumnEditor<R, V>? = null,
     isSortable: Boolean = true,
     comparator: Comparator<Any?>? = null,
     minWidth: Int = COLUMN_MIN_WIDTH,
     maxWidth: Int = COLUMN_MAX_WIDTH,
-    onCellEdit: ((row: R, rowIndex: Int, newValue: Any?) -> Unit)? = null,
     cellContent: (@Composable TableCellScope.(row: R) -> Unit)? = null,
-    value: (row: R) -> Any?,
 ) {
-    require(isCellEditable == null || onCellEdit != null) {
-        "isCellEditable is set on column \"$header\" but onCellEdit is not, so no edit would be reported. " +
-            "Set onCellEdit to make the column editable."
+    require(editor !is ColumnEditor.Default<*, *> || cellContent == null) {
+        "Column \"$header\" declares cellContent and a Default editor, which would cover the cell the content " +
+            "draws. Use ColumnEditor.Content to edit a column that declares cellContent."
+    }
+    require(editor !is ColumnEditor.Content<*, *> || editor.content != null || cellContent != null) {
+        "Column \"$header\" declares a Content editor with no content of its own and no cellContent, so nothing " +
+            "would run live. Pass content to ColumnEditor.Content or declare cellContent."
     }
     (this as TableScopeImpl<R>).addColumn(
         header = header,
-        columnClass = columnClass,
-        isCellEditable = isCellEditable,
+        columnClass = columnClass.kotlin.javaObjectType,
+        editor = editor,
         isSortable = isSortable,
         comparator = comparator,
         minWidth = minWidth,
         maxWidth = maxWidth,
-        onCellEdit = onCellEdit,
         cellContent = cellContent,
         value = value,
     )
 }
 
 /**
- * One declared column: its header, class, value extractor, editability, sorting rules, widths, edit
- * callback and cell body.
+ * One declared column: its header, class, value extractor, editor, sorting rules, widths and cell body.
+ * It holds one field per declared aspect of a column, which the `column(header, value, columnClass, ...)`
+ * overload hands over one for one.
  *
- * Two declarations are equal when every value is equal and every callback is the same instance. A callback is
- * compared by identity because a function reference carries an `equals` of its own, under which two
- * references the table must tell apart compare equal.
+ * Two declarations are equal when every value is equal and every callback is the same instance, an editor
+ * being equal to another when its own fields are. A callback is compared by identity because a function
+ * reference carries an `equals` of its own, under which two references the table must tell apart compare
+ * equal.
  */
 @Suppress("LongParameterList")
-// One field per declared aspect of a column; see the column(header, columnClass, ...) overload, which
-// hands them over one for one.
-internal class ColumnDeclaration<R>(
+internal class ColumnDeclaration<R, V : Any>(
     val header: @Nls String,
-    val columnClass: Class<*>,
-    val isCellEditable: ((row: R, rowIndex: Int) -> Boolean)?,
+    val columnClass: Class<V>,
+    val editor: ColumnEditor<R, V>?,
     val isSortable: Boolean,
     val comparator: Comparator<Any?>?,
     val minWidth: Int,
     val maxWidth: Int,
-    val onCellEdit: ((row: R, rowIndex: Int, newValue: Any?) -> Unit)?,
     val cellContent: (@Composable TableCellScope.(row: R) -> Unit)?,
-    val value: (row: R) -> Any?,
+    val value: (row: R) -> V?,
 ) {
     override fun equals(other: Any?): Boolean =
-        other is ColumnDeclaration<*> &&
+        other is ColumnDeclaration<*, *> &&
             header == other.header &&
             columnClass == other.columnClass &&
-            isCellEditable === other.isCellEditable &&
+            editor == other.editor &&
             isSortable == other.isSortable &&
             comparator === other.comparator &&
             minWidth == other.minWidth &&
             maxWidth == other.maxWidth &&
-            onCellEdit === other.onCellEdit &&
             cellContent === other.cellContent &&
             value === other.value
 
     override fun hashCode(): Int {
         var result = header.hashCode()
         result = 31 * result + columnClass.hashCode()
-        result = 31 * result + System.identityHashCode(isCellEditable)
+        result = 31 * result + editor.hashCode()
         result = 31 * result + isSortable.hashCode()
         result = 31 * result + System.identityHashCode(comparator)
         result = 31 * result + minWidth
         result = 31 * result + maxWidth
-        result = 31 * result + System.identityHashCode(onCellEdit)
         result = 31 * result + System.identityHashCode(cellContent)
         result = 31 * result + System.identityHashCode(value)
         return result
@@ -219,33 +202,31 @@ internal class ColumnDeclaration<R>(
 }
 
 internal class TableScopeImpl<R> : TableScope<R> {
-    val columns: MutableList<ColumnDeclaration<R>> = ArrayList()
+    val columns: MutableList<ColumnDeclaration<R, *>> = ArrayList()
 
     @Suppress("LongParameterList")
-    // The declaration this fills, parameter for parameter; see the column(header, columnClass, ...)
+    // The declaration this fills, parameter for parameter; see the column(header, value, columnClass, ...)
     // overload above, the sealed scope's only public route to it.
-    internal fun addColumn(
+    internal fun <V : Any> addColumn(
         header: @Nls String,
-        columnClass: Class<*>,
-        isCellEditable: ((row: R, rowIndex: Int) -> Boolean)?,
+        columnClass: Class<V>,
+        editor: ColumnEditor<R, V>?,
         isSortable: Boolean,
         comparator: Comparator<Any?>?,
         minWidth: Int,
         maxWidth: Int,
-        onCellEdit: ((row: R, rowIndex: Int, newValue: Any?) -> Unit)?,
         cellContent: (@Composable TableCellScope.(row: R) -> Unit)?,
-        value: (row: R) -> Any?,
+        value: (row: R) -> V?,
     ) {
         columns.add(
             ColumnDeclaration(
                 header = header,
                 columnClass = columnClass,
-                isCellEditable = isCellEditable,
+                editor = editor,
                 isSortable = isSortable,
                 comparator = comparator,
                 minWidth = minWidth,
                 maxWidth = maxWidth,
-                onCellEdit = onCellEdit,
                 cellContent = cellContent,
                 value = value,
             ),
@@ -256,7 +237,7 @@ internal class TableScopeImpl<R> : TableScope<R> {
 /**
  * The [AbstractTableModel] backing a [Table]: it presents the rows it was last given through the
  * [columns]' value extractors and routes a committed cell edit, cast to the edited column's class, to
- * that column's `onCellEdit`.
+ * that column's [ColumnEditor.Default].
  *
  * The model answers every read - row count, cell value, editability - from the rows it was last given,
  * which are held apart from any list the caller keeps, so what it reports is always what the table was
@@ -266,7 +247,7 @@ internal class TableScopeImpl<R> : TableScope<R> {
  *
  * [refresh] takes the latest rows and columns on every recomposition and fires the *narrowest*
  * change event the difference warrants: a structure change only when the column shape (count,
- * headers, classes, editability, cell bodies) differs, an insert, delete or update naming just the rows
+ * headers, classes, editor kinds, cell bodies) differs, an insert, delete or update naming just the rows
  * that differ, an update of every row when a column's value extractor is another instance, and nothing at
  * all when none of these did, so a recomposition that changed no data leaves the table entirely alone.
  */
@@ -277,7 +258,7 @@ internal class ColumnsTableModel<R> : AbstractTableModel() {
      * can tell the new contents from the old.
      */
     private var rows: List<R> = emptyList()
-    private var columns: List<ColumnDeclaration<R>> = emptyList()
+    private var columns: List<ColumnDeclaration<R, *>> = emptyList()
 
     /**
      * Pushes the latest data into the model, notifying the table of whatever actually changed.
@@ -292,7 +273,7 @@ internal class ColumnsTableModel<R> : AbstractTableModel() {
     fun refresh(
         table: JTable,
         rows: List<R>,
-        columns: List<ColumnDeclaration<R>>,
+        columns: List<ColumnDeclaration<R, *>>,
     ) {
         val structureChanged = columnsDiffer(this.columns, columns)
         // The difference between the two row lists is worked out once, before the new one is adopted: it
@@ -403,19 +384,20 @@ internal class ColumnsTableModel<R> : AbstractTableModel() {
     override fun isCellEditable(
         rowIndex: Int,
         columnIndex: Int,
-    ): Boolean {
-        val column = columns[columnIndex]
-        return column.onCellEdit != null && (column.isCellEditable?.invoke(rows[rowIndex], rowIndex) ?: true)
-    }
+    ): Boolean = columns[columnIndex].editor?.admits(rows[rowIndex], rowIndex) ?: false
 
     override fun setValueAt(
         aValue: Any?,
         rowIndex: Int,
         columnIndex: Int,
     ) {
-        val column = columns[columnIndex]
-        val valueClass = column.columnClass.kotlin.javaObjectType
-        column.onCellEdit?.invoke(rows[rowIndex], rowIndex, valueClass.cast(aValue))
+        fun <V : Any> ColumnDeclaration<R, V>.commit() {
+            // A Content editor commits nothing: its content owns its changes, so Swing's stop writes none.
+            if (editor is ColumnEditor.Default<R, V>) {
+                editor.onValueChange(rows[rowIndex], rowIndex, columnClass.cast(aValue))
+            }
+        }
+        columns[columnIndex].commit()
     }
 
     /**
@@ -452,30 +434,31 @@ internal class ColumnsTableModel<R> : AbstractTableModel() {
         /**
          * Whether two column declarations describe a different table structure. The value/edit/cell
          * lambdas are rebuilt every composition and so are never reference-equal; comparing only the
-         * structural fields (count, header, class, editability, and whether the column composes its own
-         * cells) keeps a routine recomposition from being mistaken for a structure change.
+         * structural fields (count, header, class, the kind of editor, and whether the column composes its
+         * own cells) keeps a routine recomposition from being mistaken for a structure change.
          *
          * A cell body counts because a structure change is what builds the columns a renderer is
          * installed on, so a column that takes one up or gives it up is a column the table has to build
-         * again.
+         * again. The kind of editor counts for the same reason, and because an edit open under an editor
+         * the column no longer declares has to end.
          */
         fun columnsDiffer(
-            old: List<ColumnDeclaration<*>>,
-            new: List<ColumnDeclaration<*>>,
+            old: List<ColumnDeclaration<*, *>>,
+            new: List<ColumnDeclaration<*, *>>,
         ): Boolean {
             if (old.size != new.size) return true
             return old.indices.any { i ->
                 old[i].header != new[i].header ||
                     old[i].columnClass != new[i].columnClass ||
-                    (old[i].onCellEdit == null) != (new[i].onCellEdit == null) ||
+                    old[i].editor?.javaClass != new[i].editor?.javaClass ||
                     (old[i].cellContent == null) != (new[i].cellContent == null)
             }
         }
 
         /** Whether some column of the same shape reads non-empty [rows] through another value extractor. */
         fun valuesMayDiffer(
-            old: List<ColumnDeclaration<*>>,
-            new: List<ColumnDeclaration<*>>,
+            old: List<ColumnDeclaration<*, *>>,
+            new: List<ColumnDeclaration<*, *>>,
             rows: List<*>,
         ): Boolean = rows.isNotEmpty() && old.size == new.size && old.indices.any { old[it].value !== new[it].value }
     }
@@ -486,7 +469,7 @@ internal class ColumnsTableModel<R> : AbstractTableModel() {
  *
  * A column the declarations no longer reach is one the table is about to rebuild, and is left alone.
  */
-internal fun <R> JTable.applyDeclaredColumnWidths(columns: List<ColumnDeclaration<R>>) {
+internal fun <R> JTable.applyDeclaredColumnWidths(columns: List<ColumnDeclaration<R, *>>) {
     for (position in 0 until columnModel.columnCount) {
         val column = columnModel.getColumn(position)
         val declaration = columns.getOrNull(column.modelIndex) ?: continue

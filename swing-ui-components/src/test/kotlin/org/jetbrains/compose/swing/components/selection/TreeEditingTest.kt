@@ -48,15 +48,15 @@ class TreeEditingTest {
 
     @Test
     fun aTreeIsReadOnlyUntilEditingIsDeclared() = runComposeSwingTest {
-        var editable by mutableStateOf(false)
+        var editor by mutableStateOf<NodeEditor<Chapter>?>(null)
         setContent {
-            Tree(root = sample, children = { it.children }, label = { it.title }, isEditable = editable)
+            Tree(root = sample, children = { it.children }, label = { it.title }, editor = editor)
         }
 
         val tree = onNodeOfType<JTree>()
         tree.assertProperty(false, "a tree edits nothing until editing is declared") { isEditable }
 
-        editable = true
+        editor = NodeEditor.Default { _, _, _ -> }
         awaitIdle()
 
         tree.assertProperty(true, "the declared editability reaches the tree") { isEditable }
@@ -71,8 +71,7 @@ class TreeEditingTest {
                 root = sample,
                 children = { it.children },
                 label = { it.title },
-                isEditable = true,
-                onNodeEdit = { value, path, newValue -> edits += Triple(value.title, path, newValue) },
+                editor = NodeEditor.Default { value, path, newValue -> edits += Triple(value.title, path, newValue) },
             )
         }
 
@@ -96,8 +95,7 @@ class TreeEditingTest {
                 root = Chapter("book", listOf(Chapter(title))),
                 children = { it.children },
                 label = { it.title },
-                isEditable = true,
-                onNodeEdit = { _, _, newValue -> title = newValue.toString() },
+                editor = NodeEditor.Default { _, _, newValue -> title = newValue.toString() },
             )
         }
 

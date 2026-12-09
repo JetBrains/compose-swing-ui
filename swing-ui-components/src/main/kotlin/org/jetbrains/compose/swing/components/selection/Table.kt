@@ -51,8 +51,8 @@ import javax.swing.table.TableModel
  *         Table(
  *             rows = people,
  *             columns = {
- *                 column("Name") { it.name }
- *                 column("Age", onCellEdit = { row, _, v -> update(row, v) }) { it.age }
+ *                 column("Name", value = { it.name })
+ *                 column("Age", value = { it.age }, editor = ColumnEditor.Default { row, _, v -> update(row, v) })
  *             },
  *             state = state,
  *         ) {
@@ -66,8 +66,9 @@ import javax.swing.table.TableModel
  * The trailing [content] configures the parts the table builds itself, such as its header; see
  * [TableContentScope].
  *
- * A cell edit commits through the edited column's `onCellEdit`; the displayed value does not change
- * until the caller updates the backing state and the next composition supplies fresh [rows].
+ * A cell edit commits through the edited column's [ColumnEditor.Default]; the displayed value does not change
+ * until the caller updates the backing state and the next composition supplies fresh [rows]. A column whose
+ * editor is a [ColumnEditor.Content] runs composable content live in the edited cell instead.
  * The user's selecting is written into [state] once per settled change - so dragging across rows
  * produces one write at the end rather than one per row crossed, and rendering new [rows] or new columns
  * produces none. The selection the state holds is the composition's own and is re-applied on every pass:
@@ -258,6 +259,7 @@ public fun <R> Table(
                 sortChannel.unbindFrom(table, model)
                 table.model = model
                 model.refresh(table, declaredRows, declaredColumns)
+                (table.cellEditor as? ComposingTableCellEditor<*>)?.follow(table)
                 columnMirror.write { table.applyDeclaredColumnWidths(declaredColumns) }
             }
 

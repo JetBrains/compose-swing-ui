@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.DisposableHandle
 import org.jetbrains.compose.swing.layout.LayoutScopeMarker
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.util.fastFilterNotNull
@@ -45,6 +46,9 @@ public sealed interface TableCellScope {
 
     /** Whether the cell being rendered currently draws the focus decoration. */
     public val hasFocus: Boolean
+
+    /** Whether this cell runs live in a composable editor. */
+    public val isEditing: Boolean
 }
 
 /**
@@ -62,7 +66,8 @@ public sealed interface TableCellScope {
 internal class ComposingTableCellRenderer<R>(
     parentContext: CompositionContext,
     private val rowAt: (rowIndex: Int) -> R?,
-) : TableCellRenderer {
+) : TableCellRenderer,
+    DisposableHandle {
     // A single reused cell (null before the first render) keeps the size-1 pool the render model
     // expects.
     private val rowState = mutableStateOf<R?>(null)
@@ -111,7 +116,7 @@ internal class ComposingTableCellRenderer<R>(
     }
 
     /** Disposes this renderer's cell composition; see [CellRendererComposition.dispose]. */
-    fun dispose(): Unit = cellComposition.dispose()
+    override fun dispose(): Unit = cellComposition.dispose()
 }
 
 /**
@@ -122,7 +127,7 @@ internal class ComposingTableCellRenderer<R>(
  */
 @Suppress("StateParam")
 @Composable
-private fun <R> TableCell(
+internal fun <R> TableCell(
     rowState: State<R?>,
     scope: TableCellScope,
     cellContent: State<(@Composable TableCellScope.(row: R) -> Unit)?>,
@@ -135,11 +140,12 @@ private fun <R> TableCell(
 }
 
 /** The mutable backing of [TableCellScope]; its fields are written once per render. */
-private class MutableTableCellScope : TableCellScope {
+internal class MutableTableCellScope : TableCellScope {
     override var rowIndex: Int by mutableIntStateOf(-1)
     override var columnIndex: Int by mutableIntStateOf(-1)
     override var isSelected: Boolean by mutableStateOf(false)
     override var hasFocus: Boolean by mutableStateOf(false)
+    override var isEditing: Boolean by mutableStateOf(false)
 }
 
 /**
@@ -150,7 +156,8 @@ private class MutableTableCellScope : TableCellScope {
  * holds one cell body at a time, so every render of a column other than the last one rendered would
  * rebuild that cell's whole Swing subtree - once per cell, over every cell the table paints. Each
  * composition also holds a started snapshot observer, so a column is disposed the moment it stops
- * declaring a cell body rather than kept until the table's own composition ends.
+ * declaring a cell body rather than kept until the table's own composition ends. The live cell editors of
+ * the columns that declare a [ColumnEditor.Content] follow the same declarations; see [TableCellEditors].
  *
  * @param parentContext the enclosing composition every cell composition joins.
  * @param rowAt the row a cell's row index names; taken once and invoked at every render, so it has to
@@ -165,17 +172,19 @@ internal class TableCellCompositions<R>(
     // the size is what a column past the declarations is recognized by: one the table is about to
     // rebuild, left alone rather than handed a renderer for a column that no longer exists.
     private val perColumn = mutableListOf<ComposingTableCellRenderer<R>?>()
+    private val editors = TableCellEditors(parentContext, rowAt)
 
     /**
      * Takes each of [columns]' cell bodies as what that column's later renders compose, mounting a cell
      * composition for a column that declares one for the first time and disposing that of a column that
      * no longer does.
      */
-    fun adopt(columns: List<ColumnDeclaration<R>>) {
-        val retired = mutableListOf<ComposingTableCellRenderer<R>>()
+    fun adopt(columns: List<ColumnDeclaration<R, *>>) {
+        val retired = mutableListOf<DisposableHandle>()
         // Mounting a renderer can throw, and the renderers retired so far still own their compositions: they are
         // disposed on either exit, and a disposal failure is suppressed onto a mount failure.
-        AutoCloseable { disposeRenderers(retired) }.use {
+        AutoCloseable { disposeAll(retired) }.use {
+            editors.adopt(columns, retired)
             for (index in columns.size until perColumn.size) {
                 val renderer = perColumn[index]
                 perColumn[index] = null
@@ -199,11 +208,11 @@ internal class TableCellCompositions<R>(
     }
 
     /**
-     * Puts each held renderer onto the column it renders for, and clears every column with none back to
-     * no renderer of its own - the same state as a column the table built and never gave a composable
-     * cell, so it renders through the one the table picks by the column's class. No column of this table
-     * ever carries a renderer other than one of these or `null`, so a column already holding the renderer
-     * it should is left untouched.
+     * Puts each held renderer, and each held live editor, onto the column it serves, and clears every
+     * column with none back to no renderer or editor of its own - the same state as a column the table
+     * built and never gave a composable cell, so it renders and edits through the ones the table picks by
+     * the column's class. No column of this table ever carries a renderer or an editor other than one of
+     * these or `null`, so a column already holding the one it should is left untouched.
      */
     fun install(table: JTable) {
         for (position in 0 until table.columnModel.columnCount) {
@@ -211,31 +220,33 @@ internal class TableCellCompositions<R>(
             if (column.modelIndex >= perColumn.size) continue
             val renderer = perColumn[column.modelIndex]
             if (column.cellRenderer !== renderer) column.cellRenderer = renderer
+            editors.install(column)
         }
     }
 
-    /** Clears every column of [table] back to no renderer of its own; see [install]. */
+    /** Clears every column of [table] back to no renderer or editor of its own; see [install]. */
     fun uninstall(table: JTable) {
         for (position in 0 until table.columnModel.columnCount) {
             val column = table.columnModel.getColumn(position)
             if (column.cellRenderer != null) column.cellRenderer = null
+            if (column.cellEditor != null) column.cellEditor = null
         }
     }
 
-    /** Disposes every cell composition, leaving the columns that held one rendering through none. */
+    /** Disposes every cell and editor composition, leaving the columns that held one served by none. */
     fun dispose() {
-        val retired = perColumn.fastFilterNotNull()
+        val retired = perColumn.fastFilterNotNull() + editors.release()
         perColumn.clear()
-        disposeRenderers(retired)
+        disposeAll(retired)
     }
 
     /**
-     * Disposes every one of [renderers] in order, even when one throws, then throws the first failure with the
+     * Disposes every one of [handles] in order, even when one throws, then throws the first failure with the
      * later ones added to it as suppressed.
      */
-    private fun disposeRenderers(renderers: List<ComposingTableCellRenderer<R>>) {
+    private fun disposeAll(handles: List<DisposableHandle>) {
         val failure =
-            renderers.fastFold<ComposingTableCellRenderer<R>, Throwable?>(null) { first, renderer ->
+            handles.fastFold<DisposableHandle, Throwable?>(null) { first, renderer ->
                 // A disposal can throw any type while the renderers after it still own compositions.
                 val next = runCatching { renderer.dispose() }.exceptionOrNull() ?: return@fastFold first
                 if (first == null) {
@@ -314,7 +325,7 @@ private class ColumnCellsNode : SwingModifier.ComponentNode<JTable>() {
  */
 @Composable
 internal fun <R> rememberTableCellCompositions(
-    columns: List<ColumnDeclaration<R>>,
+    columns: List<ColumnDeclaration<R, *>>,
     rowAt: (rowIndex: Int) -> R?,
 ): TableCellCompositions<R> {
     val parentContext = rememberCompositionContext()

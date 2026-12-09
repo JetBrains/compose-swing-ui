@@ -88,8 +88,8 @@ import javax.swing.tree.TreeSelectionModel
  * user can ask for children the data does not hold yet and [onWillExpand] is where fetching them starts.
  * [onWillExpand] also decides whether a node opens at all: returning `false` leaves it closed.
  *
- * Editing is a report, never a mutation. While [isEditable] is on the user can edit a node's text in
- * place, and committing it hands [onNodeEdit] the value edited, its index path, and what was entered; the
+ * Editing is a report, never a mutation. With an [editor] the user can edit a node in place, and a
+ * [NodeEditor.Default] hands its `onValueChange` the value edited, its index path, and what was entered; the
  * row goes on showing what the data says until a later composition supplies data that says otherwise, and
  * the tree [root] and [children] describe is never written to.
  *
@@ -106,12 +106,10 @@ import javax.swing.tree.TreeSelectionModel
  * @param onWillExpand asked before a node opens - whether the user opened it or the tree did to show the
  *   state's expansion or selection - with the value and the index path of that node, and vetoes the
  *   expansion by returning `false`; `null` - the default - lets every expansion through
- * @param isEditable whether the user can edit a node's text in place; `false` - the default - leaves
- *   the nodes read-only
- * @param onNodeEdit callback invoked when an edit is committed, receiving the value edited, its index
- *   path, and the value entered; update the backing data from here so the next composition shows the edit.
- *   An edit still open on a node a later composition hands another value to - or takes out of the
- *   structure - ends there and commits nothing
+ * @param editor how the user edits a node; `null` - the default - leaves the nodes read-only.
+ *   [NodeEditor.Default] edits a node's text in place and takes no [nodeContent];
+ *   [NodeEditor.Content] runs composable content live in the edited node, its own or else [nodeContent];
+ *   with neither it is refused
  * @param selectionMode how many nodes may be selected; `DISCONTIGUOUS_TREE_SELECTION` - the default -
  *   lets the user select any number of them
  * @param rootVisible whether the root node is shown; `true` - the default - shows it, and hiding it
@@ -139,8 +137,7 @@ public fun <T> Tree(
     label: (T) -> @Nls String = { it.toString() },
     hasChildren: ((T) -> Boolean)? = null,
     onWillExpand: ((value: T, path: List<Int>) -> Boolean)? = null,
-    isEditable: Boolean = false,
-    onNodeEdit: (value: T, path: List<Int>, newValue: Any?) -> Unit = { _, _, _ -> },
+    editor: NodeEditor<T>? = null,
     @TreeSelectionMode selectionMode: Int = TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION,
     rootVisible: Boolean = true,
     showsRootHandles: Boolean? = null,
@@ -160,8 +157,7 @@ public fun <T> Tree(
         label = label,
         hasChildren = hasChildren,
         treeWillExpandListener = rememberWillExpandListener(onWillExpand),
-        isEditable = isEditable,
-        onNodeEdit = onNodeEdit,
+        editor = editor,
         selectionMode = selectionMode,
         rootVisible = rootVisible,
         showsRootHandles = showsRootHandles,
@@ -197,12 +193,10 @@ public fun <T> Tree(
  * @param onWillExpand asked before a node opens - whether the user opened it or the tree did to show the
  *   state's expansion or selection - with the value and the index path of that node, and vetoes the
  *   expansion by returning `false`; `null` - the default - lets every expansion through
- * @param isEditable whether the user can edit a node's text in place; `false` - the default - leaves
- *   the nodes read-only
- * @param onNodeEdit callback invoked when an edit is committed, receiving the value edited, its index
- *   path, and the value entered; update the backing data from here so the next composition shows the edit.
- *   An edit still open on a node a later composition hands another value to - or takes out of the
- *   structure - ends there and commits nothing
+ * @param editor how the user edits a node; `null` - the default - leaves the nodes read-only.
+ *   [NodeEditor.Default] edits a node's text in place and takes no [nodeContent];
+ *   [NodeEditor.Content] runs composable content live in the edited node, its own or else [nodeContent];
+ *   with neither it is refused
  * @param selectionMode how many nodes may be selected; `DISCONTIGUOUS_TREE_SELECTION` - the default -
  *   lets the user select any number of them
  * @param rootVisible whether the root node is shown; `true` - the default - shows it, and hiding it
@@ -232,8 +226,7 @@ public fun <T> Tree(
     label: (T) -> @Nls String = { it.toString() },
     hasChildren: ((T) -> Boolean)? = null,
     onWillExpand: ((value: T, path: List<Int>) -> Boolean)? = null,
-    isEditable: Boolean = false,
-    onNodeEdit: (value: T, path: List<Int>, newValue: Any?) -> Unit = { _, _, _ -> },
+    editor: NodeEditor<T>? = null,
     @TreeSelectionMode selectionMode: Int = TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION,
     rootVisible: Boolean = true,
     showsRootHandles: Boolean? = null,
@@ -253,8 +246,7 @@ public fun <T> Tree(
         label = label,
         hasChildren = hasChildren,
         treeWillExpandListener = rememberWillExpandListener(onWillExpand),
-        isEditable = isEditable,
-        onNodeEdit = onNodeEdit,
+        editor = editor,
         selectionMode = selectionMode,
         rootVisible = rootVisible,
         showsRootHandles = showsRootHandles,
@@ -285,8 +277,7 @@ private inline fun <T> TreeValuesImpl(
     noinline label: (T) -> @Nls String,
     noinline hasChildren: ((T) -> Boolean)?,
     treeWillExpandListener: TreeWillExpandListener?,
-    isEditable: Boolean,
-    noinline onNodeEdit: (value: T, path: List<Int>, newValue: Any?) -> Unit,
+    editor: NodeEditor<T>?,
     @TreeSelectionMode selectionMode: Int,
     rootVisible: Boolean,
     showsRootHandles: Boolean?,
@@ -299,9 +290,18 @@ private inline fun <T> TreeValuesImpl(
     // ComposingTreeCellRenderer renders through a recycled composition per node. A null nodeContent renders the
     // nodes through the renderer the tree carries.
     val nodeRenderer = nodeContent?.let { rememberComposingTreeCellRenderer(it) }
+    require(editor !is NodeEditor.Default || nodeContent == null) {
+        "NodeEditor.Default edits a node's text in a field that would cover the node nodeContent draws; " +
+            "pass NodeEditor.Content with a composable field instead, or drop nodeContent"
+    }
+    val editorContent = (editor as? NodeEditor.Content<T>)?.let { it.content ?: nodeContent }
+    require(editor !is NodeEditor.Content || editorContent != null) {
+        "NodeEditor.Content() has no content to run: give it content, or declare nodeContent for it to run"
+    }
+    val contentEditor = editorContent?.let { rememberNodeContentEditor(it) }
     // The model carries the edit callback through a State, so a node reports to the callback this
     // composition last declared rather than to the one in force when the node was built.
-    val currentNodeEdit = rememberUpdatedState(onNodeEdit)
+    val currentValueChange = rememberUpdatedState((editor as? NodeEditor.Default<T>)?.onValueChange)
     // The model this composable built, kept so a later structure reaches the nodes standing in the tree
     // instead of replacing them. It is answered against the model the tree carries, so a node handed a tree
     // built elsewhere - or one whose composable state has been rebuilt - starts from a model of its own.
@@ -314,7 +314,8 @@ private inline fun <T> TreeValuesImpl(
         style = style,
         state = state,
         treeWillExpandListener = treeWillExpandListener,
-        isEditable = isEditable,
+        contentEditor = contentEditor,
+        isEditable = editor != null,
         selectionMode = selectionMode,
         rootVisible = rootVisible,
         showsRootHandles = showsRootHandles,
@@ -328,7 +329,7 @@ private inline fun <T> TreeValuesImpl(
         if (standing != null) {
             updateContent(declarations, standing, content)
         } else {
-            val built = content.toModel(currentNodeEdit)
+            val built = content.toModel(currentValueChange)
             builtModel[0] = built
             installModel(declarations, built)
         }
@@ -467,6 +468,7 @@ public fun Tree(
         style = style,
         state = state,
         treeWillExpandListener = null,
+        contentEditor = null,
         isEditable = false,
         selectionMode = selectionMode,
         rootVisible = rootVisible,
@@ -532,6 +534,7 @@ private inline fun TreeNode(
     style: SwingStyle<SwingComponentStyleScope>,
     state: TreeState?,
     treeWillExpandListener: TreeWillExpandListener?,
+    contentEditor: NodeContentEditor<*>?,
     isEditable: Boolean,
     @TreeSelectionMode selectionMode: Int,
     rootVisible: Boolean,
@@ -605,6 +608,8 @@ private inline fun TreeNode(
             set(rootVisible) { visible ->
                 settleNarrowing(selectionMirror, selectedPaths, treeSelectionListener) { isRootVisible = visible }
             }
+            // Before editability: each write makes the UI delegate settle on an editor.
+            set(contentEditor) { editor -> takeCellEditor(editor) }
             set(isEditable) { editable -> this.isEditable = editable }
             set(visibleRowCount) { count -> applyVisibleRowCount(count) }
             set(toggleClickCount) { clicks -> this.toggleClickCount = clicks }

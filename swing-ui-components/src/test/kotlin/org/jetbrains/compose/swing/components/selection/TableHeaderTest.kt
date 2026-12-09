@@ -51,7 +51,7 @@ class TableHeaderTest {
     @Test
     fun theHeaderIsTheRowsTablesOwn() = runComposeSwingTest {
         setContent {
-            Table(rows = listOf("Ada"), columns = { column("Name") { it } }) {
+            Table(rows = listOf("Ada"), columns = { column("Name", value = { it }) }) {
                 Header(style = { background(Color.RED) })
             }
         }
@@ -66,7 +66,7 @@ class TableHeaderTest {
     fun theHeaderReportsAnEventToTheListenerDeclaredOnItOnce() = runComposeSwingTest {
         var presses = 0
         setContent {
-            Table(rows = listOf("Ada"), columns = { column("Name") { it } }) {
+            Table(rows = listOf("Ada"), columns = { column("Name", value = { it }) }) {
                 Header(modifier = SwingModifier.mouseListener { if (it.id == MouseEvent.MOUSE_PRESSED) presses++ })
             }
         }
@@ -119,7 +119,7 @@ class TableHeaderTest {
                     Table(
                         factory = { JTable(null, null, null).apply { tableHeader = FactoryHeader(columnModel) } },
                         rows = listOf("Ada"),
-                        columns = { column("Name") { it } },
+                        columns = { column("Name", value = { it }) },
                         state = remember { TableState() },
                         content = content,
                     )
@@ -140,7 +140,7 @@ class TableHeaderTest {
         setContent {
             ScrollPane {
                 Viewport {
-                    Table(rows = listOf("Ada"), columns = { column("Name") { it } }) {
+                    Table(rows = listOf("Ada"), columns = { column("Name", value = { it }) }) {
                         Header(style = { background(Color.RED) })
                     }
                 }
@@ -211,7 +211,7 @@ class TableHeaderTest {
     fun aHeaderWhoseDeclarationLeavesGetsItsEarlierValuesBack() = runComposeSwingTest {
         var declared by mutableStateOf(true)
         setContent {
-            Table(rows = listOf("Ada"), columns = { column("Name") { it } }) {
+            Table(rows = listOf("Ada"), columns = { column("Name", value = { it }) }) {
                 if (declared) {
                     Header(
                         style = { background(Color.RED) },
@@ -243,7 +243,7 @@ class TableHeaderTest {
         var alternate by mutableStateOf(false)
         var declared by mutableStateOf(true)
         setContent {
-            Table(rows = listOf("Ada"), columns = { column("Name") { it } }) {
+            Table(rows = listOf("Ada"), columns = { column("Name", value = { it }) }) {
                 if (declared) {
                     if (alternate) BlueHeader() else RedHeader()
                 }
@@ -290,7 +290,7 @@ class TableHeaderTest {
         var active by mutableStateOf(true)
         var alternate by mutableStateOf(false)
         setContent {
-            Table(rows = listOf("Ada"), columns = { column("Name") { it } }) {
+            Table(rows = listOf("Ada"), columns = { column("Name", value = { it }) }) {
                 ReusableContentHost(active = active) {
                     if (alternate) BlueHeader() else RedHeader()
                 }
@@ -335,7 +335,7 @@ class TableHeaderTest {
         val message =
             failureOf {
                 setContent {
-                    Table(rows = listOf("Ada"), columns = { column("Name") { it } }) {
+                    Table(rows = listOf("Ada"), columns = { column("Name", value = { it }) }) {
                         RedHeader()
                         BlueHeader()
                     }
@@ -353,10 +353,10 @@ class TableHeaderTest {
     fun movingOneTablesHeaderDeclarationLeavesAnotherTablesDeclarationAlone() = runComposeSwingTest {
         var alternate by mutableStateOf(false)
         setContent {
-            Table(rows = listOf("Ada"), columns = { column("Name") { it } }) {
+            Table(rows = listOf("Ada"), columns = { column("Name", value = { it }) }) {
                 if (alternate) BlueHeader() else RedHeader()
             }
-            Table(rows = listOf("Grace"), columns = { column("Name") { it } }) { RedHeader() }
+            Table(rows = listOf("Grace"), columns = { column("Name", value = { it }) }) { RedHeader() }
         }
         val tables = onAllNodesOfType<JTable>().fetchAll()
         val first = tables.first { it.getValueAt(0, 0) == "Ada" }.tableHeader
@@ -384,7 +384,7 @@ class TableHeaderTest {
         var explicit by mutableStateOf(true)
         setContent {
             Panel(style = { provideNestedStyle(TableHeaders) { background(inherited) } }) {
-                Table(rows = listOf("Ada"), columns = { column("Name") { it } }) {
+                Table(rows = listOf("Ada"), columns = { column("Name", value = { it }) }) {
                     val style =
                         if (explicit) SwingStyle<SwingComponentStyleScope> { background(background) } else SwingStyle
                     if (alternate) BlueHeader(style) else RedHeader(style)
@@ -421,7 +421,7 @@ class TableHeaderTest {
     fun aChildThatIsNotAPartIsRefused() = runComposeSwingTest {
         assertFailsWith<IllegalStateException>("the refusal should name the table and the call") {
             setContent {
-                Table(rows = listOf("Ada"), columns = { column("Name") { it } }) {
+                Table(rows = listOf("Ada"), columns = { column("Name", value = { it }) }) {
                     Label(text = "loose")
                 }
             }
@@ -439,8 +439,8 @@ private fun HeaderedTable(
         Table(
             rows = listOf("Ada"),
             columns = {
-                column("Name") { it }
-                column("Role") { it }
+                column("Name", value = { it })
+                column("Role", value = { it })
             },
             autoResizeMode = JTable.AUTO_RESIZE_OFF,
         ) {

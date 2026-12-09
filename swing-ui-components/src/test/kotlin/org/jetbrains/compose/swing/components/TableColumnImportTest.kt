@@ -29,8 +29,8 @@ class TableColumnImportTest {
             Table(
                 rows = listOf(Person("Ada", 36)),
                 columns = {
-                    column("Name") { it.name }
-                    column("Age") { it.age }
+                    column("Name", value = { it.name })
+                    column("Age", value = { it.age })
                 },
             )
         }
@@ -45,7 +45,7 @@ class TableColumnImportTest {
     @Test
     fun aColumnHoldsTheClassItDeclares() = runComposeSwingTest {
         setContent {
-            Table(rows = listOf(Person("Ada", 36)), columns = { column("Age", Number::class.java) { it.age } })
+            Table(rows = listOf(Person("Ada", 36)), columns = { column("Age", { it.age }, Number::class.java) })
         }
 
         val model = onNodeOfType<JTable>().fetch().model

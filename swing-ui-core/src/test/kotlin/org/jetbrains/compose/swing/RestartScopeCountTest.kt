@@ -203,7 +203,7 @@ class RestartScopeCountTest {
     @Test
     fun aStateDrivenRowsTableOpensNoScopeBeyondItsContent() = runComposeSwingTest {
         assertRestartScopeCount(1) {
-            Table(rows = listOf("a"), columns = { column("Name") { it } }, state = rememberTableState())
+            Table(rows = listOf("a"), columns = { column("Name", value = { it }) }, state = rememberTableState())
         }
     }
 

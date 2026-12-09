@@ -68,9 +68,12 @@ class ModifierRestoreCheckWiringTest {
             Table(
                 rows = listOf(if (failing) FAILING_ROW else "row"),
                 columns = {
-                    column("Name") { row ->
-                        if (row == FAILING_ROW) throw CellValueFailure("the caller's own cell value") else row
-                    }
+                    column(
+                        "Name",
+                        value = { row ->
+                            if (row == FAILING_ROW) throw CellValueFailure("the caller's own cell value") else row
+                        },
+                    )
                 },
             )
             Label(text)
