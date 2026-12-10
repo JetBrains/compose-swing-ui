@@ -11,6 +11,7 @@ import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.core.MotionDurationScale
 import org.jetbrains.compose.swing.core.SwingUiSettings
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -46,6 +47,8 @@ class ComposeSwingTestSmokeTest {
         onNodeWithText("Count: 1").assertExists()
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun textInputDrivesState() = runComposeSwingTest {
         var current = "start"
@@ -117,7 +120,7 @@ class ComposeSwingTestSmokeTest {
 
     @Test
     fun textFieldIsOfType() = runComposeSwingTest {
-        setContent { TextField(value = "x", onValueChange = { }) }
+        setContent { TextField(state = rememberDocumentState("x")) }
         onAllNodes(SwingMatcher.isOfType<JTextField>()).assertCountEquals(1)
     }
 

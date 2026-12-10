@@ -2609,7 +2609,7 @@ class Inbox(private val state: ListState) {
 
 ### SwingNodeFactoryBuildsWrappedComponent
 
-The library has a composable for the JDK components it wraps. A `SwingNode` or `MenuNode` factory that builds one of them itself lacks the composable's style kind. Call the composable named in the report. `ScrollPane`, `ListBox`, `Table` and `Tree` accept a `factory` when you need a subclass.
+The library has a composable for the JDK components it wraps. A `SwingNode` or `MenuNode` factory that builds one of them itself lacks the composable's style kind. Call the composable named in the report. `ScrollPane`, `ListBox`, `Table`, `Tree`, and the state forms of `TextField`, `TextArea` and `PasswordField`, accept a `factory` when you need a subclass.
 
 <!--- INCLUDE example-SwingNodeFactoryBuildsWrappedComponent-reported\.kt
 @Composable
@@ -3707,7 +3707,7 @@ class InboxState {
 
 ### MutableStateParam
 
-A composable that receives `MutableState` can overwrite the caller's value directly. The rule also covers specialized state such as `MutableIntState` and mutable primitive collections such as `MutableIntList`. Pass the current value and an edit callback so the caller can accept, transform, or reject an edit. A controlled `TextField` displays the value the caller supplies on the next pass. For operations such as sharing a document or undoing an edit, expose a state holder with those operations. See [component state](COMPONENT-STATE.md).
+A composable that receives `MutableState` can overwrite the caller's value directly. The rule also covers specialized state such as `MutableIntState` and mutable primitive collections such as `MutableIntList`. Pass the current value and an edit callback so the caller can accept, transform, or reject an edit. A controlled `CheckBox` displays the value the caller supplies on the next pass. For operations such as sharing a document or undoing an edit, expose a state holder with those operations. See [component state](COMPONENT-STATE.md).
 
 <table>
 <tbody>
@@ -3717,15 +3717,12 @@ A composable that receives `MutableState` can overwrite the caller's value direc
 
 ```kotlin
 @Composable
-fun ProfileNameField(
-    name: MutableState<String>,
+fun NotificationsToggle(
+    enabled: MutableState<Boolean>,
     modifier: SwingModifier = SwingModifier,
 ) {
-    Column(modifier) {
-        Label("Display name")
-        // Each edit writes directly to the caller's state.
-        TextField(value = name.value, onValueChange = { name.value = it }, columns = 24)
-    }
+    // Each toggle writes directly to the caller's state.
+    CheckBox("Notifications", checked = enabled.value, onCheckedChange = { enabled.value = it }, modifier = modifier)
 }
 ```
 
@@ -3736,15 +3733,13 @@ fun ProfileNameField(
 
 ```kotlin
 @Composable
-fun ProfileNameField(
-    name: String,
-    onNameChange: (String) -> Unit,
+@NonRestartableComposable
+fun NotificationsToggle(
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
     modifier: SwingModifier = SwingModifier,
 ) {
-    Column(modifier) {
-        Label("Display name")
-        TextField(value = name, onValueChange = onNameChange, columns = 24)
-    }
+    CheckBox("Notifications", checked = enabled, onCheckedChange = onEnabledChange, modifier = modifier)
 }
 ```
 
@@ -3897,8 +3892,8 @@ fun EditorDock(horizontal: Boolean, modifier: SwingModifier = SwingModifier) {
 ```kotlin
 // Recomposition creates a new slot and can discard the draft.
 val editor = movableContentOf {
-    var draft by remember { mutableStateOf("") }
-    TextField(value = draft, onValueChange = { draft = it })
+    val draft = rememberDocumentState("")
+    TextField(state = draft)
 }
 if (horizontal) {
     Row(modifier) { editor() }
@@ -3915,8 +3910,8 @@ if (horizontal) {
 ```kotlin
 val editor = remember {
     movableContentOf {
-        var draft by remember { mutableStateOf("") }
-        TextField(value = draft, onValueChange = { draft = it })
+        val draft = rememberDocumentState("")
+        TextField(state = draft)
     }
 }
 if (horizontal) {
@@ -3995,9 +3990,9 @@ fun StatusEditor(modifier: SwingModifier = SwingModifier) {
 <tr><th scope="row">&#x274C; Reported</th><td markdown="block">
 
 ```kotlin
-// The edit can be replaced with "Saved" on the next recomposition.
-var message by mutableStateOf("Saved")
-TextField(value = message, onValueChange = { message = it }, modifier = modifier)
+// The edit can be replaced with the initial value on the next recomposition.
+var saved by mutableStateOf(true)
+CheckBox("Saved", checked = saved, onCheckedChange = { saved = it }, modifier = modifier)
 ```
 
 <!--- KNIT reported/example-RememberMissing-reported.kt -->
@@ -4006,8 +4001,8 @@ TextField(value = message, onValueChange = { message = it }, modifier = modifier
 <tr><th scope="row">&#x2705; Instead</th><td markdown="block">
 
 ```kotlin
-var message by remember { mutableStateOf("Saved") }
-TextField(value = message, onValueChange = { message = it }, modifier = modifier)
+var saved by remember { mutableStateOf(true) }
+CheckBox("Saved", checked = saved, onCheckedChange = { saved = it }, modifier = modifier)
 ```
 
 <!--- KNIT example-RememberMissing-instead.kt -->

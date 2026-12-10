@@ -15,6 +15,7 @@ A modifier is an immutable, ordered list of elements. The empty modifier is `Swi
 import androidx.compose.runtime.Composable
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
+import org.jetbrains.compose.swing.components.text.DocumentState
 import org.jetbrains.compose.swing.components.text.TextField
 import org.jetbrains.compose.swing.modifier.interaction.onFocus
 -->
@@ -22,15 +23,13 @@ import org.jetbrains.compose.swing.modifier.interaction.onFocus
 ```kotlin
 @Composable
 fun SearchPanel(
-    query: String,
-    updateQuery: (String) -> Unit,
+    query: DocumentState,
     showSearchHint: () -> Unit,
     modifier: SwingModifier = SwingModifier,
 ) {
     Panel(PanelLayout.Border(), modifier = modifier) {
         TextField(
-            value = query,
-            onValueChange = updateQuery,
+            state = query,
             modifier = SwingModifier.north().onFocus(onGained = showSearchHint),
         )
     }

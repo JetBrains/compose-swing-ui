@@ -38,7 +38,10 @@ class TextEditableTest {
 
     @Test
     fun nonEditableTextFieldStaysEnabledAndSelectable() = runComposeSwingTest {
-        setContent { TextField(value = "seed", onValueChange = {}, editable = false) }
+        setContent {
+            val state = rememberDocumentState("seed")
+            TextField(state = state, editable = false)
+        }
 
         onNodeOfType<JTextField>().assert(isEditable(false)).assertIsEnabled()
 
@@ -56,6 +59,8 @@ class TextEditableTest {
     fun formattedTextFieldTypingContracts(initiallyEditable: Boolean) = assertFormattedTypingContract(initiallyEditable)
 
     companion object {
+        // Covers the deprecated value form while it is supported.
+        @Suppress("DEPRECATION")
         @JvmStatic
         fun editableTypingContractsCases(): List<Named<() -> Unit>> = listOf(true, false).flatMap { initiallyEditable ->
             listOf(
@@ -118,11 +123,7 @@ class TextEditableTest {
                     assertStateTypingContract<JPasswordField>(
                         initiallyEditable = initiallyEditable,
                         render = { state, editable ->
-                            PasswordField(
-                                value = state.text.toString().toCharArray(),
-                                onValueChange = { state.text = String(it) },
-                                editable = editable,
-                            )
+                            PasswordField(state = state, editable = editable)
                         },
                         read = { String(it.password) },
                     )
@@ -134,17 +135,20 @@ class TextEditableTest {
         fun editableFollowsRecompositionCases(): List<Named<() -> Unit>> = listOf(
             Named.of("TextField") {
                 assertEditableFollowsRecomposition<JTextField> { editable ->
-                    TextField(value = "seed", onValueChange = {}, editable = editable)
+                    val state = rememberDocumentState("seed")
+                    TextField(state = state, editable = editable)
                 }
             },
             Named.of("TextArea") {
                 assertEditableFollowsRecomposition<JTextArea> { editable ->
-                    TextArea(value = "seed", onValueChange = {}, editable = editable)
+                    val state = rememberDocumentState("seed")
+                    TextArea(state = state, editable = editable)
                 }
             },
             Named.of("PasswordField") {
                 assertEditableFollowsRecomposition<JPasswordField> { editable ->
-                    PasswordField(value = "seed".toCharArray(), onValueChange = {}, editable = editable)
+                    val state = rememberDocumentState("seed")
+                    PasswordField(state = state, editable = editable)
                 }
             },
             Named.of("FormattedTextField") {

@@ -58,7 +58,11 @@ public object TextFieldFixture : ComposableFixture<TextFieldParameters, JTextFie
             editable = parameters.editable,
         )
 
-    /** Composes a [TextField] showing [value], reporting edits to [onValueChange], with the given settings. */
+    /**
+     * Composes a [TextField] showing [value], reporting edits to [onValueChange], with the given settings.
+     * Covers the deprecated value form while it is supported.
+     */
+    @Suppress("DEPRECATION")
     @Composable
     public fun Content(
         value: String,

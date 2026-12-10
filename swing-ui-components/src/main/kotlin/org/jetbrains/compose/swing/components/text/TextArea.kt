@@ -5,7 +5,9 @@
 package org.jetbrains.compose.swing.components.text
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.NonRestartableComposable
 import org.jetbrains.annotations.Nls
+import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.components.style.TextAreas
 import org.jetbrains.compose.swing.components.style.TextStyleScope
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
@@ -29,8 +31,8 @@ import javax.swing.JTextArea
  * ends up holding text the caller has not adopted. A callback that filters a keystroke rather than
  * adopting it leaves the caret where that keystroke would have gone.
  *
- * For incremental editing over a shared `Document`, undo/redo, or observing the text as a flow, drive the
- * area with the [DocumentState] overload ([TextArea]) and a [DocumentState] from `rememberDocumentState`.
+ * Replaced by the [DocumentState] overload ([TextArea]), which takes a [DocumentState] from
+ * `rememberDocumentState`.
  *
  * @param value the current text value
  * @param onValueChange callback invoked with the area's new text when the area is edited; applying
@@ -47,9 +49,12 @@ import javax.swing.JTextArea
  * @param wrapStyleWord whether wrapped lines break at word boundaries rather than at character
  *   boundaries; `false` by default, and only consulted while [lineWrap] is on
  * @param tabSize the number of characters a tab expands to, `8` by default
- * @see TextArea the [DocumentState]-driven overload for large or complex editors
+ * @see TextArea the [DocumentState] overload that replaces this one
  * @see javax.swing.JTextArea
  */
+@Deprecated(
+    "Use the TextArea(state: DocumentState, ...) overload with a DocumentState from rememberDocumentState(text).",
+)
 @Composable
 public fun TextArea(
     value: @Nls String,
@@ -139,6 +144,7 @@ private inline fun TextAreaNode(
  * @param tabSize the number of characters a tab expands to, `8` by default
  * @see javax.swing.JTextArea
  */
+@NonRestartableComposable
 @Composable
 public fun TextArea(
     state: DocumentState,
@@ -151,15 +157,68 @@ public fun TextArea(
     wrapStyleWord: Boolean = false,
     tabSize: Int = DEFAULT_TAB_SIZE,
 ) {
+    TextArea(
+        factory = { JTextArea() },
+        state = state,
+        modifier = modifier,
+        style = style,
+        rows = rows,
+        columns = columns,
+        editable = editable,
+        lineWrap = lineWrap,
+        wrapStyleWord = wrapStyleWord,
+        tabSize = tabSize,
+    )
+}
+
+/**
+ * A [TextArea] driven by a [DocumentState], showing the `JTextArea` [factory] builds instead of a
+ * stock one. The state's document replaces the document the factory built; listeners or an undo manager
+ * the component attached to its construction document stay on that document.
+ *
+ * [factory] runs once for each node and returns a new component on every call. A changed capture is not
+ * applied, as with [SwingNode]: to build another component, wrap the call in `key(...)`. What the other
+ * parameters declare is written over what the factory set.
+ *
+ * @param factory builds the component this composable drives.
+ * @param state the hoistable text state the area renders and drives.
+ * @param modifier the [SwingModifier] applied to the underlying component
+ * @param style the [SwingStyle] applied to the underlying component
+ * @param rows the preferred height in rows; the area is at least this tall, and `0`, the default,
+ *   takes the height from the text it holds
+ * @param columns the preferred width in columns; the area is at least this wide, and `0`, the default,
+ *   takes the width from the text it holds
+ * @param editable whether the user can type into the area; `true` by default
+ * @param lineWrap whether lines too long for the area's width are wrapped onto the next line; `false`
+ *   by default, so long lines run past the width
+ * @param wrapStyleWord whether wrapped lines break at word boundaries rather than at character
+ *   boundaries; `false` by default, and only consulted while [lineWrap] is on
+ * @param tabSize the number of characters a tab expands to, `8` by default
+ * @see javax.swing.JTextArea
+ */
+@SwingComponentLibraryApi
+@Composable
+public fun TextArea(
+    factory: () -> JTextArea,
+    state: DocumentState,
+    modifier: SwingModifier = SwingModifier,
+    style: SwingStyle<TextStyleScope> = SwingStyle,
+    rows: Int = 0,
+    columns: Int = 0,
+    editable: Boolean = true,
+    lineWrap: Boolean = false,
+    wrapStyleWord: Boolean = false,
+    tabSize: Int = DEFAULT_TAB_SIZE,
+) {
     SwingNode(
-        factory = { JTextArea(rows, columns) },
+        factory = factory,
         modifier = modifier.documentStateBinding(state).tabSize(state, tabSize).styleable(TextAreaKind, style),
         update = {
-            update(rows) {
+            set(rows) {
                 this.rows = it
                 revalidate()
             }
-            update(columns) {
+            set(columns) {
                 this.columns = it
                 revalidate()
             }

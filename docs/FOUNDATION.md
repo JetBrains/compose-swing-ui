@@ -552,7 +552,7 @@ import javax.swing.JComponent
 fun AlignedForm(modifier: SwingModifier = SwingModifier) {
     Column(modifier = modifier.styleable { provideNestedStyle(AllComponents) { paintOutsets(PaintOutsets.FullInsets) } }) {
         Label("Name")
-        TextField("", onValueChange = {})
+        TextField(state = rememberDocumentState(""))
     }
 }
 
@@ -566,7 +566,7 @@ object FocusRing : PaintOutsets {
 @Composable
 fun RingedField(modifier: SwingModifier = SwingModifier) {
     Column(modifier = modifier) {
-        TextField("", onValueChange = {}, style = { paintOutsets(FocusRing) })
+        TextField(state = rememberDocumentState(""), style = { paintOutsets(FocusRing) })
     }
 }
 ```

@@ -32,6 +32,9 @@ import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import java.awt.Rectangle
 import javax.swing.DefaultListModel
+import javax.swing.JPasswordField
+import javax.swing.JTextArea
+import javax.swing.JTextField
 import javax.swing.table.DefaultTableModel
 import javax.swing.text.StyledEditorKit
 import javax.swing.tree.DefaultTreeModel
@@ -87,19 +90,57 @@ class RestartScopeCountTest {
         assertRestartScopeCount(1) { ProgressBar(value = 50) }
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun aTextFieldOpensOneRestartScope() = runComposeSwingTest {
         assertRestartScopeCount(1) { TextField(value = "hello", onValueChange = {}) }
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun aTextAreaOpensOneRestartScope() = runComposeSwingTest {
         assertRestartScopeCount(1) { TextArea(value = "hello", onValueChange = {}) }
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun aPasswordFieldOpensOneRestartScope() = runComposeSwingTest {
         assertRestartScopeCount(1) { PasswordField(value = "pass".toCharArray(), onValueChange = {}) }
+    }
+
+    @Test
+    fun aStateDrivenTextFieldOpensOneRestartScope() = runComposeSwingTest {
+        assertRestartScopeCount(1) { TextField(state = rememberDocumentState("hello")) }
+    }
+
+    @Test
+    fun aStateDrivenTextAreaOpensOneRestartScope() = runComposeSwingTest {
+        assertRestartScopeCount(1) { TextArea(state = rememberDocumentState("hello")) }
+    }
+
+    @Test
+    fun aStateDrivenPasswordFieldOpensOneRestartScope() = runComposeSwingTest {
+        assertRestartScopeCount(1) { PasswordField(state = rememberDocumentState("pass")) }
+    }
+
+    @Test
+    fun aTextFieldFactoryOverloadOpensOneRestartScope() = runComposeSwingTest {
+        assertRestartScopeCount(1) { TextField(factory = { JTextField() }, state = rememberDocumentState("hello")) }
+    }
+
+    @Test
+    fun aTextAreaFactoryOverloadOpensOneRestartScope() = runComposeSwingTest {
+        assertRestartScopeCount(1) { TextArea(factory = { JTextArea() }, state = rememberDocumentState("hello")) }
+    }
+
+    @Test
+    fun aPasswordFieldFactoryOverloadOpensOneRestartScope() = runComposeSwingTest {
+        assertRestartScopeCount(1) {
+            PasswordField(factory = { JPasswordField() }, state = rememberDocumentState("pass"))
+        }
     }
 
     @Test

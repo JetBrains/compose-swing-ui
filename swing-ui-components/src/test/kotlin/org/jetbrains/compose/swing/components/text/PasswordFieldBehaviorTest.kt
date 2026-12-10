@@ -17,6 +17,8 @@ import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.jetbrains.compose.swing.type
 import org.junit.jupiter.api.TestFactory
 import javax.swing.JPasswordField
+import javax.swing.event.DocumentEvent
+import javax.swing.event.DocumentListener
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -26,7 +28,9 @@ import kotlin.test.assertEquals
  * rendered [JPasswordField]: the controlled [CharArray] round-trips through `getPassword()`, an external
  * value change reflects without thrashing the caret (the content-equality guard skips a no-op set), and
  * an edit the caller does not adopt settles back onto the declared value.
+ * Covers the deprecated value form while it is supported.
  */
+@Suppress("DEPRECATION")
 class PasswordFieldBehaviorTest {
     @Test
     fun anUndeclaredPasswordFieldIsTheWidgetsOwn() = runComposeSwingTest {
@@ -132,6 +136,65 @@ class PasswordFieldBehaviorTest {
 
         assertEquals("abc", String(field.password), "the declaration refuses the keystroke")
         assertEquals(1, field.caretPosition, "the unadopted edit should be rolled back without collapsing the caret")
+    }
+
+    @Test
+    fun zeroingTheArrayDeliveredToOnValueChangeLeavesTheFieldAndTheNextComparisonIntact() = runComposeSwingTest {
+        var value by mutableStateOf(CharArray(0))
+        var delivered = CharArray(0)
+        setContent {
+            PasswordField(
+                value = value,
+                onValueChange = {
+                    delivered = it
+                    value = it.copyOf()
+                },
+            )
+        }
+
+        val field = onNodeOfType<JPasswordField>()
+        field.performTextReplacement("abc")
+        assertEquals("abc", String(delivered))
+
+        delivered.fill('\u0000')
+        awaitIdle()
+        field.assertProperty("abc", "zeroing the delivered copy must not reach the field") { String(password) }
+
+        value = "abcd".toCharArray()
+        awaitIdle()
+        field.assertProperty("abcd", "a declaration after the zeroing still compares against the field") {
+            String(password)
+        }
+    }
+
+    @Test
+    fun aContentEqualNewValueArrayWritesNothing() = runComposeSwingTest {
+        var value by mutableStateOf("hunter2".toCharArray())
+        setContent { PasswordField(value = value, onValueChange = {}) }
+
+        val field = onNodeOfType<JPasswordField>().fetch()
+        var documentEvents = 0
+        field.document.addDocumentListener(
+            object : DocumentListener {
+                override fun insertUpdate(e: DocumentEvent) {
+                    documentEvents++
+                }
+
+                override fun removeUpdate(e: DocumentEvent) {
+                    documentEvents++
+                }
+
+                override fun changedUpdate(e: DocumentEvent) {
+                    documentEvents++
+                }
+            },
+        )
+
+        value = "hunter2".toCharArray()
+        awaitIdle()
+
+        assertEquals(0, documentEvents, "an equal declaration must not touch the document")
+        assertEquals("hunter2", String(field.password))
     }
 
     @TestFactory

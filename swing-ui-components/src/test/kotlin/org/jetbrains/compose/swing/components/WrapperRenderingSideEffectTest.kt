@@ -9,6 +9,7 @@ import org.jetbrains.compose.swing.components.button.ToggleButton
 import org.jetbrains.compose.swing.components.text.PasswordField
 import org.jetbrains.compose.swing.components.text.TextArea
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.style.preferredSize
 import org.jetbrains.compose.swing.test.ComposeSwingTest
 import org.jetbrains.compose.swing.test.interaction.SwingNodeInteraction
@@ -177,21 +178,30 @@ class WrapperRenderingSideEffectTest {
 
     @Test
     fun textFieldAddsNoRenderingSideEffects() = assertWrapperMatchesRaw(
-        content = { TextField(value = FIELD_TEXT, onValueChange = {}) },
+        content = {
+            val state = rememberDocumentState(FIELD_TEXT)
+            TextField(state = state)
+        },
         find = { onNodeOfType<JTextField>() },
         buildRaw = { JTextField(0).apply { text = FIELD_TEXT } },
     )
 
     @Test
     fun textAreaAddsNoRenderingSideEffects() = assertWrapperMatchesRaw(
-        content = { TextArea(value = AREA_TEXT, onValueChange = {}) },
+        content = {
+            val state = rememberDocumentState(AREA_TEXT)
+            TextArea(state = state)
+        },
         find = { onNodeOfType<JTextArea>() },
         buildRaw = { JTextArea(0, 0).apply { text = AREA_TEXT } },
     )
 
     @Test
     fun passwordFieldAddsNoRenderingSideEffects() = assertWrapperMatchesRaw(
-        content = { PasswordField(value = PASSWORD.toCharArray(), onValueChange = {}) },
+        content = {
+            val state = rememberDocumentState(PASSWORD)
+            PasswordField(state = state)
+        },
         find = { onNodeOfType<JPasswordField>() },
         buildRaw = { JPasswordField(0).apply { text = PASSWORD } },
     )

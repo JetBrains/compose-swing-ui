@@ -67,8 +67,11 @@ import java.awt.Rectangle
 import javax.swing.BoxLayout
 import javax.swing.DefaultListModel
 import javax.swing.JList
+import javax.swing.JPasswordField
 import javax.swing.JScrollPane
 import javax.swing.JTable
+import javax.swing.JTextArea
+import javax.swing.JTextField
 import javax.swing.JTree
 import javax.swing.table.DefaultTableModel
 import javax.swing.text.StyledEditorKit
@@ -243,7 +246,7 @@ private fun componentCases(): List<ComponentCase> = listOf(
     },
     ComponentCase("Glue") { Glue(modifier = SwingModifier.tagged(), style = testedStyle) },
 ) + containerComponentCases() + selectionComponentCases() + textComponentCases() +
-    factoryComponentCases()
+    listAndTreeFactoryComponentCases() + tableFactoryComponentCases() + textFactoryComponentCases()
 
 private fun containerComponentCases(): List<ComponentCase> = listOf(
     ComponentCase("Panel") { Panel(modifier = SwingModifier.tagged(), style = testedStyle) {} },
@@ -354,17 +357,21 @@ private fun textComponentCases(): List<ComponentCase> = listOf(
         FormattedTextField(value = 1, onValueChange = {}, modifier = SwingModifier.tagged(), style = testedStyle)
     },
     ComponentCase("PasswordField") {
-        PasswordField(value = CharArray(0), onValueChange = {}, modifier = SwingModifier.tagged(), style = testedStyle)
+        PasswordField(
+            state = rememberDocumentState("x"),
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
+        )
     },
     ComponentCase("TextArea") {
-        TextArea(value = "x", onValueChange = {}, modifier = SwingModifier.tagged(), style = testedStyle)
+        TextArea(state = rememberDocumentState("x"), modifier = SwingModifier.tagged(), style = testedStyle)
     },
     ComponentCase("TextField") {
-        TextField(value = "x", onValueChange = {}, modifier = SwingModifier.tagged(), style = testedStyle)
+        TextField(state = rememberDocumentState("x"), modifier = SwingModifier.tagged(), style = testedStyle)
     },
 )
 
-private fun factoryComponentCases(): List<ComponentCase> = listOf(
+private fun listAndTreeFactoryComponentCases(): List<ComponentCase> = listOf(
     ComponentCase("ListBox(factory, items)") {
         ListBox(
             factory = { JList<String>() },
@@ -379,16 +386,6 @@ private fun factoryComponentCases(): List<ComponentCase> = listOf(
             factory = { JList<String>() },
             model = DefaultListModel<String>(),
             state = rememberListState(),
-            modifier = SwingModifier.tagged(),
-            style = testedStyle,
-        )
-    },
-    ComponentCase("Table(factory, rows)") {
-        Table(
-            factory = { JTable() },
-            rows = listOf("a"),
-            columns = { column("c") { it } },
-            state = rememberTableState(),
             modifier = SwingModifier.tagged(),
             style = testedStyle,
         )
@@ -412,11 +409,51 @@ private fun factoryComponentCases(): List<ComponentCase> = listOf(
             style = testedStyle,
         )
     },
+)
+
+private fun tableFactoryComponentCases(): List<ComponentCase> = listOf(
+    ComponentCase("Table(factory, rows)") {
+        Table(
+            factory = { JTable() },
+            rows = listOf("a"),
+            columns = { column("c") { it } },
+            state = rememberTableState(),
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
+        )
+    },
     ComponentCase("Table(factory, model)") {
         Table(
             factory = { JTable() },
             model = DefaultTableModel(),
             state = rememberTableState(),
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
+        )
+    },
+)
+
+private fun textFactoryComponentCases(): List<ComponentCase> = listOf(
+    ComponentCase("TextField(factory, state)") {
+        TextField(
+            factory = { JTextField() },
+            state = rememberDocumentState("x"),
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
+        )
+    },
+    ComponentCase("TextArea(factory, state)") {
+        TextArea(
+            factory = { JTextArea() },
+            state = rememberDocumentState("x"),
+            modifier = SwingModifier.tagged(),
+            style = testedStyle,
+        )
+    },
+    ComponentCase("PasswordField(factory, state)") {
+        PasswordField(
+            factory = { JPasswordField() },
+            state = rememberDocumentState("x"),
             modifier = SwingModifier.tagged(),
             style = testedStyle,
         )

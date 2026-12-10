@@ -54,6 +54,8 @@ class CatalogChainInspectionTest {
     @AfterTest
     fun turnInspectionOff() = runSwingTest { isDebugInspectorInfoEnabled = false }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun everyWidgetCarriesTheChainItWasGivenOnce() = runComposeSwingTest {
         // A widget assembles its own declarations - a mirror, an editor, a row height - onto the chain it
@@ -124,8 +126,7 @@ class CatalogChainInspectionTest {
         setContent {
             Panel {
                 TextField(
-                    value = "text",
-                    onValueChange = {},
+                    state = rememberDocumentState("text"),
                     modifier = SwingModifier.testTag("field").documentFilter(filter),
                 )
                 Button(

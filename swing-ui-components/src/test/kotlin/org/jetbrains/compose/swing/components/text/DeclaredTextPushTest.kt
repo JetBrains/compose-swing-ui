@@ -63,7 +63,9 @@ import kotlin.test.assertTrue
  * The tests that count that pass drive the frames themselves: with `autoAdvance` off the idle gate
  * publishes a declaration without sending a frame, so the frame that follows is the apply pass carrying
  * it, and what the component holds either side of that frame says which pass wrote it.
+ * Covers the deprecated value form while it is supported.
  */
+@Suppress("DEPRECATION")
 class DeclaredTextPushTest {
     @Test
     fun textFieldReportsNoEditForAnAppliedValue() = runComposeSwingTest {

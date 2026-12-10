@@ -41,6 +41,8 @@ class TextSwapBaselineTest {
 
     private fun document(text: String) = PlainDocument().apply { insertString(0, text, null) }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun aValueDrivenFieldIsMeasuredAgainstTheDocumentItWasGiven() = runComposeSwingTest {
         val seen = mutableListOf<String>()
@@ -59,6 +61,8 @@ class TextSwapBaselineTest {
         assertEquals("second", field.text, "a later declaration lands on it too")
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun aValueDrivenAreaIsMeasuredAgainstTheDocumentItWasGiven() = runComposeSwingTest {
         var declared by mutableStateOf("first")
@@ -70,6 +74,8 @@ class TextSwapBaselineTest {
         assertEquals("first", area.text, "a document the area is given takes the declared text")
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun aValueDrivenPasswordFieldIsMeasuredAgainstTheDocumentItWasGiven() = runComposeSwingTest {
         val seen = mutableListOf<String>()
@@ -86,6 +92,8 @@ class TextSwapBaselineTest {
         assertEquals(emptyList(), seen, "and the swap reaches no callback of the caller's")
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun aListenerDrivenPasswordFieldIsMeasuredAgainstTheDocumentItWasGiven() = runComposeSwingTest {
         val declared = "hello".toCharArray()

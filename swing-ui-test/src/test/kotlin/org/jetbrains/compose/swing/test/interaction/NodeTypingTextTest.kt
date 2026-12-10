@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.text.TextArea
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import javax.swing.JTextArea
@@ -50,7 +51,7 @@ class NodeTypingTextTest {
 
     @Test
     fun typingInsertsTheSameCharactersWhereTheComponentBindsThemToInserts() = runComposeSwingTest {
-        setContent { AdoptingArea() }
+        setContent { AdoptingDocumentArea() }
 
         // The same keystrokes as above: a text area binds Tab and Enter to insert actions, so both
         // land. What a keystroke does is the component's business, here as it is for a user.
@@ -94,7 +95,7 @@ class NodeTypingTextTest {
 
     @Test
     fun pastingReplacesTheSelectionAsAPasteDoes() = runComposeSwingTest {
-        setContent { AdoptingArea() }
+        setContent { AdoptingDocumentArea() }
 
         onNodeOfType<JTextArea>().performTyping("abc")
         onNodeOfType<JTextArea>().fetch<JTextArea>().selectAll()
@@ -107,16 +108,27 @@ class NodeTypingTextTest {
     }
 }
 
-/** Adopts edits, including lines that keystrokes cannot insert. */
+/**
+ * Adopts edits, including lines that keystrokes cannot insert.
+ * Covers the deprecated value form while it is supported.
+ */
+@Suppress("DEPRECATION")
 @Composable
 private fun AdoptingArea() {
     var typed by remember { mutableStateOf("") }
     TextArea(value = typed, onValueChange = { typed = it })
 }
 
-/** Adopts every edit the editor accepts. */
+/** Holds the area's document as its state. */
+@Composable
+private fun AdoptingDocumentArea() {
+    val document = rememberDocumentState("")
+    TextArea(state = document)
+}
+
+/** Holds every edit the editor accepts as the field's state. */
 @Composable
 private fun AdoptingField() {
-    var typed by remember { mutableStateOf("") }
-    TextField(value = typed, onValueChange = { typed = it })
+    val document = rememberDocumentState("")
+    TextField(state = document)
 }

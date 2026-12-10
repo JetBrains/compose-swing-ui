@@ -5,7 +5,9 @@
 package org.jetbrains.compose.swing.components.text
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.NonRestartableComposable
 import org.jetbrains.annotations.Nls
+import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.components.style.TextFieldStyleScope
 import org.jetbrains.compose.swing.components.style.TextFields
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -27,8 +29,7 @@ import javax.swing.JTextField
  * the caller has not adopted. A callback that filters a keystroke rather than adopting it leaves the
  * caret where that keystroke would have gone.
  *
- * For incremental editing over a shared `Document`, undo/redo, or observing the text as a flow, drive
- * the field with the [DocumentState] overload and a [DocumentState] from `rememberDocumentState`.
+ * Replaced by the [DocumentState] overload, which takes a [DocumentState] from `rememberDocumentState`.
  *
  * @param value the current text value
  * @param onValueChange callback invoked with the field's new text when the field is edited; applying
@@ -38,9 +39,12 @@ import javax.swing.JTextField
  * @param columns the preferred width in columns; `0` by default, taking the width from the text the
  *   field holds
  * @param editable whether the user can type into the field; `true` by default
- * @see TextField the [DocumentState]-driven overload for large or complex editors
+ * @see TextField the [DocumentState] overload that replaces this one
  * @see javax.swing.JTextField
  */
+@Deprecated(
+    "Use the TextField(state: DocumentState, ...) overload with a DocumentState from rememberDocumentState(text).",
+)
 @Composable
 public fun TextField(
     value: @Nls String,
@@ -104,6 +108,7 @@ private inline fun TextFieldNode(
  * @param editable whether the user can type into the field; `true` by default
  * @see javax.swing.JTextField
  */
+@NonRestartableComposable
 @Composable
 public fun TextField(
     state: DocumentState,
@@ -112,11 +117,49 @@ public fun TextField(
     columns: Int = 0,
     editable: Boolean = true,
 ) {
+    TextField(
+        factory = { JTextField() },
+        state = state,
+        modifier = modifier,
+        style = style,
+        columns = columns,
+        editable = editable,
+    )
+}
+
+/**
+ * A [TextField] driven by a [DocumentState], showing the `JTextField` [factory] builds instead of a
+ * stock one. The state's document replaces the document the factory built; listeners or an undo manager
+ * the component attached to its construction document stay on that document.
+ *
+ * [factory] runs once for each node and returns a new component on every call. A changed capture is not
+ * applied, as with [SwingNode]: to build another component, wrap the call in `key(...)`. What the other
+ * parameters declare is written over what the factory set.
+ *
+ * @param factory builds the component this composable drives.
+ * @param state the hoistable text state the field renders and drives.
+ * @param modifier the [SwingModifier] applied to the underlying component
+ * @param style the [SwingStyle] applied to the underlying component
+ * @param columns the preferred width in columns; `0` by default, taking the width from the text the
+ *   field holds
+ * @param editable whether the user can type into the field; `true` by default
+ * @see javax.swing.JTextField
+ */
+@SwingComponentLibraryApi
+@Composable
+public fun TextField(
+    factory: () -> JTextField,
+    state: DocumentState,
+    modifier: SwingModifier = SwingModifier,
+    style: SwingStyle<TextFieldStyleScope> = SwingStyle,
+    columns: Int = 0,
+    editable: Boolean = true,
+) {
     SwingNode(
-        factory = { JTextField(columns) },
+        factory = factory,
         modifier = modifier.documentStateBinding(state).styleable(TextFieldKind, style),
         update = {
-            update(columns) {
+            set(columns) {
                 this.columns = it
                 revalidate()
             }

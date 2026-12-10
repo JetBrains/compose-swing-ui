@@ -94,7 +94,8 @@ internal fun ColumnScope.DocumentStateCard() {
     }
 }
 
-private object DigitsOnlyFilter : DocumentFilter() {
+/** Rejects the entire edit if any inserted character is not a digit. */
+internal object DigitsOnlyFilter : DocumentFilter() {
     override fun insertString(
         fb: FilterBypass,
         offset: Int,

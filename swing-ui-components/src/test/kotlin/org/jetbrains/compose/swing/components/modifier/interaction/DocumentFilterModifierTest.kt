@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.text.EditorPane
 import org.jetbrains.compose.swing.components.text.FormattedTextField
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.fixtures.components.modifier.interaction.DocumentFilterFixture
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -90,12 +91,15 @@ class DocumentFilterModifierTest {
     @Test
     fun filterIsInstalledOnTheDocument() = runComposeSwingTest {
         setContent {
-            TextField(value = "", onValueChange = {}, modifier = SwingModifier.documentFilter(DigitsOnlyFilter))
+            val state = rememberDocumentState("")
+            TextField(state = state, modifier = SwingModifier.documentFilter(DigitsOnlyFilter))
         }
         val document = onNodeOfType<JTextField>().fetch().document as AbstractDocument
         assertEquals(DigitsOnlyFilter, document.documentFilter, "the declared filter should reach the document")
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun validInputPassesThroughTheFilter() = runComposeSwingTest {
         var text by mutableStateOf("")
@@ -120,13 +124,9 @@ class DocumentFilterModifierTest {
 
     @Test
     fun invalidCharactersAreGatedOut() = runComposeSwingTest {
-        var text by mutableStateOf("")
         setContent {
-            TextField(
-                value = text,
-                onValueChange = { text = it },
-                modifier = SwingModifier.documentFilter(DigitsOnlyFilter),
-            )
+            val state = rememberDocumentState("")
+            TextField(state = state, modifier = SwingModifier.documentFilter(DigitsOnlyFilter))
         }
         val field = onNodeOfType<JTextField>().fetch()
         field.document.insertString(0, "a1b2c3", null)
@@ -138,11 +138,10 @@ class DocumentFilterModifierTest {
     @Test
     fun clearingTheFilterRestoresUnfilteredEditing() = runComposeSwingTest {
         var filtered by mutableStateOf(true)
-        var text by mutableStateOf("")
         setContent {
+            val state = rememberDocumentState("")
             TextField(
-                value = text,
-                onValueChange = { text = it },
+                state = state,
                 modifier = SwingModifier.documentFilter(if (filtered) DigitsOnlyFilter else null),
             )
         }
@@ -162,11 +161,10 @@ class DocumentFilterModifierTest {
     @Test
     fun removingTheModifierRestoresThePreInstallFilter() = runComposeSwingTest {
         var filtering by mutableStateOf(false)
-        var text by mutableStateOf("")
         setContent {
+            val state = rememberDocumentState("")
             TextField(
-                value = text,
-                onValueChange = { text = it },
+                state = state,
                 modifier = if (filtering) SwingModifier.documentFilter(DigitsOnlyFilter) else SwingModifier,
             )
         }

@@ -24,7 +24,10 @@ import kotlin.test.assertTrue
  * The size hints a text component is built with - a field's columns, an area's rows and columns - are
  * composition state like any other parameter, so they follow the value they are given for as long as
  * the component lives rather than only at the moment it is created.
+ *
+ * Covers the deprecated value form while it is supported.
  */
+@Suppress("DEPRECATION")
 class TextSizeHintsTest {
     @Test
     fun aFieldIsBuiltWithTheColumnsItIsGiven() = runComposeSwingTest {
@@ -93,6 +96,9 @@ class TextSizeHintsTest {
             }),
             Named.of("PasswordField", { columns ->
                 PasswordField(value = CharArray(0), onValueChange = {}, columns = columns)
+            }),
+            Named.of("state-driven PasswordField", { columns ->
+                PasswordField(state = rememberDocumentState(), columns = columns)
             }),
         )
 

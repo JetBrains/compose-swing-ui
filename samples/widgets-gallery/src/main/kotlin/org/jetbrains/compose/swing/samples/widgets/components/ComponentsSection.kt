@@ -19,11 +19,13 @@ import org.jetbrains.compose.swing.components.button.RadioButton
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.layout.ScrollPane
+import org.jetbrains.compose.swing.components.modifier.interaction.documentFilter
 import org.jetbrains.compose.swing.components.style.horizontalAlignment
 import org.jetbrains.compose.swing.components.style.icon
 import org.jetbrains.compose.swing.components.text.PasswordField
 import org.jetbrains.compose.swing.components.text.TextArea
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.layout.ColumnScope
 import org.jetbrains.compose.swing.foundation.layout.Row
 import org.jetbrains.compose.swing.foundation.layout.fillMaxHeight
@@ -43,8 +45,6 @@ import javax.swing.SwingConstants
 // The slot a cell keeps for its leading glyph, so a name starts in the same place in every row.
 private const val GLYPH_SLOT = 28
 
-// PasswordField exposes its value as a CharArray, so the strength echo below is derived from the
-// array length without ever interning the cleartext into a String.
 @Preview
 @Composable
 internal fun ComponentsSection() {
@@ -84,16 +84,16 @@ private fun ColumnScope.ButtonAndLabelCard() {
 @Composable
 private fun ColumnScope.TextInputCard() {
     ExampleCard("TextField & TextArea") {
-        var line by remember { mutableStateOf("Edit me") }
-        var notes by remember { mutableStateOf("Multi-line\ntext area") }
+        val line = rememberDocumentState("Edit me")
+        val notes = rememberDocumentState("Multi-line\ntext area")
         Panel {
             Label("TextField:")
-            TextField(value = line, onValueChange = { line = it }, columns = 24)
+            TextField(state = line, columns = 24)
         }
-        Label("Echo: $line")
+        Label("Echo: ${line.text}")
         Panel {
             Label("TextArea:")
-            TextArea(value = notes, onValueChange = { notes = it }, rows = 3, columns = 30)
+            TextArea(state = notes, rows = 3, columns = 30)
         }
     }
 }
@@ -101,12 +101,10 @@ private fun ColumnScope.TextInputCard() {
 @Composable
 private fun ColumnScope.TextAreaOptionsCard() {
     ExampleCard("TextArea (lineWrap / wrapStyleWord / tabSize / editable)") {
-        var notes by
-            remember {
-                mutableStateOf(
-                    "A line long enough to wrap once the option below is switched on.\n\tA tab-indented line.",
-                )
-            }
+        val notes =
+            rememberDocumentState(
+                "A line long enough to wrap once the option below is switched on.\n\tA tab-indented line.",
+            )
         var lineWrap by remember { mutableStateOf(false) }
         var wrapStyleWord by remember { mutableStateOf(false) }
         var editable by remember { mutableStateOf(true) }
@@ -128,8 +126,7 @@ private fun ColumnScope.TextAreaOptionsCard() {
         ScrollPane(style = { preferredSize(Dimension(360, 100)) }) {
             Viewport {
                 TextArea(
-                    value = notes,
-                    onValueChange = { notes = it },
+                    state = notes,
                     rows = 4,
                     columns = 40,
                     editable = editable,
@@ -144,32 +141,31 @@ private fun ColumnScope.TextAreaOptionsCard() {
 
 @Composable
 private fun ColumnScope.PasswordCard() {
-    ExampleCard("PasswordField (CharArray, echoChar)") {
-        var secret by remember { mutableStateOf(CharArray(0)) }
+    ExampleCard("PasswordField (DocumentState, echoChar)") {
+        val secret = rememberDocumentState("")
         var reveal by remember { mutableStateOf(false) }
         Panel {
             Label("Password:")
             PasswordField(
-                value = secret,
-                onValueChange = { secret = it },
+                state = secret,
                 echoChar = if (reveal) '\u0000' else null,
                 columns = 20,
             )
         }
         CheckBox(text = "Reveal characters", checked = reveal, onCheckedChange = { reveal = it })
-        Label("Length: ${secret.size}")
+        Label("Length: ${secret.text.length}")
     }
 }
 
 @Composable
 private fun ColumnScope.PasswordStateCard() {
-    ExampleCard("PasswordField (CharArray, initial value)") {
-        var secret by remember { mutableStateOf("hunter2".toCharArray()) }
+    ExampleCard("PasswordField (DocumentState, initial value)") {
+        val secret = rememberDocumentState("hunter2")
         Panel {
             Label("Password:")
-            PasswordField(value = secret, onValueChange = { secret = it }, columns = 20)
+            PasswordField(state = secret, columns = 20)
         }
-        Label("Length: ${secret.size}")
+        Label("Length: ${secret.text.length}")
     }
 }
 
@@ -221,20 +217,9 @@ private fun ColumnScope.UnadoptedChangeCard() {
             },
         )
 
-        var year by remember { mutableStateOf("2026") }
-        var lastRefusedEdit by remember { mutableStateOf<String?>(null) }
-        TextField(
-            value = year,
-            onValueChange = { edited ->
-                if (edited.all(Char::isDigit)) {
-                    year = edited
-                    lastRefusedEdit = null
-                } else {
-                    lastRefusedEdit = edited
-                }
-            },
-        )
-        Label(lastRefusedEdit?.let { "\"$it\" is not a year - the field shows $year" } ?: "Digits only")
+        val year = rememberDocumentState("2026")
+        TextField(state = year, modifier = SwingModifier.documentFilter(DigitsOnlyFilter))
+        Label("Year: ${year.text} (digits only)")
     }
 }
 

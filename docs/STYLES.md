@@ -124,7 +124,7 @@ fun Gaps(modifier: SwingModifier = SwingModifier) {
     Row(modifier = modifier) {
         Label("Label", style = { gap(4) })
         Button("Button", onClick = {}, style = { gap(4) })
-        // TextField("", onValueChange = {}, style = { gap(4) }) does not compile
+        // TextField(state = rememberDocumentState(""), style = { gap(4) }) does not compile
     }
 }
 ```

@@ -16,7 +16,9 @@ import kotlin.test.Test
  * one from the node's own factory. The look-and-feel echo character a `null` declaration restores is
  * captured from that field as its modifier chain attaches, so it has to travel with whichever component
  * is live rather than with the composition - a reactivated field that lost it would unmask the password.
+ * Covers the deprecated value form while it is supported.
  */
+@Suppress("DEPRECATION")
 class PasswordFieldNodeReuseTest {
     @Test
     fun aReactivatedPasswordFieldKeepsMaskingWithTheLookAndFeelEchoCharacter() = runComposeSwingTest {
