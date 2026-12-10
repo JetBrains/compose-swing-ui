@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.style.RemovalOrder
 import org.jetbrains.compose.swing.style.TestTextNodeKind
@@ -57,8 +58,7 @@ class StylePropertyRestoreTest {
             test.setContent {
                 val currentStyleValue = styleValue
                 TextField(
-                    "selection",
-                    onValueChange = {},
+                    rememberDocumentState("selection"),
                     modifier = SwingModifier.caretModifier(),
                     style = {
                         currentStyleValue?.let {

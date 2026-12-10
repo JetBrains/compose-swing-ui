@@ -11,6 +11,7 @@ import org.jetbrains.compose.swing.assumeKeyboardFocusIsPossible
 import org.jetbrains.compose.swing.assumeWindowBecomesFocused
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.layout.ParentLayoutElement
 import org.jetbrains.compose.swing.layout.ParentProtocol
 import org.jetbrains.compose.swing.layout.parentProtocolOf
@@ -135,10 +136,12 @@ class VirtualSwingNodeDeclarationTest {
                 Window(onCloseRequest = {}, title = "virtual-node-focus-test") {
                     anchor = rememberFocusRequester()
                     requester = rememberFocusRequester()
+                    val anchorState = rememberDocumentState("anchor")
+                    val fieldState = rememberDocumentState("field")
                     SwingNode(factory = { MeasuringHost() }) {
-                        TextField("anchor", onValueChange = {}, modifier = SwingModifier.focusRequester(anchor))
+                        TextField(state = anchorState, modifier = SwingModifier.focusRequester(anchor))
                         VirtualSwingNode(SwingModifier.mark(tag)) {
-                            TextField("field", onValueChange = {}, modifier = SwingModifier.focusRequester(requester))
+                            TextField(state = fieldState, modifier = SwingModifier.focusRequester(requester))
                         }
                     }
                 }

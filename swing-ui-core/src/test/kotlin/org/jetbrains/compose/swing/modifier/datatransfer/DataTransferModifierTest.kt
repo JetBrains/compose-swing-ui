@@ -5,7 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.assertDeclaredChainCarriedOnce
+import org.jetbrains.compose.swing.components.text.DocumentState
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.fixtures.modifier.datatransfer.DraggableFixture
 import org.jetbrains.compose.swing.fixtures.modifier.datatransfer.DropTargetFixture
@@ -24,6 +26,8 @@ import java.awt.event.MouseListener
 import javax.swing.JComponent
 import javax.swing.JTextField
 import javax.swing.TransferHandler
+import javax.swing.event.DocumentEvent
+import javax.swing.event.DocumentListener
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -68,9 +72,9 @@ class DataTransferModifierTest {
     @Test
     fun draggableInstallsAHandlerThatExportsTheTransferable() = runComposeSwingTest {
         setContent {
+            val state = rememberDocumentState("")
             TextField(
-                value = "",
-                onValueChange = {},
+                state = state,
                 modifier =
                     SwingModifier.draggable(TransferHandler.COPY) { StringSelection("payload") },
             )
@@ -131,9 +135,9 @@ class DataTransferModifierTest {
     fun draggableGestureStartsADragPastTheThresholdDistinctFromClipboard() = runComposeSwingTest {
         val payload = StringSelection("dragged-payload")
         setContent {
+            val state = rememberDocumentState("")
             TextField(
-                value = "",
-                onValueChange = {},
+                state = state,
                 modifier = SwingModifier.draggable(TransferHandler.COPY) { payload },
             )
         }
@@ -181,9 +185,9 @@ class DataTransferModifierTest {
     fun dropTargetImportFiresOnDropWithTheTransferable() = runComposeSwingTest {
         var dropped: String? = null
         setContent {
+            val state = rememberDocumentState("")
             TextField(
-                value = "",
-                onValueChange = {},
+                state = state,
                 modifier =
                     SwingModifier.dropTarget(
                         acceptedActions = TransferHandler.COPY,
@@ -209,9 +213,9 @@ class DataTransferModifierTest {
     fun canImportGatesFlavorsBeforeOnDrop() = runComposeSwingTest {
         var dropCalls = 0
         setContent {
+            val state = rememberDocumentState("")
             TextField(
-                value = "",
-                onValueChange = {},
+                state = state,
                 modifier =
                     SwingModifier.dropTarget(
                         acceptedActions = TransferHandler.COPY,
@@ -238,9 +242,9 @@ class DataTransferModifierTest {
     fun draggableAndDropTargetShareOneHandlerOnTheSameComponent() = runComposeSwingTest {
         var dropped: String? = null
         setContent {
+            val state = rememberDocumentState("")
             TextField(
-                value = "",
-                onValueChange = {},
+                state = state,
                 modifier =
                     SwingModifier
                         .draggable(TransferHandler.MOVE) { StringSelection("from-source") }
@@ -285,9 +289,9 @@ class DataTransferModifierTest {
         }
         setContent {
             val pass = tick
+            val state = rememberDocumentState("")
             TextField(
-                value = "",
-                onValueChange = {},
+                state = state,
                 modifier =
                     SwingModifier
                         .clipboard(
@@ -312,11 +316,11 @@ class DataTransferModifierTest {
 
     @Test
     fun aDragOnlyComponentKeepsTheImportItAlreadyHad() = runComposeSwingTest {
-        var edited: String? = null
+        lateinit var state: DocumentState
         setContent {
+            state = rememberDocumentState("")
             TextField(
-                value = "",
-                onValueChange = { edited = it },
+                state = state,
                 modifier = SwingModifier.draggable(TransferHandler.COPY) { StringSelection("out") },
             )
         }
@@ -326,15 +330,15 @@ class DataTransferModifierTest {
         val incoming = support(source, StringSelection("pasted-in"))
         assertTrue(handler.canImport(incoming), "a component with no declared drop keeps its own import")
         assertTrue(handler.importData(incoming), "the component's own import must run the paste")
-        assertEquals("pasted-in", edited, "the pasted value must reach the text field")
+        assertEquals("pasted-in", state.text.toString(), "the pasted value must reach the text field")
     }
 
     @Test
     fun aDropOnlyComponentKeepsTheExportItAlreadyHad() = runComposeSwingTest {
         setContent {
+            val state = rememberDocumentState("copy me")
             TextField(
-                value = "copy me",
-                onValueChange = {},
+                state = state,
                 modifier =
                     SwingModifier.dropTarget(TransferHandler.COPY, onDrop = { true }),
             )
@@ -363,12 +367,11 @@ class DataTransferModifierTest {
 
     @Test
     fun aDeclaredDropOwnsTheImportInPlaceOfTheComponentsOwn() = runComposeSwingTest {
-        var edited: String? = null
         var drops = 0
         setContent {
+            val state = rememberDocumentState("")
             TextField(
-                value = "",
-                onValueChange = { edited = it },
+                state = state,
                 modifier =
                     SwingModifier.dropTarget(
                         acceptedActions = TransferHandler.COPY,
@@ -381,13 +384,29 @@ class DataTransferModifierTest {
         }
         val target = onNodeOfType<JTextField>().fetch()
         val handler = assertNotNull(target.transferHandler, "dropTarget must install a TransferHandler")
+        var documentEvents = 0
+        target.document.addDocumentListener(
+            object : DocumentListener {
+                override fun insertUpdate(e: DocumentEvent) {
+                    documentEvents++
+                }
+
+                override fun removeUpdate(e: DocumentEvent) {
+                    documentEvents++
+                }
+
+                override fun changedUpdate(e: DocumentEvent) {
+                    documentEvents++
+                }
+            },
+        )
 
         assertFalse(
             handler.importData(support(target, StringSelection("dropped"))),
             "the declared drop's refusal must be the import's outcome",
         )
         assertEquals(1, drops, "the declared onDrop must run for the import")
-        assertNull(edited, "the component's own import must not run beside the declared one")
+        assertEquals(0, documentEvents, "the component's own import must not run beside the declared one")
     }
 
     @Test
@@ -395,9 +414,9 @@ class DataTransferModifierTest {
         var enabled by mutableStateOf(true)
         var drops = 0
         setContent {
+            val state = rememberDocumentState("")
             TextField(
-                value = "",
-                onValueChange = {},
+                state = state,
                 modifier =
                     if (enabled) {
                         SwingModifier.dropTarget(
@@ -433,9 +452,9 @@ class DataTransferModifierTest {
     fun draggableSeesTheLatestExporterAcrossRecomposition() = runComposeSwingTest {
         var payload by mutableStateOf("first")
         setContent {
+            val state = rememberDocumentState("")
             TextField(
-                value = "",
-                onValueChange = {},
+                state = state,
                 modifier = SwingModifier.draggable(TransferHandler.COPY) { StringSelection(payload) },
             )
         }

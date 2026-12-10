@@ -2,15 +2,18 @@
 package org.jetbrains.compose.swing.samples.todo
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
+import kotlinx.coroutines.flow.drop
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.ProgressBar
 import org.jetbrains.compose.swing.components.button.Button
@@ -20,6 +23,7 @@ import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.layout.ScrollPane
 import org.jetbrains.compose.swing.components.modifier.interaction.onAccept
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.layout.Alignment
 import org.jetbrains.compose.swing.foundation.layout.Arrangement
 import org.jetbrains.compose.swing.foundation.layout.Column
@@ -83,20 +87,19 @@ private fun ColumnScope.SummaryRow(
 @Composable
 private fun ColumnScope.AddTaskRow(onAdd: (String) -> Unit) {
     Card("Add a task") {
-        var draft by remember { mutableStateOf("") }
-        val canAdd by remember { derivedStateOf { draft.isNotBlank() } }
+        val draft = rememberDocumentState()
+        val canAdd by remember { derivedStateOf { draft.text.isNotBlank() } }
 
         fun commit() {
-            if (draft.isNotBlank()) {
-                onAdd(draft.trim())
-                draft = ""
+            if (draft.text.isNotBlank()) {
+                onAdd(draft.text.toString().trim())
+                draft.text = ""
             }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(ROW_GAP), verticalAlignment = Alignment.CenterVertically) {
             TextField(
-                value = draft,
-                onValueChange = { draft = it },
+                state = draft,
                 modifier = SwingModifier.onAccept { commit() },
                 style = { accessibleName("New task") },
                 columns = 28,
@@ -152,6 +155,13 @@ private fun ColumnScope.TaskRow(
     onRename: (String) -> Unit,
     onRemove: () -> Unit,
 ) {
+    // The row is the only writer of the title, so its state is the source and the task follows it.
+    val titleState = rememberDocumentState(task.title)
+    val currentOnRename by rememberUpdatedState(onRename)
+    LaunchedEffect(titleState) {
+        snapshotFlow { titleState.text.toString() }.drop(1).collect { currentOnRename(it) }
+    }
+
     // The title takes the weight, so the toggle stays at the leading edge and Remove at the trailing
     // edge no matter how wide the window is.
     Row(
@@ -167,8 +177,7 @@ private fun ColumnScope.TaskRow(
             style = { accessibleName("Complete task: ${task.title}") },
         )
         TextField(
-            value = task.title,
-            onValueChange = onRename,
+            state = titleState,
             modifier = SwingModifier.weight(1f).testTag(taskTitleTag(task.id)),
             style = { accessibleName("Task title") },
             columns = 28,

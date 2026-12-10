@@ -10,6 +10,7 @@ import io.mockk.verify
 import io.mockk.verifySequence
 import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.Canvas
 import org.jetbrains.compose.swing.foundation.graphics.drawBehind
 import org.jetbrains.compose.swing.foundation.graphics.shadow
@@ -164,9 +165,9 @@ class PlacementOverflowHitTestTest {
                             Box(
                                 modifier = SwingModifier.testTag(LAYERED_TAG).size(120, 30).placementLayer(DoubleScale),
                             ) {
+                                val state = rememberDocumentState("abcdefghij")
                                 TextField(
-                                    "abcdefghij",
-                                    onValueChange = {},
+                                    state,
                                     modifier = SwingModifier.testTag(INNER_TAG).fillMaxSize(),
                                 )
                             }
@@ -328,9 +329,9 @@ class PlacementOverflowHitTestTest {
                     Stage {
                         Box(modifier = SwingModifier.testTag(LAYERED_TAG).size(200, 30).placementLayer(quarterTurn)) {
                             Row(modifier = SwingModifier.fillMaxSize().placementLayer(quarterTurn)) {
+                                val state = rememberDocumentState("abcdefghij")
                                 TextField(
-                                    "abcdefghij",
-                                    onValueChange = {},
+                                    state,
                                     modifier = SwingModifier.testTag(INNER_TAG).size(100, 30),
                                 )
                                 Button("Go", {}, SwingModifier.testTag("other").size(100, 30))

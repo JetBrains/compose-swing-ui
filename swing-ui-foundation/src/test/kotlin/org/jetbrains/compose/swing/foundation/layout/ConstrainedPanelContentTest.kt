@@ -15,6 +15,7 @@ import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.text.TextArea
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.modifier.layout.layoutConstraint
@@ -508,9 +509,8 @@ class ConstrainedPanelContentTest {
                             if (inPanel) {
                                 ConstrainedContentHost(parent = null) {
                                     TextArea(
-                                        WRAPPING_TEXT,
-                                        {},
-                                        SwingModifier.fillMaxWidth(),
+                                        state = rememberDocumentState(WRAPPING_TEXT),
+                                        modifier = SwingModifier.fillMaxWidth(),
                                         lineWrap = true,
                                         wrapStyleWord = true,
                                     )

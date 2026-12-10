@@ -49,21 +49,19 @@ internal fun RichTextSection() {
 @Composable
 private fun ColumnScope.MarkupPreviewCard() {
     ExampleCard("EditorPane (source and rendered preview)") {
-        var markup by remember {
-            mutableStateOf(
+        val source =
+            rememberDocumentState(
                 "<h2>Hello</h2><p>Edit the source and watch it render. " +
                     "Activate the <a href=\"https://example.org/docs\">link</a> - nothing opens, the " +
                     "href is simply reported.</p>",
             )
-        }
         var activated by remember { mutableStateOf("nothing yet") }
 
         Label("Source")
         ScrollPane(style = { preferredSize(Dimension(360, 90)) }) {
             Viewport {
                 TextArea(
-                    value = markup,
-                    onValueChange = { markup = it },
+                    state = source,
                     lineWrap = true,
                 )
             }
@@ -72,7 +70,7 @@ private fun ColumnScope.MarkupPreviewCard() {
         ScrollPane(style = { preferredSize(Dimension(360, 120)) }) {
             Viewport {
                 EditorPane(
-                    markup = markup,
+                    markup = source.text.toString(),
                     onLinkActivate = { activated = it },
                     contentType = "text/html",
                 )

@@ -12,6 +12,7 @@ import org.jetbrains.compose.swing.components.style.disabledTextColor
 import org.jetbrains.compose.swing.components.style.selectedTextColor
 import org.jetbrains.compose.swing.components.style.selectionColor
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
@@ -37,8 +38,7 @@ class TextColorAnimationTest {
         var styled by mutableStateOf(false)
         setContent {
             TextField(
-                value = "text",
-                onValueChange = {},
+                state = rememberDocumentState("text"),
                 style = {
                     if (styled) animate(tween(RAMP_MILLIS, easing = LinearEasing)) { case.declare(this, Color.RED) }
                 },

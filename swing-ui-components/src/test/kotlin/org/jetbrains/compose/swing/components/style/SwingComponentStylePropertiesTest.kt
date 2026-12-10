@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.style.accessibleDescription
 import org.jetbrains.compose.swing.style.accessibleName
 import org.jetbrains.compose.swing.style.border
@@ -65,8 +66,7 @@ class SwingComponentStylePropertiesTest {
         var tip by mutableStateOf("Where you live")
         setContent {
             TextField(
-                "",
-                onValueChange = {},
+                rememberDocumentState(""),
                 style = {
                     toolTip(tip)
                     if (described) accessibleDescription("The address to deliver to")
@@ -90,7 +90,7 @@ class SwingComponentStylePropertiesTest {
     @Test
     fun aValidationBorderStandsUntilTheBorderStyleChanges() = runComposeSwingTest {
         var padding by mutableStateOf(4)
-        setContent { TextField("", onValueChange = {}, style = { emptyBorder(padding) }) }
+        setContent { TextField(rememberDocumentState(""), style = { emptyBorder(padding) }) }
         val field = onNodeOfType<JTextField>()
         val validationBorder = BorderFactory.createLineBorder(Color.RED)
         val rawField = JTextField()
@@ -113,8 +113,7 @@ class SwingComponentStylePropertiesTest {
         underMetal {
             setContent {
                 TextField(
-                    "",
-                    onValueChange = {},
+                    rememberDocumentState(""),
                     style = {
                         border(null)
                         toolTip("declared")
@@ -165,7 +164,7 @@ class SwingComponentStylePropertiesTest {
         underMetal {
             val empty = BorderFactory.createEmptyBorder(3, 3, 3, 3)
             val declared = if (lookAndFeelOwned) BorderUIResource(empty) else empty
-            setContent { TextField("", onValueChange = {}, style = { border(declared) }) }
+            setContent { TextField(rememberDocumentState(""), style = { border(declared) }) }
             val field = onNodeOfType<JTextField>()
             field.assertProperty(declared) { border }
 

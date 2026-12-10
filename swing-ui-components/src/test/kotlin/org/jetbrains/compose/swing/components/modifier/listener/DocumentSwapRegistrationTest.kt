@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
@@ -26,8 +27,7 @@ class DocumentSwapRegistrationTest {
         setContent {
             Panel {
                 TextField(
-                    value = "",
-                    onValueChange = {},
+                    state = rememberDocumentState(""),
                     modifier = SwingModifier.documentListener(onInsert = { inserts++ }),
                 )
             }
@@ -49,8 +49,7 @@ class DocumentSwapRegistrationTest {
         setContent {
             Panel {
                 TextField(
-                    value = "",
-                    onValueChange = {},
+                    state = rememberDocumentState(""),
                     modifier =
                         if (declared) {
                             SwingModifier.documentListener(onInsert = { inserts++ })
@@ -84,8 +83,7 @@ class DocumentSwapRegistrationTest {
         setContent {
             Panel {
                 TextField(
-                    value = "",
-                    onValueChange = {},
+                    state = rememberDocumentState(""),
                     modifier =
                         if (declared) {
                             SwingModifier.documentListener(onInsert = { })

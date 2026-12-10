@@ -36,8 +36,7 @@ import javax.swing.text.JTextComponent
  *
  * ```
  * TextField(
- *     value = digits,
- *     onValueChange = { digits = it },
+ *     state = digits,
  *     modifier = SwingModifier.documentFilter(DigitsOnlyFilter),
  * )
  * ```

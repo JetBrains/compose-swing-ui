@@ -11,6 +11,7 @@ import org.jetbrains.compose.swing.assumeKeyboardFocusIsPossible
 import org.jetbrains.compose.swing.assumeWindowBecomesFocused
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.fixtures.modifier.interaction.FocusRequesterFixture
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -54,7 +55,7 @@ class FocusRequesterTest {
         lateinit var requester: FocusRequester
         setContent {
             requester = rememberFocusRequester()
-            TextField("unbound", onValueChange = {})
+            TextField(rememberDocumentState("unbound"))
         }
         assertFalse(
             requester.requestFocus(),
@@ -69,9 +70,9 @@ class FocusRequesterTest {
         setContent {
             Window(onCloseRequest = {}, title = "focus-requester-routing-test") {
                 Panel {
-                    TextField("first", onValueChange = {})
+                    TextField(rememberDocumentState("first"))
                     requester = rememberFocusRequester()
-                    TextField("second", onValueChange = {}, modifier = SwingModifier.focusRequester(requester))
+                    TextField(rememberDocumentState("second"), modifier = SwingModifier.focusRequester(requester))
                 }
             }
         }
@@ -93,9 +94,9 @@ class FocusRequesterTest {
             setContent {
                 Window(onCloseRequest = {}, title = "focus-requester-test") {
                     Panel {
-                        TextField("first", onValueChange = {})
+                        TextField(rememberDocumentState("first"))
                         requester = rememberFocusRequester()
-                        TextField("second", onValueChange = {}, modifier = SwingModifier.focusRequester(requester))
+                        TextField(rememberDocumentState("second"), modifier = SwingModifier.focusRequester(requester))
                     }
                 }
             }
@@ -118,11 +119,10 @@ class FocusRequesterTest {
             Window(onCloseRequest = {}, title = "focus-requester-unbind-test") {
                 Panel {
                     anchor = rememberFocusRequester()
-                    TextField("anchor", onValueChange = {}, modifier = SwingModifier.focusRequester(anchor))
+                    TextField(rememberDocumentState("anchor"), modifier = SwingModifier.focusRequester(anchor))
                     requester = rememberFocusRequester()
                     TextField(
-                        "gated",
-                        onValueChange = {},
+                        rememberDocumentState("gated"),
                         modifier = if (bound) SwingModifier.focusRequester(requester) else SwingModifier,
                     )
                 }
@@ -163,12 +163,11 @@ class FocusRequesterTest {
             Window(onCloseRequest = {}, title = "focus-requester-swap-test") {
                 Panel {
                     anchor = rememberFocusRequester()
-                    TextField("anchor", onValueChange = {}, modifier = SwingModifier.focusRequester(anchor))
+                    TextField(rememberDocumentState("anchor"), modifier = SwingModifier.focusRequester(anchor))
                     first = rememberFocusRequester()
                     second = rememberFocusRequester()
                     TextField(
-                        "driven",
-                        onValueChange = {},
+                        rememberDocumentState("driven"),
                         modifier = SwingModifier.focusRequester(if (useFirst) first else second),
                     )
                 }
@@ -218,12 +217,12 @@ class FocusRequesterTest {
             Window(onCloseRequest = {}, title = "focus-requester-shared-test") {
                 Panel {
                     anchor = rememberFocusRequester()
-                    TextField("anchor", onValueChange = {}, modifier = SwingModifier.focusRequester(anchor))
+                    TextField(rememberDocumentState("anchor"), modifier = SwingModifier.focusRequester(anchor))
                     shared = rememberFocusRequester()
                     if (early) {
                         EarlierDeclaration(label, shared)
                     }
-                    TextField("late", onValueChange = {}, modifier = SwingModifier.focusRequester(shared))
+                    TextField(rememberDocumentState("late"), modifier = SwingModifier.focusRequester(shared))
                 }
             }
         }
@@ -263,6 +262,9 @@ class FocusRequesterTest {
         label: State<String>,
         requester: FocusRequester,
     ) {
-        TextField("early", onValueChange = {}, modifier = SwingModifier.name(label.value).focusRequester(requester))
+        TextField(
+            rememberDocumentState("early"),
+            modifier = SwingModifier.name(label.value).focusRequester(requester),
+        )
     }
 }

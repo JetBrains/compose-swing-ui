@@ -1,13 +1,23 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.animation
 
+import androidx.compose.runtime.Composable
+import org.jetbrains.compose.swing.foundation.layout.Box
+import org.jetbrains.compose.swing.foundation.layout.BoxScope
 import org.jetbrains.compose.swing.foundation.layout.WRAPPING_TEXT
+import org.jetbrains.compose.swing.foundation.layout.width
+import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.appearance.testTag
+import org.jetbrains.compose.swing.test.interaction.assertProperty
+import org.jetbrains.compose.swing.test.onNodeOfType
+import org.jetbrains.compose.swing.test.runComposeSwingTest
 import java.awt.BorderLayout
 import java.awt.Dimension
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
 import javax.swing.JPanel
 import javax.swing.JTextArea
+import kotlin.test.assertEquals
 
 /**
  * A panel around a wrapping text area showing the first [length] characters of [WRAPPING_TEXT]. The text area prefers
@@ -54,3 +64,17 @@ internal fun wrappingTextPanelPreferredAfter(
     }
     return preferred
 }
+
+internal fun assertTextLayout(content: @Composable BoxScope.() -> Unit) =
+    runComposeSwingTest {
+        setContent {
+            Box(SwingModifier.testTag("host")) {
+                Box(SwingModifier.width(600), propagateMinConstraints = true, content = content)
+            }
+        }
+        awaitIdle()
+        val text = onNodeOfType<JTextArea>().fetch<JTextArea>()
+        assertEquals(600, text.width, "the propagating Box holds the text to its own width")
+        assertEquals(text.preferredSize.height, text.height, "the text holds the height it prefers at its width")
+        onNodeWithTag("host").assertProperty(text.height, "the root host reads the text as laid out") { height }
+    }

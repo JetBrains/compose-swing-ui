@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.NestedContentHost
 import org.jetbrains.compose.swing.components.text.TextArea
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.style.SwingStyle
@@ -155,9 +156,9 @@ class CaretStyleTest {
             content =
                 remember {
                     movableContentOf {
+                        val state = rememberDocumentState("hello world")
                         TextField(
-                            "hello world",
-                            onValueChange = {},
+                            state = state,
                             modifier = SwingModifier.styleable(TestTextNodeKind) { caret(caret) },
                         )
                     }
@@ -228,9 +229,9 @@ class CaretStyleTest {
         var swapped by mutableStateOf(false)
         var rate by mutableStateOf(250)
         setContent {
+            val state = rememberDocumentState("hello world")
             TextField(
-                "hello world",
-                onValueChange = {},
+                state = state,
                 modifier =
                     SwingModifier.styleable(TestTextNodeKind) {
                         caret(if (swapped) second else first)
@@ -265,9 +266,9 @@ class CaretStyleTest {
     fun aDirectCaretReplacementKeepsItsRateUntilTheStyleRestoresTheOriginal() = runComposeSwingTest {
         var declared by mutableStateOf(true)
         setContent {
+            val state = rememberDocumentState("hello world")
             TextField(
-                "hello world",
-                onValueChange = {},
+                state = state,
                 modifier = SwingModifier.styleable(TestTextNodeKind) { if (declared) caretBlinkRate(250) },
             )
         }
@@ -296,9 +297,9 @@ class CaretStyleTest {
         var swapped by mutableStateOf(false)
         var declared by mutableStateOf(true)
         setContent {
+            val state = rememberDocumentState("hello world")
             TextField(
-                "hello world",
-                onValueChange = {},
+                state = state,
                 modifier =
                     SwingModifier.styleable(TestTextNodeKind) {
                         caret(if (swapped) second else first)
@@ -325,9 +326,9 @@ class CaretStyleTest {
         val declaredCaret = DefaultCaret()
         var decorated by mutableStateOf(true)
         setContent {
+            val state = rememberDocumentState("hello world")
             TextField(
-                "hello world",
-                onValueChange = {},
+                state = state,
                 modifier =
                     SwingModifier.styleable(TestTextNodeKind) {
                         if (decorated) {
@@ -356,9 +357,9 @@ class CaretStyleTest {
         var declared by mutableStateOf(true)
         var styled by mutableStateOf(true)
         setContent {
+            val state = rememberDocumentState("hello world")
             TextField(
-                "hello world",
-                onValueChange = {},
+                state = state,
                 modifier =
                     SwingModifier.styleable(TestTextNodeKind) {
                         if (styled) {
@@ -388,9 +389,9 @@ class CaretStyleTest {
     @Test
     fun lookAndFeelReplacementKeepsRateAndPolicy() = runComposeSwingTest {
         setContent {
+            val state = rememberDocumentState("hello world")
             TextField(
-                "hello world",
-                onValueChange = {},
+                state = state,
                 modifier =
                     SwingModifier.styleable(TestTextNodeKind) {
                         caretBlinkRate(250)
@@ -441,9 +442,9 @@ class CaretStyleTest {
     fun aDirectCaretReplacementLeavesAnOutsideChangeToAnUnrelatedDeclarationAlone(laterInOwnStyle: Boolean) =
         runComposeSwingTest {
             setContent {
+                val state = rememberDocumentState("hello")
                 TextField(
-                    "hello",
-                    onValueChange = {},
+                    state = state,
                     modifier =
                         if (laterInOwnStyle) {
                             SwingModifier
@@ -472,10 +473,12 @@ class CaretStyleTest {
         @JvmStatic
         fun textComponents(): List<Named<@Composable (SwingStyle<TextStyleScope>) -> Unit>> {
             val textField: @Composable (SwingStyle<TextStyleScope>) -> Unit = { style ->
-                TextField("hello world", onValueChange = {}, style = style)
+                val state = rememberDocumentState("hello world")
+                TextField(state = state, style = style)
             }
             val textArea: @Composable (SwingStyle<TextStyleScope>) -> Unit = { style ->
-                TextArea("hello world", onValueChange = {}, style = style)
+                val state = rememberDocumentState("hello world")
+                TextArea(state = state, style = style)
             }
             return listOf(
                 Named.of("TextField", textField),

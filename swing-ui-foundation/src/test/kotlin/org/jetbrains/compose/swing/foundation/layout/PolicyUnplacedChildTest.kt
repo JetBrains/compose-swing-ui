@@ -10,6 +10,7 @@ import org.jetbrains.compose.swing.ExclusiveWindowSystem
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.graphics.background
 import org.jetbrains.compose.swing.foundation.graphics.renderImage
 import org.jetbrains.compose.swing.foundation.graphics.shadow
@@ -132,8 +133,8 @@ class PolicyUnplacedChildTest {
             setWindowContent {
                 Layout(
                     content = {
-                        TextField("", onValueChange = {}, modifier = SwingModifier.testTag("first"))
-                        TextField("", onValueChange = {}, modifier = SwingModifier.testTag("second"))
+                        TextField(state = rememberDocumentState(""), modifier = SwingModifier.testTag("first"))
+                        TextField(state = rememberDocumentState(""), modifier = SwingModifier.testTag("second"))
                     },
                     measurePolicy = { measurables, constraints ->
                         val (first, second) = measurables.map { it.measure(constraints.copy(minWidth = 0)) }
@@ -175,8 +176,8 @@ class PolicyUnplacedChildTest {
                 ) {
                     Layout(
                         content = {
-                            TextField("", onValueChange = {}, modifier = SwingModifier.testTag("first"))
-                            TextField("", onValueChange = {}, modifier = SwingModifier.testTag("second"))
+                            TextField(state = rememberDocumentState(""), modifier = SwingModifier.testTag("first"))
+                            TextField(state = rememberDocumentState(""), modifier = SwingModifier.testTag("second"))
                         },
                         measurePolicy = { measurables, constraints ->
                             val (first, second) = measurables.map { it.measure(constraints.copy(minWidth = 0)) }
@@ -188,7 +189,7 @@ class PolicyUnplacedChildTest {
                     )
                 }
                 Window(onCloseRequest = {}, state = rememberWindowState(size = Dimension(300, 200)), title = "active") {
-                    TextField("", onValueChange = {}, modifier = SwingModifier.testTag("other"))
+                    TextField(state = rememberDocumentState(""), modifier = SwingModifier.testTag("other"))
                 }
             }
             awaitIdle()

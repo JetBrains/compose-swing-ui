@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.text.EditorPane
 import org.jetbrains.compose.swing.components.text.TextArea
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 
 /** Text a wrapping text area breaks into several lines at a width of a few hundred pixels. */
@@ -36,9 +37,17 @@ enum class WrappingText {
     @Composable
     operator fun invoke(modifier: SwingModifier = SwingModifier) {
         when (this) {
-            PlainTextArea -> TextArea(WRAPPING_TEXT, {}, modifier, lineWrap = true, wrapStyleWord = true)
-            HtmlLabel -> Label("<html>$WRAPPING_TEXT</html>", modifier = modifier)
-            HtmlEditorPane -> EditorPane("<html>$WRAPPING_TEXT</html>", {}, modifier, contentType = "text/html")
+            PlainTextArea -> {
+                TextArea(rememberDocumentState(WRAPPING_TEXT), modifier, lineWrap = true, wrapStyleWord = true)
+            }
+
+            HtmlLabel -> {
+                Label("<html>$WRAPPING_TEXT</html>", modifier = modifier)
+            }
+
+            HtmlEditorPane -> {
+                EditorPane("<html>$WRAPPING_TEXT</html>", {}, modifier, contentType = "text/html")
+            }
         }
     }
 }

@@ -66,7 +66,8 @@ class FormattedTextFieldFocusTest {
                             formatterFactory = remember { integerFactory() },
                         )
                         away = rememberFocusRequester()
-                        TextField("away", onValueChange = {}, modifier = SwingModifier.focusRequester(away))
+                        val awayState = rememberDocumentState("away")
+                        TextField(state = awayState, modifier = SwingModifier.focusRequester(away))
                     }
                 }
             }
@@ -113,7 +114,8 @@ class FormattedTextFieldFocusTest {
                             formatterFactory = remember { integerFactory() },
                         )
                         away = rememberFocusRequester()
-                        TextField("away", onValueChange = {}, modifier = SwingModifier.focusRequester(away))
+                        val awayState = rememberDocumentState("away")
+                        TextField(state = awayState, modifier = SwingModifier.focusRequester(away))
                     }
                 }
             }

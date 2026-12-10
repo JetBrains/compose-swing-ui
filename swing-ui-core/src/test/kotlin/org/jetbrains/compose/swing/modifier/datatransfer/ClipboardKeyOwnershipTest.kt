@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.keyboard.onKeyStroke
 import org.jetbrains.compose.swing.node.SwingNode
@@ -35,9 +36,9 @@ class ClipboardKeyOwnershipTest {
         val shortcut = KeyStroke.getKeyStroke('C'.code, menuShortcutMask())
         val action: () -> Unit = {}
         setContent {
+            val state = rememberDocumentState("")
             TextField(
-                value = "",
-                onValueChange = {},
+                state = state,
                 modifier =
                     SwingModifier
                         .clipboard(
@@ -63,9 +64,9 @@ class ClipboardKeyOwnershipTest {
         var shortcutShown by mutableStateOf(true)
         val action: () -> Unit = {}
         setContent {
+            val state = rememberDocumentState("")
             TextField(
-                value = "",
-                onValueChange = {},
+                state = state,
                 modifier =
                     (if (clipboardShown) SwingModifier.clipboard({ null }, { false }) else SwingModifier)
                         .then(
@@ -165,9 +166,9 @@ class ClipboardKeyOwnershipTest {
         val strokes = listOf('C', 'X', 'V').map { KeyStroke.getKeyStroke(it.code, menuShortcutMask()) }
         val replacements = strokes.map { Any() }
         setContent {
+            val state = rememberDocumentState("")
             TextField(
-                value = "",
-                onValueChange = {},
+                state = state,
                 modifier =
                     if (shown) {
                         SwingModifier
@@ -209,9 +210,9 @@ class ClipboardKeyOwnershipTest {
         var called = 0
         val callback: () -> Unit = { called++ }
         setContent {
+            val state = rememberDocumentState("")
             TextField(
-                value = "",
-                onValueChange = {},
+                state = state,
                 modifier =
                     SwingModifier
                         .clipboard(

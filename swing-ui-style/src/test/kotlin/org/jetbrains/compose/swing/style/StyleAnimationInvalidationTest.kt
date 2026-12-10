@@ -11,6 +11,7 @@ import org.jetbrains.compose.swing.assertAskedForNoLayout
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.style.margin
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.test.interaction.assertProperty
@@ -117,8 +118,7 @@ class StyleAnimationInvalidationTest {
         setContent {
             Panel {
                 TextField(
-                    "padded",
-                    onValueChange = {},
+                    rememberDocumentState("padded"),
                     style = {
                         animate(tween(RAMP_MILLIS, easing = LinearEasing)) {
                             margin(if (wide) Insets(WIDE, WIDE, WIDE, WIDE) else Insets(0, 0, 0, 0))

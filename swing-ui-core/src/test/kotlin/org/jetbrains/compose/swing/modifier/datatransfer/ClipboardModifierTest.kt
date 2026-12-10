@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.assertDeclaredChainCarriedOnce
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.fixtures.modifier.datatransfer.ClipboardFixture
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -54,8 +55,7 @@ class ClipboardModifierTest {
         var pasted: String? = null
         setContent {
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier =
                     SwingModifier.clipboard(
                         transferable = { StringSelection("roundtrip") },
@@ -85,8 +85,7 @@ class ClipboardModifierTest {
         var pasted: String? = null
         setContent {
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier =
                     SwingModifier.clipboard(
                         transferable = { StringSelection("cut-me") },
@@ -119,8 +118,7 @@ class ClipboardModifierTest {
         setContent {
             handle = remember { ClipboardHandle { clipboard } }
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier =
                     SwingModifier.clipboard(
                         transferable = { StringSelection("handle-copy-then-paste") },
@@ -156,8 +154,7 @@ class ClipboardModifierTest {
         setContent {
             handle = remember { ClipboardHandle { clipboard } }
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier =
                     SwingModifier.clipboard(
                         transferable = { StringSelection("handle-refused-import") },
@@ -184,8 +181,7 @@ class ClipboardModifierTest {
         setContent {
             handle = remember { ClipboardHandle { clipboard } }
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier =
                     SwingModifier
                         .clipboard(
@@ -213,8 +209,7 @@ class ClipboardModifierTest {
         setContent {
             handle = rememberClipboardHandle()
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier =
                     SwingModifier.clipboard(
                         transferable = { StringSelection("handle-never-exported") },
@@ -267,8 +262,7 @@ class ClipboardModifierTest {
             // those lacking one.
             handle = remember { ClipboardHandle { null } }
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier =
                     SwingModifier
                         .clipboard(
@@ -301,8 +295,7 @@ class ClipboardModifierTest {
             // holds it open, so the test supplies one that refuses every access.
             handle = remember { ClipboardHandle { UnavailableClipboard() } }
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier =
                     SwingModifier
                         .clipboard(
@@ -349,7 +342,7 @@ class ClipboardModifierTest {
         setContent {
             handle = rememberClipboardHandle()
             // The handle is created but never passed to a clipboard modifier, so it binds no component.
-            TextField(value = "", onValueChange = {})
+            TextField(state = rememberDocumentState(""))
         }
 
         // An unbound handle has no component to act on: copy and cut are no-ops that must not throw,
@@ -391,8 +384,7 @@ class ClipboardModifierTest {
         var bindKeys by mutableStateOf(true)
         setContent {
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier =
                     SwingModifier.clipboard(
                         transferable = { StringSelection("x") },

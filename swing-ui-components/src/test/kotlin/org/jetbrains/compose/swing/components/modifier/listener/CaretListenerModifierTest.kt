@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.fixtures.components.modifier.listener.CaretListenerFixture
 import org.jetbrains.compose.swing.fixtures.components.modifier.listener.CaretListenerListenerFixture
@@ -45,7 +46,8 @@ class CaretListenerModifierTest {
     fun theCaretOffsetAndSelectionAnchorAreReported() = runComposeSwingTest {
         val recorder = CaretRecorder()
         setContent {
-            TextField("hello", onValueChange = {}, modifier = SwingModifier.caretListener(recorder))
+            val state = rememberDocumentState("hello")
+            TextField(state, modifier = SwingModifier.caretListener(recorder))
         }
         val field = onNodeOfType<JTextField>().fetch<JTextComponent>()
 
@@ -63,7 +65,8 @@ class CaretListenerModifierTest {
         val first = CaretRecorder()
         val second = CaretRecorder()
         setContent {
-            TextField("hello", onValueChange = {}, modifier = SwingModifier.caretListener(first).caretListener(second))
+            val state = rememberDocumentState("hello")
+            TextField(state, modifier = SwingModifier.caretListener(first).caretListener(second))
         }
         val field = onNodeOfType<JTextField>().fetch<JTextComponent>()
         assertTrue(field.caretListeners.any { it === first }, "the first instance must be registered")
@@ -78,7 +81,8 @@ class CaretListenerModifierTest {
     fun theRegistrationSurvivesADocumentSwap() = runComposeSwingTest {
         val recorder = CaretRecorder()
         setContent {
-            TextField("hello", onValueChange = {}, modifier = SwingModifier.caretListener(recorder))
+            val state = rememberDocumentState("hello")
+            TextField(state, modifier = SwingModifier.caretListener(recorder))
         }
         val field = onNodeOfType<JTextField>().fetch<JTextComponent>()
 
@@ -96,9 +100,9 @@ class CaretListenerModifierTest {
         var attached by mutableStateOf(true)
         val recorder = CaretRecorder()
         setContent {
+            val state = rememberDocumentState("hello")
             TextField(
-                "hello",
-                onValueChange = {},
+                state,
                 modifier = if (attached) SwingModifier.caretListener(recorder) else SwingModifier,
             )
         }

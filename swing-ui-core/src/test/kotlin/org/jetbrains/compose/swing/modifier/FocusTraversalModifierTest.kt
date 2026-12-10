@@ -10,6 +10,7 @@ import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.core.SwingRecomposer
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.fixtures.modifier.interaction.FocusTraversalIndexFixture
@@ -76,9 +77,9 @@ class FocusTraversalModifierTest {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
         setFormContent {
             Panel(PanelLayout.Flow(), modifier = SwingModifier.testTag(PANEL_TAG).orderedFocusTraversal()) {
-                TextField("third", onValueChange = {}, modifier = SwingModifier.focusTraversalIndex(30))
-                TextField("first", onValueChange = {}, modifier = SwingModifier.focusTraversalIndex(10))
-                TextField("second", onValueChange = {}, modifier = SwingModifier.focusTraversalIndex(20))
+                TextField(rememberDocumentState("third"), modifier = SwingModifier.focusTraversalIndex(30))
+                TextField(rememberDocumentState("first"), modifier = SwingModifier.focusTraversalIndex(10))
+                TextField(rememberDocumentState("second"), modifier = SwingModifier.focusTraversalIndex(20))
             }
         }
         val form = onWindowWithTitle(FORM_TITLE)
@@ -99,10 +100,10 @@ class FocusTraversalModifierTest {
     fun eachOrderedContainerIsGivenItsOwnFocusTraversalPolicy() = runComposeSwingTest {
         setContent {
             Panel(PanelLayout.Flow(), modifier = SwingModifier.testTag("panelA").orderedFocusTraversal()) {
-                TextField("", onValueChange = {})
+                TextField(rememberDocumentState(""))
             }
             Panel(PanelLayout.Flow(), modifier = SwingModifier.testTag("panelB").orderedFocusTraversal()) {
-                TextField("", onValueChange = {})
+                TextField(rememberDocumentState(""))
             }
         }
         val a = onNodeWithTag("panelA").fetch<JPanel>()
@@ -124,7 +125,7 @@ class FocusTraversalModifierTest {
                         if (ordered) it.orderedFocusTraversal() else it
                     },
             ) {
-                TextField("", onValueChange = {})
+                TextField(rememberDocumentState(""))
             }
         }
         // A bare panel is not a focus cycle root and inherits its container's policy; the modifier
@@ -160,7 +161,7 @@ class FocusTraversalModifierTest {
                 factory = { JPanel().apply { isFocusCycleRoot = true } },
                 modifier = if (ordered) SwingModifier.orderedFocusTraversal() else SwingModifier,
             ) {
-                TextField("", onValueChange = {})
+                TextField(rememberDocumentState(""))
             }
         }
         val cycleRoot = onRoot().onChild().assertIsOfType<JPanel>().fetch()
@@ -187,7 +188,7 @@ class FocusTraversalModifierTest {
         val mounted =
             form.setContent(parent = recomposer.compositionContext) {
                 Panel(PanelLayout.Flow(), modifier = SwingModifier.orderedFocusTraversal()) {
-                    TextField("", onValueChange = {})
+                    TextField(rememberDocumentState(""))
                 }
             }
         try {
@@ -210,8 +211,8 @@ class FocusTraversalModifierTest {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
         setFormContent {
             Panel(PanelLayout.Flow(), modifier = SwingModifier.testTag(PANEL_TAG).orderedFocusTraversal()) {
-                TextField("first", onValueChange = {}, modifier = SwingModifier.focusTraversalIndex(10))
-                TextField("second", onValueChange = {}, modifier = SwingModifier.focusTraversalIndex(20))
+                TextField(rememberDocumentState("first"), modifier = SwingModifier.focusTraversalIndex(10))
+                TextField(rememberDocumentState("second"), modifier = SwingModifier.focusTraversalIndex(20))
             }
         }
         val form = onWindowWithTitle(FORM_TITLE)
@@ -231,9 +232,9 @@ class FocusTraversalModifierTest {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
         setFormContent {
             Panel(PanelLayout.Border(), modifier = SwingModifier.testTag(PANEL_TAG).orderedFocusTraversal()) {
-                TextField("right", onValueChange = {}, modifier = SwingModifier.east())
-                TextField("indexed", onValueChange = {}, modifier = SwingModifier.focusTraversalIndex(5))
-                TextField("left", onValueChange = {}, modifier = SwingModifier.west())
+                TextField(rememberDocumentState("right"), modifier = SwingModifier.east())
+                TextField(rememberDocumentState("indexed"), modifier = SwingModifier.focusTraversalIndex(5))
+                TextField(rememberDocumentState("left"), modifier = SwingModifier.west())
             }
         }
         val form = onWindowWithTitle(FORM_TITLE)
@@ -260,9 +261,9 @@ class FocusTraversalModifierTest {
                         .orderedFocusTraversal(),
                 style = { componentOrientation(ComponentOrientation.RIGHT_TO_LEFT) },
             ) {
-                TextField("right", onValueChange = {})
-                TextField("middle", onValueChange = {})
-                TextField("left", onValueChange = {})
+                TextField(rememberDocumentState("right"))
+                TextField(rememberDocumentState("middle"))
+                TextField(rememberDocumentState("left"))
             }
         }
 
@@ -279,10 +280,10 @@ class FocusTraversalModifierTest {
                 modifier = if (ordered) SwingModifier.orderedFocusTraversal() else SwingModifier,
             ) {
                 Panel(PanelLayout.Flow()) {
-                    TextField("a", onValueChange = {}, modifier = SwingModifier.focusTraversalIndex(0))
-                    TextField("b", onValueChange = {}, modifier = SwingModifier.focusTraversalIndex(2))
+                    TextField(rememberDocumentState("a"), modifier = SwingModifier.focusTraversalIndex(0))
+                    TextField(rememberDocumentState("b"), modifier = SwingModifier.focusTraversalIndex(2))
                 }
-                TextField("c", onValueChange = {}, modifier = SwingModifier.focusTraversalIndex(1))
+                TextField(rememberDocumentState("c"), modifier = SwingModifier.focusTraversalIndex(1))
             }
         }
         assertTabOrder("a", "b", "c", "a")
@@ -302,18 +303,16 @@ class FocusTraversalModifierTest {
         setFormContent {
             Panel(PanelLayout.Flow(), modifier = SwingModifier.testTag(PANEL_TAG).orderedFocusTraversal()) {
                 TextField(
-                    "off",
-                    onValueChange = {},
+                    rememberDocumentState("off"),
                     modifier = SwingModifier.focusTraversalIndex(10),
                     style = { enabled(false) },
                 )
                 TextField(
-                    "hidden",
-                    onValueChange = {},
+                    rememberDocumentState("hidden"),
                     modifier = SwingModifier.focusTraversalIndex(20),
                     style = { visible(false) },
                 )
-                TextField("live", onValueChange = {}, modifier = SwingModifier.focusTraversalIndex(30))
+                TextField(rememberDocumentState("live"), modifier = SwingModifier.focusTraversalIndex(30))
             }
         }
         val form = onWindowWithTitle(FORM_TITLE)
@@ -334,7 +333,7 @@ class FocusTraversalModifierTest {
         setFormContent {
             Panel(PanelLayout.Flow(), modifier = SwingModifier.testTag(PANEL_TAG).orderedFocusTraversal()) {
                 SwingNode(factory = { AwtPanel().apply { isEnabled = false } }) {
-                    TextField("", onValueChange = {}, columns = 5)
+                    TextField(rememberDocumentState(""), columns = 5)
                 }
                 Button("OK", onClick = { })
             }
@@ -382,9 +381,9 @@ class FocusTraversalModifierTest {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
         setFormContent {
             Panel(PanelLayout.Flow(), modifier = SwingModifier.testTag(PANEL_TAG).orderedFocusTraversal()) {
-                TextField("outer", onValueChange = {}, modifier = SwingModifier.focusTraversalIndex(20))
+                TextField(rememberDocumentState("outer"), modifier = SwingModifier.focusTraversalIndex(20))
                 Panel {
-                    TextField("nested", onValueChange = {}, modifier = SwingModifier.focusTraversalIndex(10))
+                    TextField(rememberDocumentState("nested"), modifier = SwingModifier.focusTraversalIndex(10))
                 }
             }
         }
@@ -404,9 +403,9 @@ class FocusTraversalModifierTest {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
         setFormContent {
             Panel(PanelLayout.Flow(), modifier = SwingModifier.testTag("outerPanel").orderedFocusTraversal()) {
-                TextField("outer", onValueChange = {}, modifier = SwingModifier.focusTraversalIndex(20))
+                TextField(rememberDocumentState("outer"), modifier = SwingModifier.focusTraversalIndex(20))
                 Panel(PanelLayout.Flow(), modifier = SwingModifier.testTag("innerPanel").orderedFocusTraversal()) {
-                    TextField("inner", onValueChange = {}, modifier = SwingModifier.focusTraversalIndex(10))
+                    TextField(rememberDocumentState("inner"), modifier = SwingModifier.focusTraversalIndex(10))
                 }
             }
         }
@@ -479,7 +478,7 @@ class FocusTraversalModifierTest {
             Panel(PanelLayout.Flow(), modifier = SwingModifier.testTag(PANEL_TAG).orderedFocusTraversal()) {
                 Label("Name:")
                 Panel {
-                    TextField("name", onValueChange = {})
+                    TextField(rememberDocumentState("name"))
                 }
                 Button("OK", onClick = { })
             }

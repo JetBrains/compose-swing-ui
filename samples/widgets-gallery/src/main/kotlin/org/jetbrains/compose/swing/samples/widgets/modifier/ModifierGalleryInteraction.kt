@@ -12,6 +12,7 @@ import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.button.CheckBox
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.layout.ColumnScope
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.interaction.onFocus
@@ -80,10 +81,9 @@ internal fun ColumnScope.PointerCard() {
 internal fun ColumnScope.KeyStrokeCard() {
     ExampleCard("onKeyStroke") {
         var saves by remember { mutableIntStateOf(0) }
-        var text by remember { mutableStateOf("Focus me, press ctrl S") }
+        val state = rememberDocumentState("Focus me, press ctrl S")
         TextField(
-            value = text,
-            onValueChange = { text = it },
+            state = state,
             modifier = SwingModifier.onKeyStroke("ctrl S") { saves++ },
             columns = 28,
         )
@@ -96,11 +96,10 @@ internal fun ColumnScope.KeyEventCard() {
     ExampleCard("onKeyEvent") {
         var consume by remember { mutableStateOf(false) }
         var lastKey by remember { mutableStateOf("none") }
-        var text by remember { mutableStateOf("Type here") }
+        val state = rememberDocumentState("Type here")
         CheckBox(text = "Consume key events", checked = consume, onCheckedChange = { consume = it })
         TextField(
-            value = text,
-            onValueChange = { text = it },
+            state = state,
             modifier =
                 SwingModifier.onKeyEvent { e ->
                     if (e.id == KeyEvent.KEY_PRESSED) lastKey = KeyEvent.getKeyText(e.keyCode)

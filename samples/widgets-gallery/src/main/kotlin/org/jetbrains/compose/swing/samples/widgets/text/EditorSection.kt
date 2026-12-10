@@ -149,22 +149,22 @@ private fun ColumnScope.SelectionCard() {
 @Composable
 private fun ColumnScope.HighlightCard() {
     ExampleCard("highlights (search and highlight)") {
-        var source by remember {
-            mutableStateOf("The quick brown fox jumps over the lazy dog. The dog barks at the fox.")
-        }
-        var query by remember { mutableStateOf("dog") }
+        val sourceState =
+            rememberDocumentState("The quick brown fox jumps over the lazy dog. The dog barks at the fox.")
+        val queryState = rememberDocumentState("dog")
         // The painter is compared by identity, so it is hoisted into a remember to repaint only when the
         // declared ranges actually change rather than on every recomposition.
         val painter = remember { DefaultHighlighter.DefaultHighlightPainter(Color(0xFF, 0xF1, 0x8A)) }
+        val source = sourceState.text.toString()
+        val query = queryState.text.toString()
         val matches = remember(source, query) { findMatches(source, query) }
 
         Panel(PanelLayout.Flow(alignment = FlowLayout.LEADING)) {
             Label("Search:")
-            TextField(value = query, onValueChange = { query = it }, columns = 16)
+            TextField(state = queryState, columns = 16)
         }
         TextArea(
-            value = source,
-            onValueChange = { source = it },
+            state = sourceState,
             style = { highlights(matches, painter) },
             rows = 4,
             columns = 50,
@@ -178,9 +178,8 @@ private fun ColumnScope.HighlightCard() {
 @Composable
 private fun ColumnScope.CaretCard() {
     ExampleCard("caretListener, documentListener & caretUpdatePolicy") {
-        var text by remember {
-            mutableStateOf("Scroll down, then click Append and watch where the caret ends up.\n".repeat(6))
-        }
+        val state =
+            rememberDocumentState("Scroll down, then click Append and watch where the caret ends up.\n".repeat(6))
         var caretInfo by remember { mutableStateOf("dot 0, mark 0") }
         var edits by remember { mutableIntStateOf(0) }
         var policyIndex by remember { mutableIntStateOf(0) }
@@ -215,8 +214,7 @@ private fun ColumnScope.CaretCard() {
         ScrollPane(style = { preferredSize(Dimension(360, 90)) }) {
             Viewport {
                 TextArea(
-                    value = text,
-                    onValueChange = { text = it },
+                    state = state,
                     modifier =
                         SwingModifier
                             .caretListener(caretMoveListener)
@@ -227,7 +225,7 @@ private fun ColumnScope.CaretCard() {
                 )
             }
         }
-        Button("Append a line at the end", onClick = { text += "Appended line.\n" })
+        Button("Append a line at the end", onClick = { state.text = state.text.toString() + "Appended line.\n" })
         Label("Caret: $caretInfo")
         Label("Document edits observed: $edits")
     }

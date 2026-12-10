@@ -13,6 +13,7 @@ import org.jetbrains.compose.swing.assumeKeyboardFocusIsPossible
 import org.jetbrains.compose.swing.assumeWindowBecomesFocused
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.fixtures.modifier.interaction.InitialFocusFixture
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -60,8 +61,7 @@ class InitialFocusTest {
         var declared by mutableStateOf(true)
         setContent {
             TextField(
-                "field",
-                onValueChange = {},
+                state = rememberDocumentState("field"),
                 modifier = if (declared) SwingModifier.initialFocus() else SwingModifier,
             )
         }
@@ -79,8 +79,8 @@ class InitialFocusTest {
         setContent {
             Window(onCloseRequest = {}, title = "initial-focus-routing-test") {
                 Panel {
-                    TextField("first", onValueChange = {})
-                    TextField("second", onValueChange = {}, modifier = SwingModifier.initialFocus())
+                    TextField(state = rememberDocumentState("first"))
+                    TextField(state = rememberDocumentState("second"), modifier = SwingModifier.initialFocus())
                 }
             }
         }
@@ -100,8 +100,8 @@ class InitialFocusTest {
             setContent {
                 Window(onCloseRequest = {}, title = "initial-focus-test") {
                     Panel {
-                        TextField("first", onValueChange = {})
-                        TextField("second", onValueChange = {}, modifier = SwingModifier.initialFocus())
+                        TextField(state = rememberDocumentState("first"))
+                        TextField(state = rememberDocumentState("second"), modifier = SwingModifier.initialFocus())
                     }
                 }
             }
@@ -122,10 +122,12 @@ class InitialFocusTest {
             Window(onCloseRequest = {}, title = "initial-focus-reshow-test") {
                 Panel {
                     moveToFirst = rememberFocusRequester()
-                    TextField("first", onValueChange = {}, modifier = SwingModifier.focusRequester(moveToFirst))
                     TextField(
-                        "second",
-                        onValueChange = {},
+                        state = rememberDocumentState("first"),
+                        modifier = SwingModifier.focusRequester(moveToFirst),
+                    )
+                    TextField(
+                        state = rememberDocumentState("second"),
                         modifier = SwingModifier.initialFocus(),
                         style = { visible(shown) },
                     )
@@ -168,11 +170,17 @@ class InitialFocusTest {
                     val content =
                         remember {
                             movableContentOf {
-                                TextField("second", onValueChange = {}, modifier = SwingModifier.initialFocus())
+                                TextField(
+                                    state = rememberDocumentState("second"),
+                                    modifier = SwingModifier.initialFocus(),
+                                )
                             }
                         }
                     moveToFirst = rememberFocusRequester()
-                    TextField("first", onValueChange = {}, modifier = SwingModifier.focusRequester(moveToFirst))
+                    TextField(
+                        state = rememberDocumentState("first"),
+                        modifier = SwingModifier.focusRequester(moveToFirst),
+                    )
                     NestedContentHost(parent = context) { if (!inOuter) content() }
                     if (inOuter) content()
                 }
@@ -210,12 +218,14 @@ class InitialFocusTest {
             Window(onCloseRequest = {}, title = "initial-focus-withdrawn-test") {
                 Panel {
                     moveToFirst = rememberFocusRequester()
-                    TextField("first", onValueChange = {}, modifier = SwingModifier.focusRequester(moveToFirst))
+                    TextField(
+                        state = rememberDocumentState("first"),
+                        modifier = SwingModifier.focusRequester(moveToFirst),
+                    )
                     // The declaration is made while the component is hidden, so it is still waiting for
                     // the component to show when it is withdrawn.
                     TextField(
-                        "second",
-                        onValueChange = {},
+                        state = rememberDocumentState("second"),
                         modifier = if (declared) SwingModifier.initialFocus() else SwingModifier,
                         style = { visible(shown) },
                     )
@@ -251,10 +261,16 @@ class InitialFocusTest {
             Window(onCloseRequest = {}, title = "initial-focus-once-test") {
                 Panel {
                     moveToFirst = rememberFocusRequester()
-                    TextField("first", onValueChange = {}, modifier = SwingModifier.focusRequester(moveToFirst))
+                    TextField(
+                        state = rememberDocumentState("first"),
+                        modifier = SwingModifier.focusRequester(moveToFirst),
+                    )
                     // The declaring component's own chain carries the changing value, so the
                     // recomposition really re-applies the declaration rather than skipping the child.
-                    TextField("second", onValueChange = {}, modifier = SwingModifier.name(label).initialFocus())
+                    TextField(
+                        state = rememberDocumentState("second"),
+                        modifier = SwingModifier.name(label).initialFocus(),
+                    )
                 }
             }
         }
@@ -285,13 +301,12 @@ class InitialFocusTest {
         setContent {
             Window(onCloseRequest = {}, title = "initial-focus-late-show-test") {
                 Panel {
-                    TextField("first", onValueChange = {})
+                    TextField(state = rememberDocumentState("first"))
                     // Declared while hidden, so the declaration is still waiting for the component when
                     // the window opens: the focus it takes is taken on the component's own first showing
                     // rather than on the window's.
                     TextField(
-                        "second",
-                        onValueChange = {},
+                        state = rememberDocumentState("second"),
                         modifier = SwingModifier.initialFocus(),
                         style = { visible(shown) },
                     )

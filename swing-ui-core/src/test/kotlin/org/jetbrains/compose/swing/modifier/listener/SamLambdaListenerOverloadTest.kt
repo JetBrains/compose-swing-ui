@@ -4,6 +4,7 @@ package org.jetbrains.compose.swing.modifier.listener
 import org.jetbrains.compose.swing.components.button.CheckBox
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.test.onNodeOfType
@@ -60,8 +61,7 @@ class SamLambdaListenerOverloadTest {
         setContent {
             Panel {
                 TextField(
-                    value = "",
-                    onValueChange = {},
+                    state = rememberDocumentState(""),
                     modifier = SwingModifier.propertyChangeListener { seen += it.propertyName },
                 )
             }
@@ -76,8 +76,7 @@ class SamLambdaListenerOverloadTest {
         setContent {
             Panel {
                 TextField(
-                    value = "",
-                    onValueChange = {},
+                    state = rememberDocumentState(""),
                     modifier = SwingModifier.mouseWheelListener { turns += it.wheelRotation },
                 )
             }
@@ -115,8 +114,7 @@ class SamLambdaListenerOverloadTest {
         setContent {
             Panel {
                 TextField(
-                    value = "",
-                    onValueChange = {},
+                    state = rememberDocumentState(""),
                     modifier = SwingModifier.hierarchyListener { reports++ },
                 )
             }

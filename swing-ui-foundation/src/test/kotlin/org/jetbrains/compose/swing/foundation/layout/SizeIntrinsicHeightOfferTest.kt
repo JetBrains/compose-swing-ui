@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.text.TextArea
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.test.interaction.assertProperty
@@ -40,13 +41,13 @@ class SizeIntrinsicHeightOfferTest {
             // The width at which the whole text fits one line.
             val width = JTextArea(prompt).preferredSize.width
             setContent {
+                val state = rememberDocumentState(prompt)
                 Box {
                     Column(modifier = SwingModifier.fillMaxWidth()) {
                         Panel(PanelLayout.Border()) {
                             Column {
                                 TextArea(
-                                    value = prompt,
-                                    onValueChange = {},
+                                    state = state,
                                     modifier = declaration.modifier(this, width),
                                     lineWrap = true,
                                     wrapStyleWord = true,

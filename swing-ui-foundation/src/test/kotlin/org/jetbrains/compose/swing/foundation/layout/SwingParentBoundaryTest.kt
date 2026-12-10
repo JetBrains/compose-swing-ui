@@ -15,6 +15,7 @@ import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.text.TextArea
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.graphics.Brush
 import org.jetbrains.compose.swing.foundation.graphics.DecoratedPanel
 import org.jetbrains.compose.swing.foundation.graphics.background
@@ -460,7 +461,7 @@ class SwingParentBoundaryTest {
     ) {
         val text = "A text area that wraps its lines sizes its view while its size is read. ".repeat(6)
         assertStockParentSurvivesContainerContent(name, layout, holder) {
-            TextArea(text, {}, lineWrap = true)
+            TextArea(state = rememberDocumentState(text), lineWrap = true)
         }
     }
 
@@ -557,9 +558,8 @@ class SwingParentBoundaryTest {
                     SwingNode(factory = { JPanel(invalidatingHeightForWidthLayout()) }) {
                         Box(modifier = SwingModifier.testTag("box")) {
                             TextArea(
-                                WRAPPING_TEXT,
-                                {},
-                                SwingModifier.testTag("text").fillMaxWidth(),
+                                state = rememberDocumentState(WRAPPING_TEXT),
+                                modifier = SwingModifier.testTag("text").fillMaxWidth(),
                                 lineWrap = true,
                                 wrapStyleWord = true,
                             )

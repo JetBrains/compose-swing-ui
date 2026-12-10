@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.style.TextStyleScope
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.test.ComposeSwingTest
 import org.jetbrains.compose.swing.test.interaction.SwingNodeInteraction
@@ -54,8 +55,7 @@ class CustomOverlapProperty(
         modifier: SwingModifier = SwingModifier,
     ) {
         TextField(
-            "selection",
-            onValueChange = {},
+            state = rememberDocumentState("selection"),
             modifier = modifier.then(modifierValue?.let(this.modifier) ?: SwingModifier),
             style = {
                 styleValue?.let { declare(this, it) }

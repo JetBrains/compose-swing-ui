@@ -12,6 +12,7 @@ import org.jetbrains.compose.swing.animation.fixtures.CrossfadeTransitionFixture
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
@@ -259,11 +260,11 @@ class CrossfadeSwingTest {
             setContent {
                 Window(onCloseRequest = {}, title = FOCUS_WINDOW) {
                     Panel(PanelLayout.Flow()) {
-                        TextField("", onValueChange = {}, modifier = SwingModifier.testTag("before"))
+                        TextField(rememberDocumentState(""), modifier = SwingModifier.testTag("before"))
                         Crossfade(targetState = state, animationSpec = tween(320)) {
-                            TextField("", onValueChange = {}, modifier = SwingModifier.testTag("field $it"))
+                            TextField(rememberDocumentState(""), modifier = SwingModifier.testTag("field $it"))
                         }
-                        TextField("", onValueChange = {}, modifier = SwingModifier.testTag("after"))
+                        TextField(rememberDocumentState(""), modifier = SwingModifier.testTag("after"))
                     }
                 }
             }
@@ -300,23 +301,22 @@ class CrossfadeSwingTest {
             setContent {
                 Window(onCloseRequest = {}, title = FOCUS_WINDOW) {
                     Panel(PanelLayout.Flow()) {
-                        TextField("", onValueChange = {}, modifier = SwingModifier.testTag("before"))
+                        TextField(rememberDocumentState(""), modifier = SwingModifier.testTag("before"))
                         Crossfade(targetState = state, animationSpec = tween(320)) {
                             val field = SwingModifier.testTag("field $it")
                             if (nested) {
                                 Panel(PanelLayout.Flow(), modifier = SwingModifier.orderedFocusTraversal()) {
-                                    TextField("", onValueChange = {}, modifier = field.focusTraversalIndex(0))
+                                    TextField(rememberDocumentState(""), modifier = field.focusTraversalIndex(0))
                                     TextField(
-                                        "",
-                                        onValueChange = {},
+                                        rememberDocumentState(""),
                                         modifier = SwingModifier.focusTraversalIndex(1),
                                     )
                                 }
                             } else {
-                                TextField("", onValueChange = {}, modifier = field)
+                                TextField(rememberDocumentState(""), modifier = field)
                             }
                         }
-                        TextField("", onValueChange = {}, modifier = SwingModifier.testTag("after"))
+                        TextField(rememberDocumentState(""), modifier = SwingModifier.testTag("after"))
                     }
                 }
             }

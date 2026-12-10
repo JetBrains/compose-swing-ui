@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.fixtures.modifier.interaction.InputVerifierFixture
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -40,7 +41,8 @@ class InputVerifierModifierTest {
             // The answer is fixed at composition time, so a predicate the node never refreshed keeps
             // answering what the previous composition declared.
             val declared = valid
-            TextField("port", onValueChange = {}, modifier = SwingModifier.inputVerifier { declared })
+            val port = rememberDocumentState("port")
+            TextField(state = port, modifier = SwingModifier.inputVerifier { declared })
         }
         val field = onNodeOfType<JTextField>().fetch()
         val elsewhere = JTextField()
@@ -83,9 +85,9 @@ class InputVerifierModifierTest {
     fun removingTheModifierLeavesAComponentThatCarriedNoneWithNone() = runComposeSwingTest {
         var gated by mutableStateOf(true)
         setContent {
+            val port = rememberDocumentState("port")
             TextField(
-                "port",
-                onValueChange = {},
+                state = port,
                 modifier = if (gated) SwingModifier.inputVerifier { false } else SwingModifier,
             )
         }

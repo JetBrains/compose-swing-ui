@@ -21,6 +21,7 @@ import org.jetbrains.compose.swing.components.style.actionCommand
 import org.jetbrains.compose.swing.components.style.displayedMnemonicIndex
 import org.jetbrains.compose.swing.components.style.mnemonic
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.layout.ColumnScope
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.interaction.focusRequester
@@ -40,11 +41,10 @@ import javax.swing.ButtonGroup
 internal fun ColumnScope.EnabledCard() {
     ExampleCard("enabled") {
         var editable by remember { mutableStateOf(true) }
-        var text by remember { mutableStateOf("Editable when enabled") }
+        val state = rememberDocumentState("Editable when enabled")
         CheckBox(text = "Field enabled", checked = editable, onCheckedChange = { editable = it })
         TextField(
-            value = text,
-            onValueChange = { text = it },
+            state = state,
             style = { enabled(editable) },
             columns = 28,
         )
@@ -66,12 +66,11 @@ internal fun ColumnScope.FocusableCard() {
 internal fun ColumnScope.FocusCard() {
     ExampleCard("rememberFocusRequester + focusRequester") {
         val requester = rememberFocusRequester()
-        var text by remember { mutableStateOf("") }
+        val state = rememberDocumentState("")
         Panel {
             Button("Focus the field", onClick = { requester.requestFocus() })
             TextField(
-                value = text,
-                onValueChange = { text = it },
+                state = state,
                 modifier = SwingModifier.focusRequester(requester),
                 columns = 20,
             )
@@ -83,10 +82,9 @@ internal fun ColumnScope.FocusCard() {
 internal fun ColumnScope.InitialFocusCard() {
     ExampleCard("initialFocus") {
         WrappedCaption("This field takes keyboard focus automatically the first time this section is shown.")
-        var text by remember { mutableStateOf("") }
+        val state = rememberDocumentState("")
         TextField(
-            value = text,
-            onValueChange = { text = it },
+            state = state,
             modifier = SwingModifier.initialFocus(),
             columns = 20,
         )

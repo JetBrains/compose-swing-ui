@@ -14,6 +14,7 @@ import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.style.TextFieldStyleScope
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.graphics.RectangleShape
 import org.jetbrains.compose.swing.foundation.graphics.background
 import org.jetbrains.compose.swing.foundation.graphics.shadow
@@ -123,7 +124,7 @@ private fun ColumnScope.FormEdgesCard(value: PaintOutsets?) {
                 "and with nothing declared, the bounds start on the line and there is no band.",
             CAPTION_WIDTH,
         )
-        var name by remember { mutableStateOf("Text field") }
+        val name = rememberDocumentState("Text field")
         val guides = remember { GuidedChildren() }
         val lines = setOf(GuideLine.Left)
         Column(
@@ -147,8 +148,7 @@ private fun ColumnScope.FormEdgesCard(value: PaintOutsets?) {
                 style = { foreground(LayoutSampleColors.Text) },
             )
             TextField(
-                value = name,
-                onValueChange = { name = it },
+                state = name,
                 modifier = SwingModifier.testTag(PAINT_OUTSETS_FORM_FIELD_TAG).alignmentGuide(guides),
                 columns = 8,
             )
@@ -170,7 +170,7 @@ private fun ColumnScope.BaselineRowCard(value: PaintOutsets?) {
                 "its baseline along.",
             CAPTION_WIDTH,
         )
-        var text by remember { mutableStateOf("Field") }
+        val text = rememberDocumentState("Field")
         val guides = remember { GuidedChildren() }
         val lines = setOf(GuideLine.FirstBaseline)
         // The spacing is wider than the insets two neighbors face each other with, so no two bands overlap.
@@ -195,8 +195,7 @@ private fun ColumnScope.BaselineRowCard(value: PaintOutsets?) {
                 style = { foreground(LayoutSampleColors.Text) },
             )
             TextField(
-                value = text,
-                onValueChange = { text = it },
+                state = text,
                 modifier =
                     SwingModifier
                         .testTag(PAINT_OUTSETS_BASELINE_FIELD_TAG)
@@ -261,8 +260,8 @@ private fun ColumnScope.ExplicitOverInheritedCard(value: PaintOutsets?) {
                 "which replaces it. The second field's band is its insets under every value.",
             CAPTION_WIDTH,
         )
-        var inherited by remember { mutableStateOf("inherited") }
-        var explicit by remember { mutableStateOf("FullInsets") }
+        val inherited = rememberDocumentState("inherited")
+        val explicit = rememberDocumentState("FullInsets")
         val guides = remember { GuidedChildren() }
         val lines = setOf(GuideLine.Top)
         Row(
@@ -278,14 +277,12 @@ private fun ColumnScope.ExplicitOverInheritedCard(value: PaintOutsets?) {
             horizontalArrangement = Arrangement.spacedBy(16),
         ) {
             TextField(
-                value = inherited,
-                onValueChange = { inherited = it },
+                state = inherited,
                 modifier = SwingModifier.testTag(PAINT_OUTSETS_INHERITED_TAG).alignmentGuide(guides),
                 columns = 6,
             )
             TextField(
-                value = explicit,
-                onValueChange = { explicit = it },
+                state = explicit,
                 modifier =
                     SwingModifier
                         .testTag(PAINT_OUTSETS_EXPLICIT_TAG)
@@ -353,10 +350,9 @@ private fun MeasuredField(
     onWidthChange: (Int) -> Unit,
     style: SwingStyle<TextFieldStyleScope> = SwingStyle,
 ) {
-    var text by remember { mutableStateOf(initialText) }
+    val text = rememberDocumentState(initialText)
     TextField(
-        value = text,
-        onValueChange = { text = it },
+        state = text,
         modifier = modifier.componentListener(onComponentResized = { onWidthChange(it.component.width) }),
         style = style,
     )

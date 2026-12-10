@@ -15,6 +15,7 @@ import org.jetbrains.compose.swing.components.modifier.listener.treeExpansionLis
 import org.jetbrains.compose.swing.components.modifier.listener.treeWillExpandListener
 import org.jetbrains.compose.swing.components.selection.ListBox
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.appearance.clientProperty
 import org.jetbrains.compose.swing.modifier.interaction.onFocus
 import org.jetbrains.compose.swing.modifier.interaction.onHover
@@ -394,8 +395,7 @@ class ModifierChainSkipTest {
             // A field skips a pass that changes nothing about it, so its width is what drives it to
             // re-execute; the modifier the caller declares is the same one on every pass.
             TextField(
-                value = "text",
-                onValueChange = {},
+                state = rememberDocumentState("text"),
                 modifier = SwingModifier.then(ChainProbeElement(counts)),
                 columns = tick,
             )

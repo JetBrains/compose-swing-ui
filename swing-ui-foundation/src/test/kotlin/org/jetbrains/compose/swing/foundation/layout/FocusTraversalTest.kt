@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.test.ComposeSwingTest
@@ -71,7 +72,10 @@ class FocusTraversalTest {
 private fun Field(
     tag: String,
     modifier: SwingModifier = SwingModifier,
-) = TextField("", onValueChange = {}, columns = 4, modifier = modifier.testTag(tag))
+) {
+    val state = rememberDocumentState("")
+    TextField(state = state, columns = 4, modifier = modifier.testTag(tag))
+}
 
 /** Asserts that Tab after Tab from the component tagged first in [tags] reaches the ones tagged after it, in order. */
 private fun ComposeSwingTest.assertTabOrder(vararg tags: String) =

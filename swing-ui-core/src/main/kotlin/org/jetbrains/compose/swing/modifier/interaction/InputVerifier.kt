@@ -19,9 +19,8 @@ import javax.swing.JComponent
  *
  * ```
  * TextField(
- *     port,
- *     onValueChange = { port = it },
- *     modifier = SwingModifier.inputVerifier { port.toIntOrNull() in 1..65535 },
+ *     state = port,
+ *     modifier = SwingModifier.inputVerifier { port.text.toString().toIntOrNull() in 1..65535 },
  * )
  * ```
  *

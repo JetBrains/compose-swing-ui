@@ -15,6 +15,7 @@ import org.jetbrains.compose.swing.components.menu.MenuItem
 import org.jetbrains.compose.swing.components.style.LabelStyleScope
 import org.jetbrains.compose.swing.components.style.Labels
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.composeMenu
 import org.jetbrains.compose.swing.core.SwingCompositionDiagnostics
 import org.jetbrains.compose.swing.core.SwingRecomposer
@@ -187,8 +188,7 @@ class ModifierInspectionTest {
         isDebugInspectorInfoEnabled = true
         setContent {
             TextField(
-                value = "text",
-                onValueChange = {},
+                state = rememberDocumentState("text"),
                 modifier =
                     SwingModifier
                         .testTag("field")

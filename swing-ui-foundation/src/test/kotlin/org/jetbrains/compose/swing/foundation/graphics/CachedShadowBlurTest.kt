@@ -2,13 +2,12 @@
 package org.jetbrains.compose.swing.foundation.graphics
 
 import androidx.compose.runtime.MutableFloatState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.RecordedRepaints
 import org.jetbrains.compose.swing.assertAskedToRepaint
+import org.jetbrains.compose.swing.components.text.DocumentState
 import org.jetbrains.compose.swing.components.text.TextArea
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.graphics.drawscope.DrawScope
 import org.jetbrains.compose.swing.foundation.layout.Alignment
 import org.jetbrains.compose.swing.foundation.layout.Box
@@ -70,17 +69,17 @@ class CachedShadowBlurTest {
     @EnumSource(BackgroundEffect::class)
     fun editsOverTheBackgroundReuseTheEffect(effect: BackgroundEffect) =
         runComposeSwingTest {
-            var text by mutableStateOf("one")
+            lateinit var editorState: DocumentState
             var contentPaints = 0
             // One instance, so the text changing recomposes nothing the background declares.
             val countPaints: DrawScope.() -> Unit = { contentPaints++ }
             setContent {
+                editorState = rememberDocumentState("one")
                 Row {
                     Box(SwingModifier.testTag("stack").padding(30)) {
                         Box(SwingModifier.effectBackground(effect).drawBehind(countPaints))
                         TextArea(
-                            text,
-                            {},
+                            editorState,
                             SwingModifier.testTag("editor").align(Alignment.Center),
                             rows = 2,
                             columns = 10,
@@ -97,7 +96,7 @@ class CachedShadowBlurTest {
 
             val caret = editor.modelToView2D(editor.caretPosition).bounds.apply { width = 2 }
             repeat(3) { stack.paintOnto(stack.width, stack.height, clip = editor.areaIn(stack, caret)) }
-            text = "two"
+            editorState.text = "two"
             awaitIdle()
             val edited = editor.areaIn(stack, Rectangle(editor.size))
             stack.assertPartialRepaintMatchesWhole(before, listOf(edited))

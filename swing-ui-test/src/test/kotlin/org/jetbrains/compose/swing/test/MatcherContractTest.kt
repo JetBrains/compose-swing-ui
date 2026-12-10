@@ -11,6 +11,7 @@ import org.jetbrains.compose.swing.components.button.CheckBox
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.name
 import org.jetbrains.compose.swing.node.SwingNode
@@ -204,8 +205,9 @@ class MatcherContractTest {
     fun isEditableReadsTheEditableStateOfTextComponentsAndComboBoxes() = runComposeSwingTest {
         var editable by mutableStateOf(true)
         setContent {
+            val documentState = rememberDocumentState("typed")
             Panel(PanelLayout.Box()) {
-                TextField(value = "typed", onValueChange = { }, editable = editable)
+                TextField(state = documentState, editable = editable)
                 ComboBox(items = listOf("one", "two"), selectedItem = null, onSelectionChange = { }, editable = false)
                 Label(text = "plain")
             }

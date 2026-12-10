@@ -4,6 +4,7 @@ package org.jetbrains.compose.swing.foundation.layout
 import androidx.compose.runtime.Composable
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.text.TextArea
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.node.SwingNode
@@ -92,8 +93,7 @@ class IntrinsicQuerySideEffectTest {
                     Box(modifier = SwingModifier.testTag("outer").height(IntrinsicSize.Min)) {
                         Box {
                             TextArea(
-                                WRAPPING_TEXT,
-                                {},
+                                state = rememberDocumentState(WRAPPING_TEXT),
                                 modifier = SwingModifier.testTag("text").fillMaxWidth(),
                                 lineWrap = true,
                                 wrapStyleWord = true,
@@ -203,8 +203,7 @@ class IntrinsicQuerySideEffectTest {
         @Composable
         fun WrappingChild(modifier: SwingModifier) {
             TextArea(
-                WRAPPING_TEXT,
-                {},
+                state = rememberDocumentState(WRAPPING_TEXT),
                 modifier = SwingModifier.testTag("child") then modifier,
                 lineWrap = true,
                 wrapStyleWord = true,

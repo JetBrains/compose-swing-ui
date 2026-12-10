@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.assertDeclaredChainCarriedOnce
 import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.fixtures.modifier.keyboard.OnKeyEventFixture
 import org.jetbrains.compose.swing.fixtures.modifier.keyboard.OnKeyStrokeFixture
@@ -81,8 +82,7 @@ class KeyboardModifierTest {
         var seen: Int? = null
         setContent {
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier =
                     SwingModifier.onKeyEvent { e ->
                         seen = e.keyCode
@@ -100,8 +100,7 @@ class KeyboardModifierTest {
     fun returningTrueFromKeyEventConsumesTheEvent() = runComposeSwingTest {
         setContent {
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier = SwingModifier.onKeyEvent { true },
             )
         }
@@ -116,8 +115,7 @@ class KeyboardModifierTest {
     fun returningFalseFromKeyEventLeavesItUnconsumed() = runComposeSwingTest {
         setContent {
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier = SwingModifier.onKeyEvent { false },
             )
         }
@@ -136,8 +134,7 @@ class KeyboardModifierTest {
             // Read at composition time, so only the callback the latest composition declared reports the new value.
             val current = target
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier =
                     SwingModifier.onKeyEvent {
                         captured = current
@@ -162,8 +159,7 @@ class KeyboardModifierTest {
         val stroke = KeyStroke.getKeyStroke("ctrl S")
         setContent {
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier = SwingModifier.onKeyStroke(stroke) { fired++ },
             )
         }
@@ -176,8 +172,7 @@ class KeyboardModifierTest {
         var fired = 0
         setContent {
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier = SwingModifier.onKeyStroke("ctrl S") { fired++ },
             )
         }
@@ -191,8 +186,7 @@ class KeyboardModifierTest {
         var open = 0
         setContent {
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier =
                     SwingModifier
                         .onKeyStroke("ctrl S") { save++ }
@@ -211,8 +205,7 @@ class KeyboardModifierTest {
         assertFailsWith<IllegalStateException> {
             setContent {
                 TextField(
-                    value = "",
-                    onValueChange = {},
+                    state = rememberDocumentState(""),
                     modifier =
                         SwingModifier
                             .onKeyStroke("ctrl S") {}
@@ -232,8 +225,7 @@ class KeyboardModifierTest {
         var open = 0
         setContent {
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier =
                     if (!swapped) {
                         SwingModifier
@@ -268,8 +260,7 @@ class KeyboardModifierTest {
         assertFailsWith<IllegalStateException> {
             setContent {
                 TextField(
-                    value = "",
-                    onValueChange = {},
+                    state = rememberDocumentState(""),
                     modifier =
                         if (!addSecond) {
                             SwingModifier.onKeyStroke(stroke) {}
@@ -300,8 +291,7 @@ class KeyboardModifierTest {
         assertFailsWith<IllegalStateException> {
             setContent {
                 TextField(
-                    value = "",
-                    onValueChange = {},
+                    state = rememberDocumentState(""),
                     modifier =
                         SwingModifier
                             .onKeyStroke(saveStroke, onAction = onSave)
@@ -325,8 +315,7 @@ class KeyboardModifierTest {
         var window = 0
         setContent {
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier =
                     SwingModifier
                         .onKeyStroke("ctrl S", JComponent.WHEN_FOCUSED) { focused++ }
@@ -346,8 +335,7 @@ class KeyboardModifierTest {
         val stroke = KeyStroke.getKeyStroke("ctrl S")
         setContent {
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier = if (bound) SwingModifier.onKeyStroke(stroke) {} else SwingModifier,
             )
         }
@@ -371,8 +359,7 @@ class KeyboardModifierTest {
         var fired = 0
         setContent {
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier = SwingModifier.onKeyStroke(stroke) { fired++ },
             )
         }
@@ -398,8 +385,7 @@ class KeyboardModifierTest {
         val stroke = KeyStroke.getKeyStroke("ctrl S")
         setContent {
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier = SwingModifier.onKeyStroke(stroke, condition) { fired++ },
             )
         }
@@ -482,8 +468,7 @@ class KeyboardModifierTest {
         setContent {
             ReusableContentHost(active = active) {
                 TextField(
-                    value = "",
-                    onValueChange = {},
+                    state = rememberDocumentState(""),
                     modifier = SwingModifier.onKeyStroke(stroke) { fired++ },
                 )
             }

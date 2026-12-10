@@ -25,31 +25,29 @@ import javax.swing.text.DocumentFilter
 @Composable
 internal fun ColumnScope.DigitsOnlyCard() {
     ExampleCard("TextField + documentFilter (digits only)") {
-        var pin by remember { mutableStateOf("0000") }
+        val pin = rememberDocumentState("0000")
         Panel {
             Label("PIN:")
             TextField(
-                value = pin,
-                onValueChange = { pin = it },
+                state = pin,
                 modifier = SwingModifier.documentFilter(DigitsOnlyFilter),
                 columns = 12,
             )
         }
-        Label("PIN is $pin")
+        Label("PIN is ${pin.text}")
     }
 }
 
 @Composable
 internal fun ColumnScope.AcceptCard() {
     ExampleCard("onAccept (Enter commits a field)") {
-        var typed by remember { mutableStateOf("Type, then press Enter") }
+        val typed = rememberDocumentState("Type, then press Enter")
         var committed by remember { mutableStateOf("nothing yet") }
         Panel {
             Label("Command:")
             TextField(
-                value = typed,
-                onValueChange = { typed = it },
-                modifier = SwingModifier.onAccept { committed = typed },
+                state = typed,
+                modifier = SwingModifier.onAccept { committed = typed.text.toString() },
                 columns = 24,
             )
         }
@@ -60,21 +58,20 @@ internal fun ColumnScope.AcceptCard() {
 @Composable
 internal fun ColumnScope.InputVerifierCard() {
     ExampleCard("inputVerifier & verifyInputWhenFocusTarget") {
-        var port by remember { mutableStateOf("8080") }
-        val portValid = port.toIntOrNull() in 1..65535
+        val port = rememberDocumentState("8080")
+        val portValid = port.text.toString().toIntOrNull() in 1..65535
         Panel {
             Label("Port (1-65535):")
             TextField(
-                value = port,
-                onValueChange = { port = it },
-                modifier = SwingModifier.inputVerifier { port.toIntOrNull() in 1..65535 },
+                state = port,
+                modifier = SwingModifier.inputVerifier { port.text.toString().toIntOrNull() in 1..65535 },
                 columns = 8,
             )
             // Bypasses the field's own verifier, so this button acts on whatever the field holds instead
             // of being held back by it.
             Button(
                 "Reset",
-                onClick = { port = "8080" },
+                onClick = { port.text = "8080" },
                 style = { verifyInputWhenFocusTarget(false) },
             )
         }

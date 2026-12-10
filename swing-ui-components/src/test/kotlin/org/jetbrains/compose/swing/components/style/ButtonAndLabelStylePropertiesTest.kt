@@ -11,6 +11,7 @@ import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.layout.ToolBar
 import org.jetbrains.compose.swing.components.text.TextArea
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.style.SetterCase
@@ -55,7 +56,7 @@ class ButtonAndLabelStylePropertiesTest {
                 """
                 @Composable
                 fun Probe(glyph: Icon) {
-                    TextField("", {}, style = { icon(glyph) })
+                    TextField(rememberDocumentState(""), style = { icon(glyph) })
                 }
                 """,
             )
@@ -72,7 +73,7 @@ class ButtonAndLabelStylePropertiesTest {
                 fun Probe(glyph: Icon) {
                     Label("label", style = { pressedIcon(glyph) })
                     Label("label", style = { actionCommand("label") })
-                    TextField("", {}, style = { verticalAlignment(SwingConstants.TOP) })
+                    TextField(rememberDocumentState(""), style = { verticalAlignment(SwingConstants.TOP) })
                     Panel(PanelLayout.Flow(), style = { iconTextGap(4) }) {}
                 }
                 """,
@@ -248,8 +249,7 @@ class ButtonAndLabelStylePropertiesTest {
                     { (it as JTextField).horizontalAlignment },
                 ) { declared ->
                     TextField(
-                        "",
-                        {},
+                        rememberDocumentState(""),
                         SwingModifier.testTag(TAG),
                         style = { declared()?.let { horizontalAlignment(it) } },
                     )
@@ -260,7 +260,11 @@ class ButtonAndLabelStylePropertiesTest {
                     Insets(3, 3, 3, 3),
                     { (it as JTextComponent).margin },
                 ) { declared ->
-                    TextField("", {}, SwingModifier.testTag(TAG), style = { declared()?.let { margin(it) } })
+                    TextField(
+                        rememberDocumentState(""),
+                        SwingModifier.testTag(TAG),
+                        style = { declared()?.let { margin(it) } },
+                    )
                 },
                 widgetCase(
                     "TextArea margin",
@@ -268,7 +272,11 @@ class ButtonAndLabelStylePropertiesTest {
                     Insets(3, 3, 3, 3),
                     { (it as JTextComponent).margin },
                 ) { declared ->
-                    TextArea("", {}, SwingModifier.testTag(TAG), style = { declared()?.let { margin(it) } })
+                    TextArea(
+                        rememberDocumentState(""),
+                        SwingModifier.testTag(TAG),
+                        style = { declared()?.let { margin(it) } },
+                    )
                 },
             )
 
@@ -287,6 +295,7 @@ class ButtonAndLabelStylePropertiesTest {
             import org.jetbrains.compose.swing.components.layout.Panel
             import org.jetbrains.compose.swing.components.layout.PanelLayout
             import org.jetbrains.compose.swing.components.text.TextField
+            import org.jetbrains.compose.swing.components.text.rememberDocumentState
             import org.jetbrains.compose.swing.components.style.actionCommand
             import org.jetbrains.compose.swing.components.style.icon
             import org.jetbrains.compose.swing.components.style.iconTextGap

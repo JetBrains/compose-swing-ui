@@ -11,6 +11,7 @@ import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.text.TextArea
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.graphics.layoutBounds
 import org.jetbrains.compose.swing.foundation.graphics.paintOutsets
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -152,6 +153,7 @@ class PaintOutsetsAlignmentTest {
     fun aFieldAlignedByItsBaselineKeepsItsBaselineInPlace() =
         runComposeSwingTest {
             setContent {
+                val area = rememberDocumentState("area")
                 Column {
                     Row(modifier = SwingModifier.testTag("row")) {
                         Label("label", modifier = SwingModifier.testTag("label").alignByBaseline())
@@ -161,8 +163,7 @@ class PaintOutsetsAlignmentTest {
                             style = { paintOutsets(PaintOutsets.FullInsets) },
                         )
                         TextArea(
-                            "area",
-                            {},
+                            state = area,
                             modifier =
                                 SwingModifier
                                     .testTag("area")
@@ -198,11 +199,11 @@ class PaintOutsetsAlignmentTest {
             var thickness by mutableIntStateOf(LINE)
             var measures = 0
             setContent {
+                val fieldState = rememberDocumentState("field")
                 Column {
                     Label("label", modifier = SwingModifier.testTag("label"))
                     TextField(
-                        "field",
-                        {},
+                        state = fieldState,
                         modifier =
                             SwingModifier
                                 .testTag("field")

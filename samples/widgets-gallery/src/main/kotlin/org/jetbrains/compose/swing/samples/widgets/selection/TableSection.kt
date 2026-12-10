@@ -18,7 +18,9 @@ import org.jetbrains.compose.swing.components.selection.RadioGroup
 import org.jetbrains.compose.swing.components.selection.Table
 import org.jetbrains.compose.swing.components.selection.column
 import org.jetbrains.compose.swing.components.selection.rememberTableState
+import org.jetbrains.compose.swing.components.text.DocumentState
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.layout.ColumnScope
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
@@ -179,7 +181,8 @@ private fun ColumnScope.SortingFilteringTableCard() {
     ExampleCard("Table sorting, filtering & layout") {
         var sortableEnabled by remember { mutableStateOf(true) }
         val tableState = rememberTableState()
-        var filterText by remember { mutableStateOf("") }
+        val filterState = rememberDocumentState("")
+        val filterText = filterState.text.toString()
         val rowFilter =
             remember(filterText) {
                 if (filterText.isBlank()) {
@@ -194,8 +197,7 @@ private fun ColumnScope.SortingFilteringTableCard() {
         SortFilterControls(
             sortableEnabled = sortableEnabled,
             onSortableChange = { sortableEnabled = it },
-            filterText = filterText,
-            onFilterTextChange = { filterText = it },
+            filterState = filterState,
         )
         TableLayoutControls(layout)
 
@@ -241,15 +243,13 @@ private fun ColumnScope.SortingFilteringTableCard() {
 private fun SortFilterControls(
     sortableEnabled: Boolean,
     onSortableChange: (Boolean) -> Unit,
-    filterText: String,
-    onFilterTextChange: (String) -> Unit,
+    filterState: DocumentState,
 ) {
     Panel {
         CheckBox(text = "Sortable", checked = sortableEnabled, onCheckedChange = onSortableChange)
         Label("Filter (title/author):")
         TextField(
-            value = filterText,
-            onValueChange = onFilterTextChange,
+            state = filterState,
             modifier = SwingModifier.testTag(SORT_FILTER_TEXT_TAG),
             columns = 14,
         )

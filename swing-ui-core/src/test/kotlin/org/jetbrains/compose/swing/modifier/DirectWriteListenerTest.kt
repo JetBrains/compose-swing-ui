@@ -10,6 +10,7 @@ import io.mockk.verify
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.appearance.name
 import org.jetbrains.compose.swing.modifier.datatransfer.SharedTransferHandler
 import org.jetbrains.compose.swing.modifier.datatransfer.clipboard
@@ -56,7 +57,7 @@ class DirectWriteListenerTest {
             DirectWrite(
                 "inputVerifier",
                 failingProperty = "inputVerifier",
-                mount = { TextField(value = "", onValueChange = {}, modifier = it) },
+                mount = { TextField(state = rememberDocumentState("initial"), modifier = it) },
                 writes = listOf(SwingModifier.inputVerifier { true } to { assertNotNull(it.inputVerifier) }),
                 restoration =
                     Restoration(
@@ -170,7 +171,7 @@ class DirectWriteListenerTest {
         ) = DirectWrite(
             "transferHandler, $label",
             failingProperty = "transferHandler",
-            mount = { TextField(value = "", onValueChange = {}, modifier = it) },
+            mount = { TextField(state = rememberDocumentState("initial"), modifier = it) },
             writes = listOf(declared to { assertIs<SharedTransferHandler>(it.transferHandler) }),
             restoration =
                 Restoration(

@@ -11,6 +11,7 @@ import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.layout.ColumnScope
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.datatransfer.clipboard
@@ -90,19 +91,18 @@ private fun ColumnScope.DragAndDropCard() {
 @Composable
 private fun ColumnScope.ClipboardCard() {
     ExampleCard("clipboard handle (copy/paste from explicit buttons)") {
-        var text by remember { mutableStateOf("Copy me to the system clipboard") }
+        val state = rememberDocumentState("Copy me to the system clipboard")
         var status by remember { mutableStateOf("") }
         val clipboard = rememberClipboardHandle()
 
         Panel {
             TextField(
-                value = text,
-                onValueChange = { text = it },
+                state = state,
                 modifier =
                     SwingModifier.clipboard(
-                        transferable = { StringSelection(text) },
+                        transferable = { StringSelection(state.text.toString()) },
                         onPaste = { transferable ->
-                            text = transferable.getTransferData(DataFlavor.stringFlavor) as String
+                            state.text = transferable.getTransferData(DataFlavor.stringFlavor) as String
                             true
                         },
                         // The buttons drive this field through the handle, and the text component already

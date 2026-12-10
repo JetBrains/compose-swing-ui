@@ -14,6 +14,7 @@ import org.jetbrains.compose.swing.components.button.CheckBox
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.layout.ColumnScope
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.samples.widgets.ExampleCard
@@ -48,13 +49,13 @@ private fun ColumnScope.StructuralToggleCard() {
         WrappedCaption("The panel below is part of the tree only while the box is checked.")
 
         if (showDetails) {
-            var name by remember { mutableStateOf("Ada") }
+            val nameState = rememberDocumentState("Ada")
             var level by remember { mutableIntStateOf(3) }
             Panel(PanelLayout.Border(hgap = 8, vgap = 8)) {
                 Label("Details (this entire subtree was just inserted)", SwingModifier.north())
                 Panel(PanelLayout.Flow(), SwingModifier.center()) {
                     Label("Name:")
-                    TextField(value = name, onValueChange = { name = it }, columns = 16)
+                    TextField(state = nameState, columns = 16)
                 }
                 Panel(PanelLayout.Flow(), SwingModifier.south()) {
                     Label("Level: $level")

@@ -9,6 +9,7 @@ import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.text.TextArea
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.graphics.blurOutsets
 import org.jetbrains.compose.swing.foundation.graphics.shadow
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -145,9 +146,8 @@ class NestedContainerIntrinsicTest {
                 CenteredColumn(320) {
                     Box(modifier = SwingModifier.testTag("box").fillMaxWidth().height(size)) {
                         TextArea(
-                            WRAPPING_TEXT,
-                            {},
-                            SwingModifier.testTag("text").fillMaxWidth() then HorizontalInsetElement,
+                            state = rememberDocumentState(WRAPPING_TEXT),
+                            modifier = SwingModifier.testTag("text").fillMaxWidth() then HorizontalInsetElement,
                             lineWrap = true,
                             wrapStyleWord = true,
                         )
@@ -172,8 +172,7 @@ class NestedContainerIntrinsicTest {
                 CenteredColumn(320) {
                     Row(modifier = SwingModifier.testTag("row").fillMaxWidth().height(IntrinsicSize.Max)) {
                         TextArea(
-                            value = WRAPPING_TEXT,
-                            onValueChange = {},
+                            state = rememberDocumentState(WRAPPING_TEXT),
                             modifier =
                                 SwingModifier
                                     .testTag("text")
@@ -421,9 +420,8 @@ class NestedContainerIntrinsicTest {
                         ) {
                             Box(modifier = SwingModifier.width(200))
                             TextArea(
-                                WRAPPING_TEXT,
-                                {},
-                                SwingModifier.testTag("text"),
+                                state = rememberDocumentState(WRAPPING_TEXT),
+                                modifier = SwingModifier.testTag("text"),
                                 lineWrap = true,
                                 wrapStyleWord = true,
                             )

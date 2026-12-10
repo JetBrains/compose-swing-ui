@@ -4,6 +4,7 @@ package org.jetbrains.compose.swing.foundation.layout
 import androidx.compose.runtime.Composable
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.text.TextArea
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.node.SwingNode
@@ -423,8 +424,7 @@ class ForwardedIntrinsicsTest {
             mapOf<String, StockLeaf>(
                 "a wrapping text area" to {
                     TextArea(
-                        WRAPPING_TEXT,
-                        {},
+                        state = rememberDocumentState(WRAPPING_TEXT),
                         modifier = SwingModifier.testTag(LEAF_TAG).placed(),
                         columns = 10,
                         lineWrap = true,

@@ -11,6 +11,7 @@ import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.layout.ScrollPane
 import org.jetbrains.compose.swing.components.text.TextArea
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.graphics.SharedInsetsBorder
 import org.jetbrains.compose.swing.foundation.graphics.spill
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -293,10 +294,11 @@ class ConstrainedPanelTest {
     fun aPanelHoldingOneScrollableServesAPaneOnItsBehalf() =
         runComposeSwingTest {
             setContent {
+                val state = rememberDocumentState("word ".repeat(200))
                 ScrollPane(style = { preferredSize(100, 80) }) {
                     Viewport {
                         Box {
-                            TextArea(value = "word ".repeat(200), onValueChange = {}, lineWrap = true)
+                            TextArea(state = state, lineWrap = true)
                         }
                     }
                 }

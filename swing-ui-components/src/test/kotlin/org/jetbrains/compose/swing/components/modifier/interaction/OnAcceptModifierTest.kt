@@ -9,6 +9,7 @@ import org.jetbrains.compose.swing.assumeKeyboardFocusIsPossible
 import org.jetbrains.compose.swing.assumeWindowBecomesFocused
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.fixtures.components.modifier.interaction.OnAcceptFixture
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -43,7 +44,7 @@ class OnAcceptModifierTest {
     fun theFieldsActionEventRunsTheCallback() = runComposeSwingTest {
         var accepted = 0
         setContent {
-            TextField("query", onValueChange = {}, modifier = SwingModifier.onAccept { accepted++ })
+            TextField(state = rememberDocumentState("query"), modifier = SwingModifier.onAccept { accepted++ })
         }
         val field = onNodeOfType<JTextField>().fetch()
 
@@ -57,7 +58,7 @@ class OnAcceptModifierTest {
         var ran: String? = null
         setContent {
             val current = declared
-            TextField("query", onValueChange = {}, modifier = SwingModifier.onAccept { ran = current })
+            TextField(state = rememberDocumentState("query"), modifier = SwingModifier.onAccept { ran = current })
         }
         val field = onNodeOfType<JTextField>().fetch()
 
@@ -76,8 +77,7 @@ class OnAcceptModifierTest {
         var second = 0
         setContent {
             TextField(
-                "query",
-                onValueChange = {},
+                state = rememberDocumentState("query"),
                 modifier = SwingModifier.onAccept { first++ }.onAccept { second++ },
             )
         }
@@ -94,8 +94,7 @@ class OnAcceptModifierTest {
         var accepted = 0
         setContent {
             TextField(
-                "query",
-                onValueChange = {},
+                state = rememberDocumentState("query"),
                 modifier = if (attached) SwingModifier.onAccept { accepted++ } else SwingModifier,
             )
         }
@@ -135,8 +134,7 @@ class OnAcceptModifierTest {
                 Window(onCloseRequest = {}, title = "on-accept-test") {
                     requester = rememberFocusRequester()
                     TextField(
-                        "query",
-                        onValueChange = {},
+                        state = rememberDocumentState("query"),
                         modifier = SwingModifier.focusRequester(requester).onAccept { accepted++ },
                     )
                 }

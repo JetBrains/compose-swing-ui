@@ -3,6 +3,7 @@ package org.jetbrains.compose.swing.foundation.layout
 
 import androidx.compose.runtime.Composable
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.graphics.Decoratable
 import org.jetbrains.compose.swing.foundation.graphics.TransformOrigin
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -92,6 +93,7 @@ internal fun BoxScope.TurnedTextField(
     scale: Float = 1f,
 ) {
     Stage(modifier) {
+        val state = rememberDocumentState("abcdefghij")
         Box(
             modifier =
                 SwingModifier.testTag(LAYERED_TAG).size(200, 30).placementLayer {
@@ -100,7 +102,7 @@ internal fun BoxScope.TurnedTextField(
                     scaleY = scale
                 },
         ) {
-            TextField("abcdefghij", onValueChange = {}, modifier = SwingModifier.testTag(INNER_TAG).fillMaxSize())
+            TextField(state = state, modifier = SwingModifier.testTag(INNER_TAG).fillMaxSize())
         }
     }
 }

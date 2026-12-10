@@ -5,14 +5,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.assertAskedForNoLayout
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.layout.ScrollPane
+import org.jetbrains.compose.swing.components.text.DocumentState
 import org.jetbrains.compose.swing.components.text.TextArea
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.node.SwingNode
@@ -390,16 +391,16 @@ class HeightFollowsWidthTest {
         runComposeSwingTest {
             val shortText = "Short"
             val longText = "A sentence with enough words to wrap at a fixed width. ".repeat(12)
-            var text by mutableStateOf(shortText)
+            lateinit var state: DocumentState
             setContent {
+                state = rememberDocumentState(shortText)
                 borderLayoutSlot(BorderLayout.NORTH)(200) {
                     Column(SwingModifier.placed().testTag("column")) {
                         if (html) {
-                            Label("<html>$text</html>", SwingModifier.fillMaxWidth().testTag("text"))
+                            Label("<html>${state.text}</html>", SwingModifier.fillMaxWidth().testTag("text"))
                         } else {
                             TextArea(
-                                text,
-                                {},
+                                state,
                                 SwingModifier.fillMaxWidth().testTag("text"),
                                 lineWrap = true,
                                 wrapStyleWord = true,
@@ -414,14 +415,14 @@ class HeightFollowsWidthTest {
             val initialHeight = leaf.height
             assertEquals(200, leaf.width)
 
-            text = longText
+            state.text = longText
             awaitIdle()
             val longExpected = nativeHeight(html, longText, leaf.width)
             assertTrue(longExpected > initialHeight)
             assertEquals(longExpected, leaf.height)
             assertEquals(leaf.height, after.y)
 
-            text = shortText
+            state.text = shortText
             awaitIdle()
             val shortExpected = nativeHeight(html, shortText, leaf.width)
             assertEquals(shortExpected, leaf.height)
