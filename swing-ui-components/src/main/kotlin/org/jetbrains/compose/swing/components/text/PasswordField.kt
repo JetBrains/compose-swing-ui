@@ -20,6 +20,7 @@ import org.jetbrains.compose.swing.node.declare
 import org.jetbrains.compose.swing.node.rememberMirrorState
 import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import java.nio.CharBuffer
@@ -333,7 +334,8 @@ private val PASSWORD_EDITS =
     )
 
 /** [TextFieldStyleScope] for PasswordField styles. No component state is supplied. */
-private val PasswordFieldKind =
+@SwingComponentLibraryApi
+public val PasswordFieldKind: SwingStyleKind<TextFieldStyleScope, Unit> =
     nestingStyleKind<TextFieldStyleScope, Unit>(
         { base, _ -> object : TextFieldStyleScope, ComponentStyleScope by base {} },
     ) {

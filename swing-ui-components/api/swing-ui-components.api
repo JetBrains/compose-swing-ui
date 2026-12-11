@@ -13,6 +13,14 @@ public final class org/jetbrains/compose/swing/components/ComponentsKt {
 	public static final fun Spinner (Ljava/util/List;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
 	public static final fun Spinner (Ljavax/swing/SpinnerModel;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;Ljava/lang/String;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
 	public static final fun Tray (Ljava/awt/Image;Lkotlin/jvm/functions/Function0;Ljava/lang/String;ZLkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
+	public static final fun getComboBoxKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getGlassPaneKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getLabelKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getLayerKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getProgressBarKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getSeparatorKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getSliderKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getSpinnerKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
 }
 
 public final class org/jetbrains/compose/swing/components/ComposableSingletons$TrayKt {
@@ -36,11 +44,18 @@ public final class org/jetbrains/compose/swing/components/button/ButtonComponent
 	public static final fun CheckBox (Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;Landroidx/compose/runtime/Composer;II)V
 	public static final fun RadioButton (Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;Landroidx/compose/runtime/Composer;II)V
 	public static final fun ToggleButton (Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;Landroidx/compose/runtime/Composer;II)V
+	public static final fun getButtonKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getCheckBoxKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getRadioButtonKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getToggleButtonKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
 }
 
 public final class org/jetbrains/compose/swing/components/desktop/DesktopComponentsKt {
 	public static final fun DesktopPane (Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;Lkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;II)V
 	public static final fun LayeredPane (Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;Lkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;II)V
+	public static final fun getDesktopPaneKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getInternalFrameKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getLayeredPaneKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
 	public static final fun rememberInternalFrameState (Ljava/awt/Rectangle;ZZLandroidx/compose/runtime/Composer;II)Lorg/jetbrains/compose/swing/components/desktop/InternalFrameState;
 }
 
@@ -143,6 +158,15 @@ public final class org/jetbrains/compose/swing/components/layout/LayoutComponent
 	public static synthetic fun animateScrollBy$default (Lorg/jetbrains/compose/swing/components/layout/ScrollState;IILorg/jetbrains/compose/swing/animation/core/AnimationSpec;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static final fun animateScrollTo (Lorg/jetbrains/compose/swing/components/layout/ScrollState;IILorg/jetbrains/compose/swing/animation/core/AnimationSpec;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun animateScrollTo$default (Lorg/jetbrains/compose/swing/components/layout/ScrollState;IILorg/jetbrains/compose/swing/animation/core/AnimationSpec;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static final fun getFillerKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getPanelKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getScrollBarKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getScrollPaneKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getSplitPaneKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getTabbedPaneKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getToolBarKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getToolBarSeparatorKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getViewportKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
 	public static final fun rememberScrollState (IILandroidx/compose/runtime/Composer;II)Lorg/jetbrains/compose/swing/components/layout/ScrollState;
 }
 
@@ -301,6 +325,11 @@ public final class org/jetbrains/compose/swing/components/menu/MenuComponentsKt 
 	public static final fun PopupMenu (Lorg/jetbrains/compose/swing/components/menu/PopupAnchor;ZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;I)V
 	public static final fun RadioButtonMenuGroup (ILkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;I)V
 	public static final fun RadioButtonMenuItem (Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;Ljavax/swing/KeyStroke;Landroidx/compose/runtime/Composer;II)V
+	public static final fun getCheckBoxMenuItemKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getMenuItemKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getMenuKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getMenuSeparatorKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getRadioButtonMenuItemKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
 	public static final fun popupAnchor (Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/components/menu/PopupAnchor;)Lorg/jetbrains/compose/swing/modifier/SwingModifier;
 	public static final fun rememberPopupAnchor (Landroidx/compose/runtime/Composer;I)Lorg/jetbrains/compose/swing/components/menu/PopupAnchor;
 }
@@ -411,6 +440,11 @@ public final class org/jetbrains/compose/swing/components/selection/SelectionCom
 	public static final fun Tree (Lkotlin/jvm/functions/Function0;Ljavax/swing/tree/TreeModel;Lorg/jetbrains/compose/swing/components/selection/TreeState;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;IZLjava/lang/Boolean;Ljava/lang/Integer;IILandroidx/compose/runtime/Composer;III)V
 	public static final fun column (Lorg/jetbrains/compose/swing/components/selection/TableScope;Ljava/lang/String;Ljava/lang/Class;Lkotlin/jvm/functions/Function2;ZLjava/util/Comparator;IILkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function1;)V
 	public static synthetic fun column$default (Lorg/jetbrains/compose/swing/components/selection/TableScope;Ljava/lang/String;Ljava/lang/Class;Lkotlin/jvm/functions/Function2;ZLjava/util/Comparator;IILkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public static final fun getListBoxKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getRadioGroupKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getTableHeaderKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getTableKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getTreeKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
 	public static final fun listItemRenderer (Lorg/jetbrains/compose/swing/modifier/SwingModifier;Ljavax/swing/ListCellRenderer;)Lorg/jetbrains/compose/swing/modifier/SwingModifier;
 	public static final fun rememberListItemRenderer (Lkotlin/reflect/KClass;Lkotlin/jvm/functions/Function4;Landroidx/compose/runtime/Composer;I)Ljavax/swing/ListCellRenderer;
 	public static final fun rememberListState (Ljava/util/Set;Landroidx/compose/runtime/Composer;II)Lorg/jetbrains/compose/swing/components/selection/ListState;
@@ -664,6 +698,12 @@ public final class org/jetbrains/compose/swing/components/text/TextComponentsKt 
 	public static final fun TextField (Lkotlin/jvm/functions/Function0;Lorg/jetbrains/compose/swing/components/text/DocumentState;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;IZLandroidx/compose/runtime/Composer;II)V
 	public static final fun TextField (Lorg/jetbrains/compose/swing/components/text/DocumentState;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;IZLandroidx/compose/runtime/Composer;II)V
 	public static final fun TextPane (Lorg/jetbrains/compose/swing/components/text/DocumentState;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;ZLandroidx/compose/runtime/Composer;II)V
+	public static final fun getEditorPaneKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getFormattedTextFieldKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getPasswordFieldKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getTextAreaKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getTextFieldKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
+	public static final fun getTextPaneKind ()Lorg/jetbrains/compose/swing/style/SwingStyleKind;
 	public static final fun rememberDocumentState (Ljava/lang/CharSequence;Ljava/lang/String;Landroidx/compose/runtime/Composer;II)Lorg/jetbrains/compose/swing/components/text/DocumentState;
 	public static final fun rememberDocumentState (Ljavax/swing/text/Document;Ljavax/swing/text/EditorKit;Landroidx/compose/runtime/Composer;II)Lorg/jetbrains/compose/swing/components/text/DocumentState;
 	public static final fun rememberDocumentState (Ljavax/swing/text/EditorKit;Ljava/lang/CharSequence;Landroidx/compose/runtime/Composer;II)Lorg/jetbrains/compose/swing/components/text/DocumentState;

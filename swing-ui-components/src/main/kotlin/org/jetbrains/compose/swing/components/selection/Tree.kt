@@ -20,6 +20,7 @@ import org.jetbrains.compose.swing.node.rememberMirrorState
 import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import javax.swing.JTree
@@ -484,7 +485,8 @@ public fun Tree(
 }
 
 /** [SwingComponentStyleScope] for Tree styles. No component state is supplied. */
-private val TreeKind =
+@SwingComponentLibraryApi
+public val TreeKind: SwingStyleKind<SwingComponentStyleScope, Unit> =
     nestingStyleKind<SwingComponentStyleScope, Unit>(
         { base, _ -> object : SwingComponentStyleScope, ComponentStyleScope by base {} },
     ) {

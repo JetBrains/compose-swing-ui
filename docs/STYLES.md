@@ -242,7 +242,12 @@ To give your own component a `style` parameter, pass it to `styleable` on the mo
 - `scope` builds the scope a style of this kind runs against. It receives a `NestedStyleProviderScope`; delegate to it, and `provide`, `currentValue` and `applyNestedStyle` are available in your scope;
 - `default` is the style applied before the caller's own. A kind that applies nested styles applies their keys there.
 
-Declare one kind per component kind, as a top-level `val`. The style applies after the caller's `modifier`, so it wins over a modifier element that sets the same property.
+For a Swing component the library already wraps, reuse its kind with `SwingComponentLibraryApi`.
+For example, `modifier.styleable(ButtonKind, style)` gives your own `JButton` the same
+`ButtonStyleScope` and nested `Buttons` styles as `Button`. For a kind that takes state, pass
+that state too, as in `modifier.styleable(CheckBoxKind, checked, style)`.
+
+For a new component kind, declare a top-level `val`. The style applies after the caller's `modifier`, so it wins over a modifier element that sets the same property.
 
 The component below applies two keys, a broad one that every component can apply and its own. `Everything` is a `NestedStyleKey` over `ComponentStyleScope`, and `Ratings` one over `RatingStyleScope`; [Nested styles](#nested-styles) explains them. A kind whose default only applies nested styles can also be declared with `nestingStyleKind` instead of the `SwingStyleKind` constructor.
 

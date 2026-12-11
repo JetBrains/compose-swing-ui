@@ -17,6 +17,7 @@ import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.style.ContainerStyleScope
 import org.jetbrains.compose.swing.style.NestedStyleProviderScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import java.awt.Component
@@ -208,7 +209,8 @@ private fun SwingModifier.declaredViewportBorder(border: Border?): SwingModifier
     if (border == null) this else property(ViewportBorderProperty, border)
 
 /** [ContainerStyleScope] for ScrollPane styles. No component state is supplied. */
-private val ScrollPaneKind =
+@SwingComponentLibraryApi
+public val ScrollPaneKind: SwingStyleKind<ContainerStyleScope, Unit> =
     nestingStyleKind<ContainerStyleScope, Unit>(
         { base, _ -> object : ContainerStyleScope, NestedStyleProviderScope by base {} },
     ) {

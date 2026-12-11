@@ -1,4 +1,7 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
+@file:JvmMultifileClass
+@file:JvmName("LayoutComponentsKt")
+
 package org.jetbrains.compose.swing.components.layout
 
 import androidx.compose.runtime.Composable
@@ -10,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.annotations.ScrollPaneCorner
+import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.components.style.ScrollBars
 import org.jetbrains.compose.swing.components.style.Viewports
 import org.jetbrains.compose.swing.layout.ChildPlacement
@@ -24,6 +28,7 @@ import org.jetbrains.compose.swing.style.ContainerStyleScope
 import org.jetbrains.compose.swing.style.NestedStyleProviderScope
 import org.jetbrains.compose.swing.style.SwingComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import java.awt.Component
@@ -533,7 +538,8 @@ private fun cornerRegion(
 ): String = "SwingModifier.corner($corner)"
 
 /** [ContainerStyleScope] for Viewport styles. No component state is supplied. */
-private val ViewportKind =
+@SwingComponentLibraryApi
+public val ViewportKind: SwingStyleKind<ContainerStyleScope, Unit> =
     nestingStyleKind<ContainerStyleScope, Unit>(
         { base, _ -> object : ContainerStyleScope, NestedStyleProviderScope by base {} },
     ) {
@@ -541,7 +547,8 @@ private val ViewportKind =
     }
 
 /** [SwingComponentStyleScope] for ScrollBar styles. No component state is supplied. */
-private val ScrollBarKind =
+@SwingComponentLibraryApi
+public val ScrollBarKind: SwingStyleKind<SwingComponentStyleScope, Unit> =
     nestingStyleKind<SwingComponentStyleScope, Unit>(
         { base, _ -> object : SwingComponentStyleScope, ComponentStyleScope by base {} },
     ) {

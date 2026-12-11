@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import org.jetbrains.annotations.Nls
 import org.jetbrains.compose.swing.annotations.ContentType
+import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.components.modifier.listener.hyperlinkListener
 import org.jetbrains.compose.swing.components.style.EditorPanes
 import org.jetbrains.compose.swing.components.style.TextPanes
@@ -16,6 +17,7 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import java.net.URL
@@ -260,13 +262,15 @@ public fun TextPane(
 }
 
 /** [TextStyleScope] for EditorPane styles. No component state is supplied. */
-private val EditorPaneKind =
+@SwingComponentLibraryApi
+public val EditorPaneKind: SwingStyleKind<TextStyleScope, Unit> =
     nestingStyleKind<TextStyleScope, Unit>({ base, _ -> object : TextStyleScope, ComponentStyleScope by base {} }) {
         applyNestedStyle(EditorPanes)
     }
 
 /** [TextStyleScope] for TextPane styles. No component state is supplied. */
-private val TextPaneKind =
+@SwingComponentLibraryApi
+public val TextPaneKind: SwingStyleKind<TextStyleScope, Unit> =
     nestingStyleKind<TextStyleScope, Unit>({ base, _ -> object : TextStyleScope, ComponentStyleScope by base {} }) {
         applyNestedStyle(TextPanes)
     }

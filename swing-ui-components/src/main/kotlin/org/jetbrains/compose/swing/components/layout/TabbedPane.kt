@@ -6,6 +6,7 @@ package org.jetbrains.compose.swing.components.layout
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.annotations.TabLayoutPolicy
 import org.jetbrains.compose.swing.annotations.TabPlacement
 import org.jetbrains.compose.swing.components.modifier.listener.changeListener
@@ -20,6 +21,7 @@ import org.jetbrains.compose.swing.node.runReportingUncaught
 import org.jetbrains.compose.swing.style.ContainerStyleScope
 import org.jetbrains.compose.swing.style.NestedStyleProviderScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import javax.swing.JTabbedPane
@@ -205,7 +207,8 @@ private fun settleSelection(
 }
 
 /** [ContainerStyleScope] for TabbedPane styles. No component state is supplied. */
-private val TabbedPaneKind =
+@SwingComponentLibraryApi
+public val TabbedPaneKind: SwingStyleKind<ContainerStyleScope, Unit> =
     nestingStyleKind<ContainerStyleScope, Unit>(
         { base, _ -> object : ContainerStyleScope, NestedStyleProviderScope by base {} },
     ) {

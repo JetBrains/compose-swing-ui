@@ -24,6 +24,7 @@ import org.jetbrains.compose.swing.node.declare
 import org.jetbrains.compose.swing.node.rememberMirrorState
 import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import java.util.Vector
@@ -280,7 +281,8 @@ private fun SwingModifier.declaredMaximumRowCount(maximumRowCount: Int?): SwingM
     if (maximumRowCount == null) this else property(MaximumRowCountProperty, maximumRowCount)
 
 /** [ComboBoxStyleScope] for ComboBox styles. No component state is supplied. */
-private val ComboBoxKind =
+@SwingComponentLibraryApi
+public val ComboBoxKind: SwingStyleKind<ComboBoxStyleScope, Unit> =
     nestingStyleKind<ComboBoxStyleScope, Unit>(
         { base, _ -> object : ComboBoxStyleScope, ComponentStyleScope by base {} },
     ) {

@@ -16,6 +16,7 @@ import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.rememberMirrorState
 import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import javax.swing.JTextField
@@ -169,7 +170,8 @@ public fun TextField(
 }
 
 /** [TextFieldStyleScope] for TextField styles. No component state is supplied. */
-private val TextFieldKind =
+@SwingComponentLibraryApi
+public val TextFieldKind: SwingStyleKind<TextFieldStyleScope, Unit> =
     nestingStyleKind<TextFieldStyleScope, Unit>(
         { base, _ -> object : TextFieldStyleScope, ComponentStyleScope by base {} },
     ) {
