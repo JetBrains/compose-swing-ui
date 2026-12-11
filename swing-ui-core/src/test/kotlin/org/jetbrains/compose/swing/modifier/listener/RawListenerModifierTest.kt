@@ -38,6 +38,8 @@ import java.awt.event.ComponentAdapter
 import java.awt.event.ContainerAdapter
 import java.awt.event.FocusAdapter
 import java.awt.event.HierarchyListener
+import java.awt.event.InputMethodEvent
+import java.awt.event.InputMethodListener
 import java.awt.event.ItemListener
 import java.awt.event.KeyAdapter
 import java.awt.event.MouseAdapter
@@ -221,6 +223,8 @@ class RawListenerModifierTest {
         assertDeclaredChainCarriedOnce { focusListener { } }
         assertDeclaredChainCarriedOnce { focusListener(onFocusGained = { }) }
         assertDeclaredChainCarriedOnce { hierarchyListener { } }
+        assertDeclaredChainCarriedOnce { inputMethodListener { } }
+        assertDeclaredChainCarriedOnce { inputMethodListener(onInputMethodTextChanged = { }) }
         assertDeclaredChainCarriedOnce { itemListener { } }
         assertDeclaredChainCarriedOnce { itemListener<JComboBox<String>> { } }
         assertDeclaredChainCarriedOnce { itemListener(JButton::class) { } }
@@ -257,6 +261,15 @@ class RawListenerModifierTest {
         assertDeclaredChainCarriedOnce { containerListener(object : ContainerAdapter() {}) }
         assertDeclaredChainCarriedOnce { focusListener(object : FocusAdapter() {}) }
         assertDeclaredChainCarriedOnce { hierarchyListener(HierarchyListener { }) }
+        assertDeclaredChainCarriedOnce {
+            inputMethodListener(
+                object : InputMethodListener {
+                    override fun inputMethodTextChanged(event: InputMethodEvent) = Unit
+
+                    override fun caretPositionChanged(event: InputMethodEvent) = Unit
+                },
+            )
+        }
         assertDeclaredChainCarriedOnce { itemListener(ItemListener { }) }
         assertDeclaredChainCarriedOnce { keyListener(object : KeyAdapter() {}) }
         assertDeclaredChainCarriedOnce { listener(ActionListener { }, registration) }
