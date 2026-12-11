@@ -10,9 +10,9 @@ import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 
-class StyleScopeReuseTest {
+class StyleKindScopeTest {
     @Test
-    fun anObservedRestyleKeepsTheKindScopeOfTheSameState() = runComposeSwingTest {
+    fun everyResolveBuildsTheKindScopeAgain() = runComposeSwingTest {
         val color = mutableStateOf("a")
         var scopesBuilt = 0
         val state = Any()
@@ -33,6 +33,6 @@ class StyleScopeReuseTest {
         color.value = "b"
         awaitIdle()
         onProbe("probe").assertProperty("b") { first }
-        assertEquals(built, scopesBuilt, "the same state instance keeps its scope; only a different one rebuilds it")
+        assertEquals(built + 1, scopesBuilt, "a restyle builds its scope again and keeps none between resolves")
     }
 }

@@ -59,6 +59,33 @@ class StyleAnimationInheritanceTest {
     }
 
     @Test
+    fun aFirstAnimatedRestyleStartsFromTheValueTheUnanimatedStyleApplied() = runComposeSwingTest {
+        var animated by mutableStateOf(false)
+        setContent {
+            Panel(style = {
+                if (animated) {
+                    animate(tween(RAMP_MILLIS, easing = LinearEasing)) { foreground(Color.RED) }
+                } else {
+                    foreground(Color.BLUE)
+                }
+            }) {
+                Label("inherited")
+            }
+        }
+        val label = onNodeOfType<JLabel>()
+        label.assertProperty(Color.BLUE) { foreground }
+        mainClock.autoAdvance = false
+        animated = true
+        mainClock.advanceTimeByFrame()
+        mainClock.advanceTimeBy((RAMP_MILLIS / 2).milliseconds)
+        val betweenBlueAndRed: Color.() -> Boolean = { red in 64..191 && blue in 64..191 }
+        label.assertProperty(true, "the panel animates from its blue, not from its default") {
+            parent.foreground.betweenBlueAndRed()
+        }
+        label.assertProperty(true, "the label inherits the panel's shown color") { foreground.betweenBlueAndRed() }
+    }
+
+    @Test
     fun aNonLocalAnimationKeepsTheExplicitLocalValuePublished() = runComposeSwingTest {
         var target by mutableStateOf(Color.GREEN)
         setContent {

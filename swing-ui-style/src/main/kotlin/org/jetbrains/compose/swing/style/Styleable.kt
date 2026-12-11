@@ -95,7 +95,7 @@ public fun <S : ComponentStyleScope> SwingModifier.styleable(
  * is experimental.
  *
  * @param kind builds the style scope and supplies the default style.
- * @param state the current input used to build the scope; a different instance rebuilds it.
+ * @param state the current input the scope is built over.
  * @param style the caller's style, applied after the kind's default.
  * @return this modifier followed by the style declaration.
  */

@@ -35,7 +35,7 @@ import org.jetbrains.compose.swing.util.fastForEachReversed
 /**
  * Collects one resolve of a style node's style into a [StyleCollection], one element per property, the last write of
  * a property winning, as in a modifier. Descriptor-backed properties come first, then custom elements, each group in
- * write order. One collector serves each style node's kind scope, one collect at a time.
+ * write order. Each resolve collects with a collector of its own.
  *
  * The order is the styles provided for [AllComponents], once per component, then the kind's default style, then
  * the caller's style, then each style local an ancestor provided that none of them set. The ancestors are the styled
@@ -67,15 +67,12 @@ internal class StyleCollector : NestedStyleProviderScope {
      *
      * @param node the consumer whose style is resolved.
      * @param element the declaration to collect for this resolve.
-     * @param reusable the [scope][StyleCollection.scope] of an earlier collect with this element's kind and state, or
-     *   `null`.
      * @param publishers the ancestors that provide styles, nearest first.
      * @param isFirstOfComponent whether no style of the component precedes [node].
      */
     fun collect(
         node: StyleNode,
         element: StyleElement<*, *>,
-        reusable: ComponentStyleScope?,
         publishers: List<StyleNode>,
         isFirstOfComponent: Boolean,
     ): StyleCollection {
@@ -89,12 +86,11 @@ internal class StyleCollector : NestedStyleProviderScope {
         try {
             this.isFirstOfComponent = isFirstOfComponent
             inherited.publishers = publishers
-            val scope = element.execute(reusable, this) { scopeFor(node) }
+            element.execute(this, scopeFor(node))
             // A component that declares no style keeps inheriting through Swing; it takes only AllComponents.
             if (element !== UnstyledComponent.element) {
                 inherited.applyLocals(node, result, result::declare)
             }
-            result.scope = scope
             return result
         } finally {
             this.node = null
@@ -221,8 +217,6 @@ internal class StyleCollector : NestedStyleProviderScope {
 
         override val nested = LinkedHashMap<NestedStyleKey<*>, MutableList<SwingStyle<ComponentStyleScope>>>()
 
-        override var scope: ComponentStyleScope? = null
-
         override val animations = LinkedHashMap<AnimationKey, AnimationSpecs>()
 
         /** Records [value] as the last value of its property, and its specs where an `animate` block writes it. */
@@ -268,7 +262,6 @@ internal class StyleCollector : NestedStyleProviderScope {
             locals.clear()
             nested.clear()
             animations.clear()
-            scope = null
         }
     }
 }
@@ -380,9 +373,6 @@ internal interface StyleCollection {
 
     /** The nested blocks in declaration order for each key. */
     val nested: Map<NestedStyleKey<*>, List<SwingStyle<ComponentStyleScope>>>
-
-    /** The scope of the node's kind and state this collect ran against. */
-    val scope: ComponentStyleScope?
 
     /**
      * The specs of the descriptors and elements an `animate` block wrote, the most recent animated write of each
