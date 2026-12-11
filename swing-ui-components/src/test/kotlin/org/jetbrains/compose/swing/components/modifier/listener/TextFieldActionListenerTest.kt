@@ -1,5 +1,5 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
-package org.jetbrains.compose.swing.components.modifier.interaction
+package org.jetbrains.compose.swing.components.modifier.listener
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -10,18 +10,14 @@ import org.jetbrains.compose.swing.assumeWindowBecomesFocused
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.text.TextField
 import org.jetbrains.compose.swing.components.text.rememberDocumentState
-import org.jetbrains.compose.swing.countTests
-import org.jetbrains.compose.swing.fixtures.components.modifier.interaction.OnAcceptFixture
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.interaction.FocusRequester
 import org.jetbrains.compose.swing.modifier.interaction.focusRequester
 import org.jetbrains.compose.swing.modifier.interaction.rememberFocusRequester
-import org.jetbrains.compose.swing.rawSwingTests
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.onWindowWithTitle
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.jetbrains.compose.swing.window.Window
-import org.junit.jupiter.api.TestFactory
 import javax.swing.JComponent
 import javax.swing.JFrame
 import javax.swing.JTextField
@@ -32,19 +28,19 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
- * Behavioral coverage for the value-accepted modifier: the field's action event runs the callback, the
+ * A text field with [actionListener]: the field's action event runs the callback, the
  * callback the latest composition declared is the one that runs, applications accumulate, and the
  * registration ends with the element.
  *
  * The key-binding case needs a field that actually holds the keyboard: the field's Enter action asks the
  * platform which text component is focused, so it runs only where the window system grants focus.
  */
-class OnAcceptModifierTest {
+class TextFieldActionListenerTest {
     @Test
     fun theFieldsActionEventRunsTheCallback() = runComposeSwingTest {
         var accepted = 0
         setContent {
-            TextField(state = rememberDocumentState("query"), modifier = SwingModifier.onAccept { accepted++ })
+            TextField(state = rememberDocumentState("query"), modifier = SwingModifier.actionListener { accepted++ })
         }
         val field = onNodeOfType<JTextField>().fetch()
 
@@ -58,7 +54,10 @@ class OnAcceptModifierTest {
         var ran: String? = null
         setContent {
             val current = declared
-            TextField(state = rememberDocumentState("query"), modifier = SwingModifier.onAccept { ran = current })
+            TextField(
+                state = rememberDocumentState("query"),
+                modifier = SwingModifier.actionListener { ran = current },
+            )
         }
         val field = onNodeOfType<JTextField>().fetch()
 
@@ -78,7 +77,7 @@ class OnAcceptModifierTest {
         setContent {
             TextField(
                 state = rememberDocumentState("query"),
-                modifier = SwingModifier.onAccept { first++ }.onAccept { second++ },
+                modifier = SwingModifier.actionListener { first++ }.actionListener { second++ },
             )
         }
         val field = onNodeOfType<JTextField>().fetch()
@@ -95,7 +94,7 @@ class OnAcceptModifierTest {
         setContent {
             TextField(
                 state = rememberDocumentState("query"),
-                modifier = if (attached) SwingModifier.onAccept { accepted++ } else SwingModifier,
+                modifier = if (attached) SwingModifier.actionListener { accepted++ } else SwingModifier,
             )
         }
         val field = onNodeOfType<JTextField>().fetch()
@@ -109,11 +108,11 @@ class OnAcceptModifierTest {
     }
 
     @Test
-    fun aNonTextFieldTargetIsRejectedNamingTheRequiredType() = runComposeSwingTest {
+    fun aTypedCallbackRejectsANonTextFieldTarget() = runComposeSwingTest {
         val error =
             assertFailsWith<IllegalStateException> {
                 setContent {
-                    Label("X", modifier = SwingModifier.onAccept { })
+                    Label("X", modifier = SwingModifier.actionListener<JTextField> { })
                 }
                 awaitIdle()
             }
@@ -131,15 +130,15 @@ class OnAcceptModifierTest {
             var accepted = 0
             lateinit var requester: FocusRequester
             setContent {
-                Window(onCloseRequest = {}, title = "on-accept-test") {
+                Window(onCloseRequest = {}, title = "text-field-action-test") {
                     requester = rememberFocusRequester()
                     TextField(
                         state = rememberDocumentState("query"),
-                        modifier = SwingModifier.focusRequester(requester).onAccept { accepted++ },
+                        modifier = SwingModifier.focusRequester(requester).actionListener { accepted++ },
                     )
                 }
             }
-            val window = onWindowWithTitle("on-accept-test")
+            val window = onWindowWithTitle("text-field-action-test")
             assumeWindowBecomesFocused(window.fetch<JFrame>())
             val field = window.onNodeWithText("query").fetch<JTextField>()
             requester.requestFocus()
@@ -158,10 +157,4 @@ class OnAcceptModifierTest {
         val action = checkNotNull(actionMap.get(actionKey)) { "the Enter binding must resolve to an action" }
         action.actionPerformed(null)
     }
-
-    @TestFactory
-    fun onAcceptRawSwing() = OnAcceptFixture.rawSwingTests()
-
-    @TestFactory
-    fun onAcceptCounts() = OnAcceptFixture.countTests()
 }

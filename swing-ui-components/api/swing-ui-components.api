@@ -330,7 +330,6 @@ public final class org/jetbrains/compose/swing/components/modifier/interaction/I
 	public static synthetic fun defaultButton$default (Lorg/jetbrains/compose/swing/modifier/SwingModifier;ZILjava/lang/Object;)Lorg/jetbrains/compose/swing/modifier/SwingModifier;
 	public static final fun documentFilter (Lorg/jetbrains/compose/swing/modifier/SwingModifier;Ljavax/swing/text/DocumentFilter;)Lorg/jetbrains/compose/swing/modifier/SwingModifier;
 	public static final fun navigationFilter (Lorg/jetbrains/compose/swing/modifier/SwingModifier;Ljavax/swing/text/NavigationFilter;)Lorg/jetbrains/compose/swing/modifier/SwingModifier;
-	public static final fun onAccept (Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lkotlin/jvm/functions/Function0;)Lorg/jetbrains/compose/swing/modifier/SwingModifier;
 }
 
 public final class org/jetbrains/compose/swing/components/modifier/listener/ListenerModifierKt {

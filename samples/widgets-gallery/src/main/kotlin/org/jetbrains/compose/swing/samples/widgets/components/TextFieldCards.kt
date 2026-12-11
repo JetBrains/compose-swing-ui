@@ -10,7 +10,7 @@ import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.modifier.interaction.documentFilter
-import org.jetbrains.compose.swing.components.modifier.interaction.onAccept
+import org.jetbrains.compose.swing.components.modifier.listener.actionListener
 import org.jetbrains.compose.swing.components.text.TextField
 import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.layout.ColumnScope
@@ -40,14 +40,14 @@ internal fun ColumnScope.DigitsOnlyCard() {
 
 @Composable
 internal fun ColumnScope.AcceptCard() {
-    ExampleCard("onAccept (Enter commits a field)") {
+    ExampleCard("actionListener (Enter commits a field)") {
         val typed = rememberDocumentState("Type, then press Enter")
         var committed by remember { mutableStateOf("nothing yet") }
         Panel {
             Label("Command:")
             TextField(
                 state = typed,
-                modifier = SwingModifier.onAccept { committed = typed.text.toString() },
+                modifier = SwingModifier.actionListener { committed = typed.text.toString() },
                 columns = 24,
             )
         }

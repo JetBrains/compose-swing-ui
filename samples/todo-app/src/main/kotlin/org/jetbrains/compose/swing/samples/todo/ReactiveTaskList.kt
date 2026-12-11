@@ -21,7 +21,7 @@ import org.jetbrains.compose.swing.components.button.CheckBox
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.layout.ScrollPane
-import org.jetbrains.compose.swing.components.modifier.interaction.onAccept
+import org.jetbrains.compose.swing.components.modifier.listener.actionListener
 import org.jetbrains.compose.swing.components.text.TextField
 import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.layout.Alignment
@@ -100,7 +100,7 @@ private fun ColumnScope.AddTaskRow(onAdd: (String) -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(ROW_GAP), verticalAlignment = Alignment.CenterVertically) {
             TextField(
                 state = draft,
-                modifier = SwingModifier.onAccept { commit() },
+                modifier = SwingModifier.actionListener { commit() },
                 style = { accessibleName("New task") },
                 columns = 28,
             )
