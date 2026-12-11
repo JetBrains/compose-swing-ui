@@ -61,6 +61,10 @@ public fun EditorPane(
     @ContentType contentType: String = "text/plain",
     baseUrl: URL? = null,
 ) {
+    // The kit is held across recompositions so the pane can tell the one it already has from a new one:
+    // the registry clones per call, and a pane asked for its content type answers with what its kit calls
+    // itself, which need not be the type it was registered under - `application/rtf` reports `text/rtf`.
+    val kit = remember(contentType) { editorKitFor(contentType) }
     RenderedPaneNode(
         markup = markup,
         modifier =
@@ -68,7 +72,54 @@ public fun EditorPane(
                 if (event.eventType == HyperlinkEvent.EventType.ACTIVATED) onLinkActivate(event.description)
             },
         style = style,
-        contentType = contentType,
+        kit = kit,
+        baseUrl = baseUrl,
+    )
+}
+
+/**
+ * Rendered markup: [markup] is source written in [kit]'s language, and the `JEditorPane` renders
+ * it through [kit]. Reach for this over the [contentType][EditorPane] overload when the kit is
+ * configured - a style sheet of your own, a custom parser, or a kit class the registry does not name.
+ *
+ * The pane renders and does not report: it holds no text the caller does not declare, and the user
+ * cannot type into it. To let the user author rich text, drive a pane with a [DocumentState] through
+ * the [state][EditorPane] overload, which owns the document and reports what is typed into it.
+ *
+ * Keep [kit] stable across recompositions (for example in a `remember`): switching to a different
+ * [EditorKit] instance installs the new kit on the pane and replaces its document with the new kit's
+ * default document.
+ *
+ * A link the user activates is reported to [onLinkActivate] as the raw `href`, and nothing is opened -
+ * where the link leads is the caller's to decide. [baseUrl] resolves relative references in HTML
+ * markup.
+ *
+ * @param markup the source, written in [kit]'s language, the pane renders
+ * @param onLinkActivate callback invoked with the raw `href` of a link the user activates
+ * @param kit the editor kit that parses and renders [markup]
+ * @param modifier the [SwingModifier] applied to the underlying component
+ * @param style the [SwingStyle] applied to the underlying component
+ * @param baseUrl the location relative references in HTML [markup] resolve against; `null` by default
+ * @see EditorPane the [DocumentState]-driven overload, for text the user authors
+ * @see javax.swing.JEditorPane
+ */
+@Composable
+public fun EditorPane(
+    markup: @Nls String,
+    onLinkActivate: (String) -> Unit,
+    kit: EditorKit,
+    modifier: SwingModifier = SwingModifier,
+    style: SwingStyle<TextStyleScope> = SwingStyle,
+    baseUrl: URL? = null,
+) {
+    RenderedPaneNode(
+        markup = markup,
+        modifier =
+            modifier.hyperlinkListener { event ->
+                if (event.eventType == HyperlinkEvent.EventType.ACTIVATED) onLinkActivate(event.description)
+            },
+        style = style,
+        kit = kit,
         baseUrl = baseUrl,
     )
 }
@@ -85,13 +136,9 @@ private inline fun RenderedPaneNode(
     markup: @Nls String,
     modifier: SwingModifier,
     style: SwingStyle<TextStyleScope>,
-    @ContentType contentType: String,
+    kit: EditorKit,
     baseUrl: URL?,
 ) {
-    // The kit is held across recompositions so the pane can tell the one it already has from a new one:
-    // the registry clones per call, and a pane asked for its content type answers with what its kit calls
-    // itself, which need not be the type it was registered under - `application/rtf` reports `text/rtf`.
-    val kit = remember(contentType) { editorKitFor(contentType) }
     SwingNode(
         factory = { JEditorPane() },
         modifier = modifier.styleable(EditorPaneKind, style),
@@ -103,9 +150,11 @@ private inline fun RenderedPaneNode(
                 // Installing a kit brings its own empty document with it, so the base and the source are
                 // written into whichever document the pane is left holding. The three are pushed together
                 // for that reason: a change to any one of them re-renders all three.
-                if (this.editorKit !== source.kit) this.editorKit = source.kit
-                (document as? HTMLDocument)?.base = source.baseUrl
-                this.text = source.markup
+                report {
+                    if (this.editorKit !== source.kit) this.editorKit = source.kit
+                    (document as? HTMLDocument)?.base = source.baseUrl
+                    this.text = source.markup
+                }
             }
         },
     )

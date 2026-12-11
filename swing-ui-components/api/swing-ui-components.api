@@ -625,6 +625,7 @@ public final class org/jetbrains/compose/swing/components/text/DocumentEditScope
 public final class org/jetbrains/compose/swing/components/text/DocumentState : androidx/compose/runtime/RememberObserver {
 	public static final field $stable I
 	public final fun edit (Lkotlin/jvm/functions/Function1;)V
+	public final fun editDocument (Lkotlin/jvm/functions/Function2;)V
 	public final fun getCanRedo ()Z
 	public final fun getCanUndo ()Z
 	public final fun getSelection-k4IjzbE ()J
@@ -633,6 +634,7 @@ public final class org/jetbrains/compose/swing/components/text/DocumentState : a
 	public fun onForgotten ()V
 	public fun onRemembered ()V
 	public final fun redo ()V
+	public final fun replaceSource (Ljava/lang/CharSequence;)V
 	public final fun setSelection-gEniQAQ (J)V
 	public final fun setText (Ljava/lang/CharSequence;)V
 	public final fun undo ()V
@@ -647,6 +649,7 @@ public final class org/jetbrains/compose/swing/components/text/FormattedValueSta
 }
 
 public final class org/jetbrains/compose/swing/components/text/TextComponentsKt {
+	public static final fun EditorPane (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Ljavax/swing/text/EditorKit;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;Ljava/net/URL;Landroidx/compose/runtime/Composer;II)V
 	public static final fun EditorPane (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;Ljava/lang/String;Ljava/net/URL;Landroidx/compose/runtime/Composer;II)V
 	public static final fun EditorPane (Lorg/jetbrains/compose/swing/components/text/DocumentState;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;ZLandroidx/compose/runtime/Composer;II)V
 	public static final fun FormattedTextField (Ljava/lang/Object;Lkotlin/jvm/functions/Function1;Lorg/jetbrains/compose/swing/modifier/SwingModifier;Lorg/jetbrains/compose/swing/style/SwingStyle;Ljavax/swing/JFormattedTextField$AbstractFormatterFactory;Lkotlin/jvm/functions/Function1;IIZLandroidx/compose/runtime/Composer;II)V

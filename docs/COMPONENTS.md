@@ -838,6 +838,15 @@ Create it with `rememberDocumentState(initialText)`, or `rememberDocumentState(d
 
 A `contentType` names the language the document is written in, and the editor kit registered for it both builds the document and reads `initialText` as source: `"text/html"` gives an `HTMLDocument` holding parsed markup, `"text/rtf"` the styled model a `TextPane` requires, and the default `"text/plain"` a plain document holding the text as characters. An `EditorPane` renders the state through that same kit. Pass `kit` instead when the kit is configured - a style sheet of your own, a custom parser - or alongside `document` to name the language of a document you are adopting.
 
+For read-only content, pass the source and a remembered editor kit to
+`EditorPane(markup, onLinkActivate, kit)`. Changing the markup reparses it in the same document.
+Changing the kit installs a new document.
+
+For editable content, `state.replaceSource(markup)` parses the source through the state’s kit,
+keeps the document and moves the caret to the start. A failed read leaves the document empty.
+Use `state.text` for literal characters. To change attributes or perform other document operations,
+use `state.editDocument { document, kit -> … }`. Each call groups its changes into one undo step.
+
 ```kotlin
 val report = rememberDocumentState("<h1>Report</h1><p>Q3 was <b>strong</b>.</p>", contentType = "text/html")
 EditorPane(state = report, editable = false)

@@ -17,11 +17,13 @@ import org.jetbrains.compose.swing.annotations.ContentType
 import org.jetbrains.compose.swing.components.modifier.binding
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import java.beans.PropertyChangeListener
+import java.io.IOException
 import java.io.StringReader
 import javax.swing.JEditorPane
 import javax.swing.event.CaretListener
 import javax.swing.event.DocumentListener
 import javax.swing.event.UndoableEditEvent
+import javax.swing.text.BadLocationException
 import javax.swing.text.Document
 import javax.swing.text.EditorKit
 import javax.swing.text.JTextComponent
@@ -52,6 +54,12 @@ public class DocumentState internal constructor(
     // named for it and the bound component's own kit renders it.
     internal val editorKit: EditorKit? = null,
 ) : RememberObserver {
+    // Parse before installing listeners so the initial content stays out of the undo history.
+    internal constructor(
+        kit: EditorKit,
+        initialText: CharSequence,
+    ) : this(kit.createDefaultDocument().apply { readSource(kit, initialText) }, kit)
+
     // Bumped by [documentListener] on every insert/remove/attribute change. [text], [canUndo] and
     // [canRedo] are not mirrored into snapshot state: each reads the document on demand, and its getter
     // first reads this counter to register the snapshot subscription. Mirroring [text] instead would
@@ -193,6 +201,40 @@ public class DocumentState internal constructor(
     }
 
     /**
+     * Runs [block] directly against the underlying [Document] and the state's [EditorKit] (or
+     * `null` when no kit was given) as one compound, undoable edit.
+     *
+     * Use this for operations such as changing attributes on a `StyledDocument`. Document events
+     * notify snapshot readers as they do for [edit]. To parse new source, use [replaceSource].
+     *
+     * @param block the changes to record together. Later changes through a retained document
+     *   reference belong to separate edits.
+     * @see javax.swing.undo.CompoundEdit
+     */
+    public fun editDocument(block: (document: Document, kit: EditorKit?) -> Unit) {
+        recordAsOneEdit { block(document, editorKit) }
+    }
+
+    /**
+     * Replaces the document's content by reading [source] through the state's [EditorKit] (or
+     * writing the characters directly when no kit was given).
+     *
+     * The caret moves to the start. Document listeners receive the individual changes and snapshot
+     * readers see the new content. One [undo] restores the previous content. If the kit reports
+     * an [IOException] or [BadLocationException] while reading, the document is left empty.
+     *
+     * @param source the new content, written in the kit's language.
+     * @see javax.swing.text.EditorKit.read
+     */
+    public fun replaceSource(source: @Nls CharSequence) {
+        recordAsOneEdit {
+            if (document.length > 0) document.remove(0, document.length)
+            document.readSource(editorKit, source)
+        }
+        selection = TextRange(0, 0)
+    }
+
+    /**
      * Reverts the most recent edit, if any.
      *
      * @see javax.swing.undo.UndoManager.undo
@@ -225,9 +267,8 @@ public class DocumentState internal constructor(
             if (outer == null) {
                 pendingCompoundEdit = null
                 compound.end()
-                // A block that made no document change produces an empty compound edit worth nothing to
-                // undo; only record one that actually holds edits.
-                if (compound.canUndo()) undoManager.addEdit(compound)
+                // Even an empty compound can undo. Adding it would discard the redo history.
+                if (compound.isSignificant) undoManager.addEdit(compound)
             }
         }
     }
@@ -276,7 +317,9 @@ public class DocumentState internal constructor(
         document.removeUndoableEditListener(undoManager)
     }
 
-    override fun onAbandoned(): Unit = onForgotten()
+    override fun onAbandoned() {
+        onForgotten()
+    }
 }
 
 /**
@@ -301,7 +344,7 @@ internal fun SwingModifier.documentStateBinding(state: DocumentState): SwingModi
  * result being what source that legitimately renders to nothing produces too.
  *
  * A later change to [initialText] neither recreates nor mutates the state; drive the field afterwards
- * through the returned state's [DocumentState.text], [DocumentState.edit] and related members. A later
+ * through [DocumentState.replaceSource] for markup or [DocumentState.text] for characters. A later
  * change to [contentType] builds a new state in the new language, seeded from [initialText] as it
  * reads on that pass.
  *
@@ -314,7 +357,7 @@ internal fun SwingModifier.documentStateBinding(state: DocumentState): SwingModi
 public fun rememberDocumentState(
     initialText: @Nls CharSequence = "",
     @ContentType contentType: String = "text/plain",
-): DocumentState = remember(contentType) { documentStateOver(editorKitFor(contentType), initialText) }
+): DocumentState = remember(contentType) { DocumentState(editorKitFor(contentType), initialText) }
 
 /**
  * Creates and remembers a [DocumentState] over a fresh document built by [kit] and seeded by reading
@@ -334,7 +377,7 @@ public fun rememberDocumentState(
 public fun rememberDocumentState(
     kit: EditorKit,
     initialText: @Nls CharSequence = "",
-): DocumentState = remember(kit) { documentStateOver(kit, initialText) }
+): DocumentState = remember(kit) { DocumentState(kit, initialText) }
 
 /**
  * Creates and remembers a [DocumentState] over an existing [document], leaving its current content in
@@ -380,15 +423,24 @@ internal fun editorKitFor(
     }
 }
 
-// Builds the document [kit] creates for its own language and fills it by reading [initialText] through
-// that kit, so source arrives parsed rather than as the characters that spell it.
-private fun documentStateOver(
-    kit: EditorKit,
-    initialText: CharSequence,
-): DocumentState {
-    val document = kit.createDefaultDocument()
-    if (initialText.isNotEmpty()) kit.read(StringReader(initialText.toString()), document, 0)
-    return DocumentState(document, kit)
+// A kit can insert a prefix before it rejects the source. Initial and subsequent reads both start
+// with an empty document and discard any partial content on failure.
+private fun Document.readSource(
+    kit: EditorKit?,
+    source: CharSequence,
+) {
+    if (source.isEmpty()) return
+    if (kit == null) {
+        insertString(0, source.toString(), null)
+        return
+    }
+    try {
+        kit.read(StringReader(source.toString()), this, 0)
+    } catch (_: IOException) {
+        remove(0, length)
+    } catch (_: BadLocationException) {
+        remove(0, length)
+    }
 }
 
 // Reads the whole document text through a reusable Segment, avoiding a defensive copy on the read path.
