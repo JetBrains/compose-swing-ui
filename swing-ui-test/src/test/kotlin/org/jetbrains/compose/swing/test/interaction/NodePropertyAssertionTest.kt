@@ -5,6 +5,7 @@ import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.style.preferredSize
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
@@ -49,7 +50,7 @@ class NodePropertyAssertionTest {
 
     @Test
     fun aMismatchAppendsTheCallersMessage() = runComposeSwingTest {
-        setContent { TextField(value = "typed", onValueChange = { }, columns = 4) }
+        setContent { TextField(state = rememberDocumentState("typed"), columns = 4) }
 
         val failure =
             assertFailsWith<AssertionError> {

@@ -74,7 +74,11 @@ public object TextAreaFixture : ComposableFixture<TextAreaParameters, JTextArea>
             tabSize = parameters.tabSize,
         )
 
-    /** Composes a [TextArea] showing [value], reporting edits to [onValueChange], with the given settings. */
+    /**
+     * Composes a [TextArea] showing [value], reporting edits to [onValueChange], with the given settings.
+     * Covers the deprecated value form while it is supported.
+     */
+    @Suppress("DEPRECATION")
     @Composable
     public fun Content(
         value: String,

@@ -4,6 +4,7 @@ package org.jetbrains.compose.swing.fixtures.components.modifier.interaction
 import androidx.compose.runtime.Composable
 import org.jetbrains.compose.swing.components.modifier.interaction.navigationFilter
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.fixtures.ComposableFixture
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import javax.swing.JTextField
@@ -46,9 +47,9 @@ public object NavigationFilterFixture : ComposableFixture<NavigationFilterParame
     /** Composes a [TextField] showing the shared text with [filter] declared on it. */
     @Composable
     public fun Content(filter: NavigationFilter?) {
+        val state = rememberDocumentState(TEXT)
         TextField(
-            value = TEXT,
-            onValueChange = {},
+            state = state,
             modifier = SwingModifier.navigationFilter(filter),
         )
     }

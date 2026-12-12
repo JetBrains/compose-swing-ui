@@ -6,6 +6,7 @@ import org.jetbrains.compose.swing.components.modifier.interaction.defaultButton
 import org.jetbrains.compose.swing.components.style.caret
 import org.jetbrains.compose.swing.components.style.displayedMnemonicIndex
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.DirectWrite
 import org.jetbrains.compose.swing.modifier.Restoration
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -67,7 +68,7 @@ class DirectWriteListenerTest {
         private fun caretWrite() = DirectWrite(
             "caret",
             failingProperty = "caret",
-            mount = { TextField(value = "", onValueChange = {}, modifier = it) },
+            mount = { TextField(state = rememberDocumentState(""), modifier = it) },
             writes =
                 List(3) { DefaultCaret() }.map { installed ->
                     SwingModifier.styleable(TestTextNodeKind) { caret(installed) } to

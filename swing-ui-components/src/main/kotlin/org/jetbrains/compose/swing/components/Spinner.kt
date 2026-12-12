@@ -23,6 +23,7 @@ import org.jetbrains.compose.swing.setContent
 import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import java.awt.BorderLayout
@@ -672,7 +673,8 @@ private class SpinnerComponent(
 }
 
 /** [SwingComponentStyleScope] for Spinner styles. No component state is supplied. */
-private val SpinnerKind =
+@SwingComponentLibraryApi
+public val SpinnerKind: SwingStyleKind<SwingComponentStyleScope, Unit> =
     nestingStyleKind<SwingComponentStyleScope, Unit>(
         { base, _ -> object : SwingComponentStyleScope, ComponentStyleScope by base {} },
     ) {

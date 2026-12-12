@@ -6,6 +6,7 @@ package org.jetbrains.compose.swing.components.layout
 
 import androidx.compose.runtime.Composable
 import org.jetbrains.compose.swing.annotations.SplitOrientation
+import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.components.style.SplitPanes
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -17,6 +18,7 @@ import org.jetbrains.compose.swing.node.rememberMirrorState
 import org.jetbrains.compose.swing.style.ContainerStyleScope
 import org.jetbrains.compose.swing.style.NestedStyleProviderScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import javax.swing.JSplitPane
@@ -194,7 +196,8 @@ private fun SwingModifier.declaredPaneProperties(
 }
 
 /** [ContainerStyleScope] for SplitPane styles. No component state is supplied. */
-private val SplitPaneKind =
+@SwingComponentLibraryApi
+public val SplitPaneKind: SwingStyleKind<ContainerStyleScope, Unit> =
     nestingStyleKind<ContainerStyleScope, Unit>(
         { base, _ -> object : ContainerStyleScope, NestedStyleProviderScope by base {} },
     ) {

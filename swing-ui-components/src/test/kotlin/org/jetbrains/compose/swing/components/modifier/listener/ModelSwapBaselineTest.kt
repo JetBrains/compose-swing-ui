@@ -90,6 +90,8 @@ class ModelSwapBaselineTest {
         assertEquals(setOf(0), jTable.selectedModelRows(), "a later declaration lands on it too")
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun textIsMeasuredAgainstTheDocumentTheComponentWasGiven() = runComposeSwingTest {
         var declared by mutableStateOf("first")

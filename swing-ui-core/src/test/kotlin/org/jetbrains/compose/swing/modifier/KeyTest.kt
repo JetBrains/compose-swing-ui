@@ -5,7 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.Label
-import org.jetbrains.compose.swing.components.text.TextField
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.fixtures.modifier.KeyFixture
 import org.jetbrains.compose.swing.modifier.appearance.clientProperty
@@ -233,9 +232,8 @@ class KeyTest {
         val caret = CountingCaret()
         var token by mutableStateOf(0)
         setContent {
-            TextField(
-                value = "text",
-                onValueChange = {},
+            SwingNode(
+                factory = { JTextField("text") },
                 modifier = SwingModifier.key(token).then(CaretElement(caret)),
             )
         }

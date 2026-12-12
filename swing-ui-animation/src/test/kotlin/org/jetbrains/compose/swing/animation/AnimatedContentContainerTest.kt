@@ -11,6 +11,7 @@ import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.layout.Column
 import org.jetbrains.compose.swing.foundation.layout.Row
 import org.jetbrains.compose.swing.foundation.layout.zIndex
@@ -321,12 +322,12 @@ class AnimatedContentContainerTest {
             setContent {
                 Window(onCloseRequest = {}, title = FOCUS_WINDOW) {
                     Panel(PanelLayout.Flow()) {
-                        TextField("", onValueChange = {}, modifier = SwingModifier.testTag("before"))
+                        TextField(state = rememberDocumentState(""), modifier = SwingModifier.testTag("before"))
                         AnimatedContent(
                             targetState = state,
                             transitionSpec = { fadeIn(tween(1600)) togetherWith fadeOut(tween(1600)) },
                         ) {
-                            TextField("", onValueChange = {}, modifier = SwingModifier.testTag("field $it"))
+                            TextField(state = rememberDocumentState(""), modifier = SwingModifier.testTag("field $it"))
                         }
                     }
                 }

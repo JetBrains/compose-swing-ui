@@ -3,11 +3,12 @@ package org.jetbrains.compose.swing.test.interaction
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.Slider
 import org.jetbrains.compose.swing.components.button.Button
+import org.jetbrains.compose.swing.components.text.DocumentState
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.listener.mouseListener
 import org.jetbrains.compose.swing.modifier.listener.mouseMotionListener
@@ -229,12 +230,15 @@ class NodeInputEventTest {
 
     @Test
     fun typingInsertsCharactersThroughTheEditor() = runComposeSwingTest {
-        var text by mutableStateOf("")
-        setContent { TextField(value = text, onValueChange = { text = it }, columns = 10) }
+        lateinit var document: DocumentState
+        setContent {
+            document = rememberDocumentState("")
+            TextField(state = document, columns = 10)
+        }
 
         onNodeOfType<JTextField>().performTyping("Hi!")
 
-        assertEquals("Hi!", text, "each typed character reaches the editor and is reported")
+        assertEquals("Hi!", document.text.toString(), "each typed character reaches the document")
     }
 
     @Test

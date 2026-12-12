@@ -307,17 +307,13 @@ class CatalogComponentListenerModifierTest {
         @JvmStatic
         fun documentListenerOverloads(): List<Named<@Composable (DocumentListener) -> Unit>> = listOf(
             Named.of<@Composable (DocumentListener) -> Unit>("TextField") {
-                TextField("hi", onValueChange = {}, modifier = SwingModifier.documentListener(it))
+                TextField(state = rememberDocumentState("hi"), modifier = SwingModifier.documentListener(it))
             },
             Named.of<@Composable (DocumentListener) -> Unit>("TextArea") {
-                TextArea("hi", onValueChange = {}, modifier = SwingModifier.documentListener(it))
+                TextArea(state = rememberDocumentState("hi"), modifier = SwingModifier.documentListener(it))
             },
             Named.of<@Composable (DocumentListener) -> Unit>("PasswordField") {
-                PasswordField(
-                    value = charArrayOf('a'),
-                    onValueChange = {},
-                    modifier = SwingModifier.documentListener(it),
-                )
+                PasswordField(state = rememberDocumentState("a"), modifier = SwingModifier.documentListener(it))
             },
             Named.of<@Composable (DocumentListener) -> Unit>("TextPane") {
                 TextPane(

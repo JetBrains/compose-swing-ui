@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.style.font
@@ -221,6 +222,7 @@ class RowColumnReactivityTest {
                     state = rememberWindowState(size = Dimension(MAIN_EXTENT, CROSS_EXTENT)),
                     title = BASELINE_WINDOW_TITLE,
                 ) {
+                    val fieldState = rememberDocumentState("Text field")
                     Row(verticalAlignment = Alignment.Bottom) {
                         Label(
                             text = "Label:",
@@ -230,8 +232,7 @@ class RowColumnReactivityTest {
                             style = { font(Font(Font.SANS_SERIF, Font.PLAIN, 12)) },
                         )
                         TextField(
-                            value = "Text field",
-                            onValueChange = {},
+                            state = fieldState,
                             modifier = SwingModifier.alignByBaseline(),
                             style = { font(Font(Font.SANS_SERIF, Font.PLAIN, fontSize)) },
                             columns = 12,

@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.button.CheckBox
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.Canvas
 import org.jetbrains.compose.swing.foundation.graphics.Brush
 import org.jetbrains.compose.swing.foundation.graphics.RectangleShape
@@ -136,10 +137,10 @@ private fun ColumnScope.PlacementPreview(values: PlacementValues) {
 
 @Composable
 private fun PlacementControls() {
-    var text by remember { mutableStateOf("Select this text") }
+    val fieldState = rememberDocumentState("Select this text")
     var presses by remember { mutableIntStateOf(0) }
     Column(verticalArrangement = Arrangement.spacedBy(6)) {
-        TextField(text, { text = it }, SwingModifier.testTag(PLACEMENT_FIELD_TAG), columns = 10)
+        TextField(fieldState, SwingModifier.testTag(PLACEMENT_FIELD_TAG), columns = 10)
         val label = if (presses == 0) "Press me" else "Pressed $presses"
         Button(label, { presses++ }, SwingModifier.testTag(PLACEMENT_BUTTON_TAG))
     }

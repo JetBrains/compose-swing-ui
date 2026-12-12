@@ -4,6 +4,7 @@ package org.jetbrains.compose.swing.components.modifier.accessibility
 import org.jetbrains.compose.swing.assertDeclaredChainCarriedOnce
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.fixtures.components.modifier.accessibility.LabelForFixture
 import org.jetbrains.compose.swing.fixtures.components.modifier.accessibility.LabelTargetFixture
@@ -24,7 +25,7 @@ class AccessibilityModifierTest {
         setContent {
             val usernameField = rememberLabelTarget()
             Label("Name", modifier = SwingModifier.labelFor(usernameField))
-            TextField("", onValueChange = {}, modifier = SwingModifier.labelTarget(usernameField))
+            TextField(state = rememberDocumentState(""), modifier = SwingModifier.labelTarget(usernameField))
         }
         awaitIdle()
         assertSame(
@@ -39,7 +40,7 @@ class AccessibilityModifierTest {
         setContent {
             val usernameField = rememberLabelTarget()
             // The target is declared before its label; the pairing still resolves once both attach.
-            TextField("", onValueChange = {}, modifier = SwingModifier.labelTarget(usernameField))
+            TextField(state = rememberDocumentState(""), modifier = SwingModifier.labelTarget(usernameField))
             Label("Name", modifier = SwingModifier.labelFor(usernameField))
         }
         awaitIdle()
@@ -58,7 +59,7 @@ class AccessibilityModifierTest {
             // The middle label captions the field and is itself the outer label's captioned target.
             Label("Section", modifier = SwingModifier.labelFor(caption))
             Label("Name", modifier = SwingModifier.labelFor(field).labelTarget(caption))
-            TextField("", onValueChange = {}, modifier = SwingModifier.labelTarget(field))
+            TextField(state = rememberDocumentState(""), modifier = SwingModifier.labelTarget(field))
         }
         awaitIdle()
         val name = onNodeWithText("Name").fetch<JLabel>()

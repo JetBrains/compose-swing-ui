@@ -19,6 +19,7 @@ import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.layout.Box
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
@@ -334,15 +335,15 @@ class AnimatedVisibilitySwingTest {
             setContent {
                 Window(onCloseRequest = {}, title = "exit-focus") {
                     Panel(PanelLayout.Flow()) {
-                        TextField("", onValueChange = {}, modifier = SwingModifier.testTag("before"))
+                        TextField(state = rememberDocumentState(""), modifier = SwingModifier.testTag("before"))
                         AnimatedVisibility(
                             visible = visible,
                             enter = EnterTransition.None,
                             exit = fadeOut(animationSpec = tween(160)),
                         ) {
-                            TextField("", onValueChange = {}, modifier = SwingModifier.testTag("inside"))
+                            TextField(state = rememberDocumentState(""), modifier = SwingModifier.testTag("inside"))
                         }
-                        TextField("", onValueChange = {}, modifier = SwingModifier.testTag("after"))
+                        TextField(state = rememberDocumentState(""), modifier = SwingModifier.testTag("after"))
                     }
                 }
             }
@@ -380,8 +381,8 @@ class AnimatedVisibilitySwingTest {
                             enter = fadeIn(animationSpec = tween(1600)),
                             exit = fadeOut(animationSpec = tween(1600)),
                         ) {
-                            TextField("", onValueChange = {}, modifier = SwingModifier.testTag("a"))
-                            TextField("", onValueChange = {}, modifier = SwingModifier.testTag("b"))
+                            TextField(state = rememberDocumentState(""), modifier = SwingModifier.testTag("a"))
+                            TextField(state = rememberDocumentState(""), modifier = SwingModifier.testTag("b"))
                         }
                     }
                 }

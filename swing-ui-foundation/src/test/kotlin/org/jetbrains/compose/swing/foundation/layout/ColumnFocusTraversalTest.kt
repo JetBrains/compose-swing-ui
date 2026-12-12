@@ -2,6 +2,7 @@
 package org.jetbrains.compose.swing.foundation.layout
 
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 import org.jetbrains.compose.swing.modifier.interaction.orderedFocusTraversal
@@ -24,9 +25,9 @@ class ColumnFocusTraversalTest {
             setContent {
                 Window(onCloseRequest = {}, title = "column-focus-traversal") {
                     Column(SwingModifier.testTag("column").orderedFocusTraversal()) {
-                        TextField("a", onValueChange = {})
-                        TextField("b", onValueChange = {})
-                        TextField("c", onValueChange = {})
+                        TextField(state = rememberDocumentState("a"))
+                        TextField(state = rememberDocumentState("b"))
+                        TextField(state = rememberDocumentState("c"))
                     }
                 }
             }

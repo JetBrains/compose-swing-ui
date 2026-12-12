@@ -17,6 +17,7 @@ import org.jetbrains.compose.swing.components.modifier.listener.actionListener
 import org.jetbrains.compose.swing.components.modifier.listener.changeListener
 import org.jetbrains.compose.swing.components.modifier.listener.documentListener
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.layout.ColumnScope
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.listener.ListenerRegistration
@@ -123,7 +124,7 @@ internal fun ColumnScope.ItemListenerCard() {
 @Composable
 internal fun ColumnScope.DocumentListenerCard() {
     ExampleCard("documentListener (raw DocumentListener)") {
-        var text by remember { mutableStateOf("Type here") }
+        val state = rememberDocumentState("Type here")
         var edits by remember { mutableIntStateOf(0) }
         val listener =
             remember {
@@ -140,8 +141,7 @@ internal fun ColumnScope.DocumentListenerCard() {
                 }
             }
         TextField(
-            value = text,
-            onValueChange = { text = it },
+            state = state,
             modifier = SwingModifier.documentListener(listener),
             columns = 24,
         )
@@ -166,7 +166,7 @@ internal fun ColumnScope.PropertyChangeListenerCard() {
 @Composable
 internal fun ColumnScope.KeyListenerCard() {
     ExampleCard("keyListener (raw KeyListener)") {
-        var text by remember { mutableStateOf("Type here") }
+        val state = rememberDocumentState("Type here")
         var presses by remember { mutableIntStateOf(0) }
         val listener =
             remember {
@@ -177,8 +177,7 @@ internal fun ColumnScope.KeyListenerCard() {
                 }
             }
         TextField(
-            value = text,
-            onValueChange = { text = it },
+            state = state,
             modifier = SwingModifier.keyListener(listener),
             columns = 24,
         )

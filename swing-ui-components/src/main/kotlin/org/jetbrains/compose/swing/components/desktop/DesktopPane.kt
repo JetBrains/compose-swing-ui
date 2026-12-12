@@ -10,6 +10,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import org.jetbrains.annotations.Nls
+import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.components.modifier.listener.internalFrameListener
 import org.jetbrains.compose.swing.components.style.DesktopPanes
 import org.jetbrains.compose.swing.components.style.InternalFrames
@@ -26,6 +27,7 @@ import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.style.ContainerStyleScope
 import org.jetbrains.compose.swing.style.NestedStyleProviderScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import java.awt.Rectangle
@@ -640,7 +642,8 @@ private fun frameStateAttachSync(
     }
 
 /** [ContainerStyleScope] for DesktopPane styles. No component state is supplied. */
-private val DesktopPaneKind =
+@SwingComponentLibraryApi
+public val DesktopPaneKind: SwingStyleKind<ContainerStyleScope, Unit> =
     nestingStyleKind<ContainerStyleScope, Unit>(
         { base, _ -> object : ContainerStyleScope, NestedStyleProviderScope by base {} },
     ) {
@@ -648,7 +651,8 @@ private val DesktopPaneKind =
     }
 
 /** [ContainerStyleScope] for InternalFrame styles. No component state is supplied. */
-private val InternalFrameKind =
+@SwingComponentLibraryApi
+public val InternalFrameKind: SwingStyleKind<ContainerStyleScope, Unit> =
     nestingStyleKind<ContainerStyleScope, Unit>(
         { base, _ -> object : ContainerStyleScope, NestedStyleProviderScope by base {} },
     ) {

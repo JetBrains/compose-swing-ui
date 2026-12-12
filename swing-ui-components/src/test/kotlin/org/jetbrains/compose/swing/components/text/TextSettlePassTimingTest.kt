@@ -30,6 +30,8 @@ import kotlin.test.assertEquals
  * a removal alone.
  */
 class TextSettlePassTimingTest {
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun anEditTheCallerDoesNotAdoptIsSettledBackByThePassCarryingTheAnswer() = runComposeSwingTest {
         val changes = mutableListOf<String>()
@@ -60,6 +62,8 @@ class TextSettlePassTimingTest {
         assertEquals(DECLARED, field.text, "the field should be back on the declared text")
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun anEditTheCallerAdoptsInTheSamePassCostsTheDocumentNoWrite() = runComposeSwingTest {
         val changes = mutableListOf<String>()
@@ -90,6 +94,8 @@ class TextSettlePassTimingTest {
         assertEquals(EDITED, field.text, "the field should stand where the user left it")
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun aDeclarationAnsweringAnEditReachesTheFieldOnThatPass() = runComposeSwingTest {
         val changes = mutableListOf<String>()

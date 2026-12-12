@@ -51,8 +51,7 @@ class SamLambdaListenerOverloadTest {
         setContent {
             Panel {
                 TextField(
-                    value = "",
-                    onValueChange = {},
+                    state = rememberDocumentState(""),
                     modifier = SwingModifier.caretListener { reports++ },
                 )
             }

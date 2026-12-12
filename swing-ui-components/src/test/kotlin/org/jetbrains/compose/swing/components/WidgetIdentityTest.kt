@@ -229,6 +229,7 @@ class WidgetIdentityTest {
         fun cases(): List<Case> = listOf(
             tableCases(),
             toggleButtonCases(),
+            textValueFormCases(),
             formattedTextFieldCases(),
             splitPaneCases(),
             glueCases(),
@@ -324,6 +325,11 @@ class WidgetIdentityTest {
             ) {
                 Separator(orientation = if (it) SwingConstants.VERTICAL else SwingConstants.HORIZONTAL)
             },
+        )
+
+        // Covers the deprecated value form while it is supported.
+        @Suppress("DEPRECATION")
+        private fun textValueFormCases(): List<Case> = listOf(
             case<JTextComponent>(
                 "TextField",
                 applied = {
@@ -483,13 +489,13 @@ class WidgetIdentityTest {
                 applied = {
                     assertProperty(28) { this.columns }
                 },
-            ) { TextField(value = "", onValueChange = {}, columns = if (it) 28 else 8) },
+            ) { TextField(state = rememberDocumentState(""), columns = if (it) 28 else 8) },
             case<JTextArea>(
                 "TextArea rows",
                 applied = {
                     assertProperty(12) { this.rows }
                 },
-            ) { TextArea(value = "", onValueChange = {}, rows = if (it) 12 else 2) },
+            ) { TextArea(state = rememberDocumentState(""), rows = if (it) 12 else 2) },
             case<JTable>(
                 "Table autoResizeMode",
                 applied = {
@@ -555,7 +561,8 @@ class WidgetIdentityTest {
      * over, and a new factory lambda is never called, so the held component is the first one built.
      */
     private object FactoryCases {
-        fun cases(): List<Case> = listOf(scrollPaneCases(), listBoxCases(), tableCases(), treeCases()).flatten()
+        fun cases(): List<Case> =
+            listOf(scrollPaneCases(), listBoxCases(), tableCases(), treeCases(), textCases()).flatten()
 
         private fun scrollPaneCases(): List<Case> = listOf(
             case<StandInScrollPane>(
@@ -698,6 +705,63 @@ class WidgetIdentityTest {
                     model = remember { DefaultTreeModel(DefaultMutableTreeNode("root")) },
                     state = rememberTreeState(),
                     visibleRowCount = if (changed) 5 else 12,
+                )
+            },
+        )
+
+        private fun textCases(): List<Case> = listOf(
+            case<StandInTextField>(
+                "TextField(factory, state)",
+                initial = {
+                    assertProperty(8) { this.columns }
+                },
+                applied = {
+                    assertProperty(28) { this.columns }
+                },
+            ) { changed ->
+                TextField(
+                    factory =
+                        factoryUnlessChanged(changed) {
+                            StandInTextField().apply { columns = 3 }
+                        },
+                    state = rememberDocumentState("a"),
+                    columns = if (changed) 28 else 8,
+                )
+            },
+            case<StandInTextArea>(
+                "TextArea(factory, state)",
+                initial = {
+                    assertProperty(2) { this.rows }
+                },
+                applied = {
+                    assertProperty(12) { this.rows }
+                },
+            ) { changed ->
+                TextArea(
+                    factory =
+                        factoryUnlessChanged(changed) {
+                            StandInTextArea().apply { rows = 3 }
+                        },
+                    state = rememberDocumentState("a"),
+                    rows = if (changed) 12 else 2,
+                )
+            },
+            case<StandInPasswordField>(
+                "PasswordField(factory, state)",
+                initial = {
+                    assertProperty(true) { this.isEditable }
+                },
+                applied = {
+                    assertProperty(false) { this.isEditable }
+                },
+            ) { changed ->
+                PasswordField(
+                    factory =
+                        factoryUnlessChanged(changed) {
+                            StandInPasswordField().apply { isEditable = false }
+                        },
+                    state = rememberDocumentState("a"),
+                    editable = !changed,
                 )
             },
         )
@@ -858,7 +922,7 @@ class WidgetIdentityTest {
                     assertProperty('#') { this.echoChar }
                 },
             ) {
-                PasswordField(value = charArrayOf('a'), onValueChange = {}, echoChar = if (it) '#' else '*')
+                PasswordField(state = rememberDocumentState("a"), echoChar = if (it) '#' else '*')
             },
         )
 
@@ -889,6 +953,20 @@ class WidgetIdentityTest {
                     },
                 ) { changed ->
                     TextArea(state = rememberDocumentState(if (changed) after else before))
+                }
+            },
+            run {
+                val before = PlainDocument()
+                val after = PlainDocument()
+                case<JTextComponent>(
+                    "PasswordField document swap",
+                    applied = {
+                        assertProperty(after, "the declared document reaches the widget") {
+                            this.document
+                        }
+                    },
+                ) { changed ->
+                    PasswordField(state = rememberDocumentState(if (changed) after else before))
                 }
             },
         )
@@ -1239,8 +1317,7 @@ class WidgetIdentityTest {
             ) {
                 val painter = remember { DefaultHighlighter.DefaultHighlightPainter(Color.YELLOW) }
                 TextArea(
-                    "hello world",
-                    onValueChange = {},
+                    state = rememberDocumentState("hello world"),
                     style = {
                         highlights(
                             listOf(if (it) TextRange(6, 11) else TextRange(0, 5)),
@@ -1260,8 +1337,7 @@ class WidgetIdentityTest {
                 val ranges = remember { mutableStateListOf(TextRange(0, 5)) }
                 val painter = remember { DefaultHighlighter.DefaultHighlightPainter(Color.YELLOW) }
                 TextArea(
-                    "hello world",
-                    onValueChange = {},
+                    state = rememberDocumentState("hello world"),
                     style = { highlights(ranges, painter) },
                 )
                 SideEffect(changed) {
@@ -1282,8 +1358,7 @@ class WidgetIdentityTest {
             ) { changed ->
                 val painter = remember { DefaultHighlighter.DefaultHighlightPainter(Color.YELLOW) }
                 TextArea(
-                    "hello world",
-                    onValueChange = {},
+                    state = rememberDocumentState("hello world"),
                     style = { if (!changed) highlights(listOf(TextRange(0, 5)), painter) },
                 )
             },
@@ -1295,8 +1370,7 @@ class WidgetIdentityTest {
             ) {
                 val painter = remember { DefaultHighlighter.DefaultHighlightPainter(Color.YELLOW) }
                 TextArea(
-                    "hello world",
-                    onValueChange = {},
+                    state = rememberDocumentState("hello world"),
                     style = { highlights(if (it) emptyList() else listOf(TextRange(0, 5)), painter) },
                 )
             },
@@ -1318,8 +1392,7 @@ class WidgetIdentityTest {
                         DefaultHighlighter.DefaultHighlightPainter(if (changed) Color.BLUE else Color.YELLOW)
                     }
                 TextArea(
-                    "hello world",
-                    onValueChange = {},
+                    state = rememberDocumentState("hello world"),
                     style = { highlights(listOf(TextRange(0, 5)), painter) },
                 )
             },
@@ -1333,9 +1406,10 @@ class WidgetIdentityTest {
                 },
             ) {
                 val painter = remember { DefaultHighlighter.DefaultHighlightPainter(Color.YELLOW) }
+                val state = rememberDocumentState("hello world")
+                SideEffect(it) { if (it) state.text = "hello there" }
                 TextArea(
-                    if (it) "hello there" else "hello world",
-                    onValueChange = {},
+                    state = state,
                     style = { highlights(listOf(TextRange(6, 11)), painter) },
                 )
             },
@@ -1346,9 +1420,10 @@ class WidgetIdentityTest {
                 },
             ) {
                 val painter = remember { DefaultHighlighter.DefaultHighlightPainter(Color.YELLOW) }
+                val state = rememberDocumentState("hello world")
+                SideEffect(it) { if (it) state.text = "xhello world" }
                 TextArea(
-                    if (it) "xhello world" else "hello world",
-                    onValueChange = {},
+                    state = state,
                     style = { highlights(listOf(TextRange(6, 11)), painter) },
                 )
             },
@@ -1420,8 +1495,7 @@ class WidgetIdentityTest {
                 applied = { assertProperty(Color.BLUE) { this.caretColor } },
             ) {
                 TextField(
-                    "a",
-                    onValueChange = {},
+                    state = rememberDocumentState("a"),
                     style = { caretColor(if (it) Color.BLUE else Color.RED) },
                 )
             },
@@ -1571,6 +1645,7 @@ class WidgetIdentityTest {
             boundsUnderStandingXCases(),
             sizeUnderStandingWidthCases(),
             geometryAndColorDeclarationReorderCases(),
+            focusAndInputVerifierCases(),
             verifyInputWhenFocusTargetRemovalCases(),
             caretUnderStandingBlinkRateCases(),
             caretAndBlinkRateRemovalCases(),
@@ -1690,11 +1765,17 @@ class WidgetIdentityTest {
                     },
                 )
             },
+        )
+
+        private fun focusAndInputVerifierCases(): List<Case> = listOf(
             case<JTextComponent>(
                 "Initial focus removal",
                 applied = {},
             ) {
-                TextField("a", onValueChange = {}, modifier = if (it) SwingModifier else SwingModifier.initialFocus())
+                TextField(
+                    state = rememberDocumentState("a"),
+                    modifier = if (it) SwingModifier else SwingModifier.initialFocus(),
+                )
             },
             case<JComponent>(
                 "Input verifier removal",
@@ -1706,8 +1787,7 @@ class WidgetIdentityTest {
                 },
             ) {
                 TextField(
-                    "a",
-                    onValueChange = {},
+                    state = rememberDocumentState("a"),
                     modifier = if (it) SwingModifier else SwingModifier.inputVerifier { false },
                 )
             },
@@ -1717,7 +1797,7 @@ class WidgetIdentityTest {
                     assertProperty(true) { this.verifyInputWhenFocusTarget }
                 },
             ) {
-                TextField("a", onValueChange = {}, style = { verifyInputWhenFocusTarget(it) })
+                TextField(state = rememberDocumentState("a"), style = { verifyInputWhenFocusTarget(it) })
             },
         )
 
@@ -1732,8 +1812,7 @@ class WidgetIdentityTest {
                 },
             ) {
                 TextField(
-                    "a",
-                    onValueChange = {},
+                    state = rememberDocumentState("a"),
                     style = { if (!it) verifyInputWhenFocusTarget(false) },
                 )
             },
@@ -1756,8 +1835,7 @@ class WidgetIdentityTest {
                     },
                 ) { changed ->
                     TextField(
-                        "a",
-                        onValueChange = {},
+                        state = rememberDocumentState("a"),
                         style = {
                             if (!changed) caret(caret)
                             caretBlinkRate(0)
@@ -1777,8 +1855,7 @@ class WidgetIdentityTest {
                     },
                 ) { changed ->
                     TextField(
-                        "a",
-                        onValueChange = {},
+                        state = rememberDocumentState("a"),
                         style = {
                             if (changed) caret(caret)
                             caretBlinkRate(0)
@@ -1808,8 +1885,7 @@ class WidgetIdentityTest {
                     },
                 ) { changed ->
                     TextField(
-                        "a",
-                        onValueChange = {},
+                        state = rememberDocumentState("a"),
                         style = {
                             if (!changed) {
                                 caret(caret)
@@ -1830,3 +1906,9 @@ private class StandInList : JList<String>()
 private class StandInTable : JTable()
 
 private class StandInTree : JTree()
+
+private class StandInTextField : JTextField()
+
+private class StandInTextArea : JTextArea()
+
+private class StandInPasswordField : JPasswordField()

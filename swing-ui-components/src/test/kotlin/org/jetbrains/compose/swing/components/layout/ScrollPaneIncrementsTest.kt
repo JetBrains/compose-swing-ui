@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.selection.Table
 import org.jetbrains.compose.swing.components.text.TextArea
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.style.preferredSize
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
@@ -106,10 +107,8 @@ class ScrollPaneIncrementsTest {
         setContent {
             ScrollPane(style = { preferredSize(200, 100) }) {
                 Viewport(blockIncrement = 130) {
-                    TextArea(
-                        value = "line\n".repeat(40),
-                        onValueChange = {},
-                    )
+                    val state = rememberDocumentState("line\n".repeat(40))
+                    TextArea(state = state)
                 }
             }
         }
@@ -153,10 +152,8 @@ class ScrollPaneIncrementsTest {
         setContent {
             ScrollPane(style = { preferredSize(200, 100) }, state = scroll) {
                 Viewport(unitIncrement = unitIncrement) {
-                    TextArea(
-                        value = "line\n".repeat(40),
-                        onValueChange = {},
-                    )
+                    val state = rememberDocumentState("line\n".repeat(40))
+                    TextArea(state = state)
                 }
             }
         }
@@ -184,10 +181,8 @@ class ScrollPaneIncrementsTest {
         setContent {
             ScrollPane(style = { preferredSize(200, 100) }) {
                 Viewport(unitIncrement = unitIncrement, blockIncrement = 130) {
-                    TextArea(
-                        value = "line\n".repeat(40),
-                        onValueChange = {},
-                    )
+                    val state = rememberDocumentState("line\n".repeat(40))
+                    TextArea(state = state)
                 }
             }
         }
@@ -213,10 +208,8 @@ class ScrollPaneIncrementsTest {
         setContent {
             ScrollPane(style = { preferredSize(200, 100) }) {
                 Viewport(unitIncrement = 17, blockIncrement = blockIncrement) {
-                    TextArea(
-                        value = "line\n".repeat(40),
-                        onValueChange = {},
-                    )
+                    val state = rememberDocumentState("line\n".repeat(40))
+                    TextArea(state = state)
                 }
             }
         }

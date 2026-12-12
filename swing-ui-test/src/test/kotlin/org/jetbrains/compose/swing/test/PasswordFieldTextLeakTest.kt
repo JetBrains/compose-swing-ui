@@ -14,6 +14,8 @@ import kotlin.test.assertTrue
  * `SwingNodeInteraction.assertTextEquals`.
  */
 class PasswordFieldTextLeakTest {
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun theTreeDumpNeverCarriesThePassword() = runComposeSwingTest {
         setContent {
@@ -29,6 +31,8 @@ class PasswordFieldTextLeakTest {
         assertFalse(message.contains(SECRET), "the dump must not carry the password's characters: $message")
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun hasTextNeverMatchesAPasswordField() = runComposeSwingTest {
         setContent {
@@ -39,6 +43,8 @@ class PasswordFieldTextLeakTest {
         onAllNodes(SwingMatcher.hasText(SECRET)).assertCountEquals(0)
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun assertTextEqualsFailsWithoutReadingTheActualCharacters() = runComposeSwingTest {
         setContent {

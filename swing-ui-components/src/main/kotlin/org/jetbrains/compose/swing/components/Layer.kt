@@ -16,6 +16,7 @@ import org.jetbrains.compose.swing.node.observeReads
 import org.jetbrains.compose.swing.style.ContainerStyleScope
 import org.jetbrains.compose.swing.style.NestedStyleProviderScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import java.awt.AWTEvent
@@ -336,7 +337,8 @@ private class LayerCallbacks(
 }
 
 /** [ContainerStyleScope] for Layer styles. No component state is supplied. */
-private val LayerKind =
+@SwingComponentLibraryApi
+public val LayerKind: SwingStyleKind<ContainerStyleScope, Unit> =
     nestingStyleKind<ContainerStyleScope, Unit>(
         { base, _ -> object : ContainerStyleScope, NestedStyleProviderScope by base {} },
     ) {

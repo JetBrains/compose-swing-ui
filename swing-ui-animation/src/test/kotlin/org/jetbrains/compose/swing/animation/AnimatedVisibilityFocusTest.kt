@@ -1,6 +1,7 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.compose.swing.animation
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -8,6 +9,7 @@ import org.jetbrains.compose.swing.animation.core.tween
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.layout.Row
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
@@ -62,6 +64,20 @@ private inline fun reportingFocusOwner(
 
 private const val FOCUS_WINDOW = "exit-focus-owner"
 
+@Composable
+private fun TwoTextFields(modifier: SwingModifier = SwingModifier) {
+    Row(modifier = modifier) {
+        TextField(
+            state = rememberDocumentState(""),
+            modifier = SwingModifier.testTag("first"),
+        )
+        TextField(
+            state = rememberDocumentState(""),
+            modifier = SwingModifier.testTag("second"),
+        )
+    }
+}
+
 class AnimatedVisibilityFocusTest {
     @ParameterizedTest(name = "focus starts inside exiting content: {0}")
     @ValueSource(booleans = [true, false])
@@ -81,10 +97,7 @@ class AnimatedVisibilityFocusTest {
                             enter = EnterTransition.None,
                             exit = fadeOut(animationSpec = tween(160)),
                         ) {
-                            Row {
-                                TextField("", onValueChange = {}, modifier = SwingModifier.testTag("first"))
-                                TextField("", onValueChange = {}, modifier = SwingModifier.testTag("second"))
-                            }
+                            TwoTextFields()
                         }
                         SwingNode(
                             factory = { FocusRecordingField() },

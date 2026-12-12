@@ -10,6 +10,7 @@ import org.jetbrains.compose.swing.animation.core.tween
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.desktop.LayeredPane
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.test.ComposeSwingTest
 import org.jetbrains.compose.swing.test.interaction.SwingNodeInteraction
 import org.jetbrains.compose.swing.test.interaction.assertProperty
@@ -124,8 +125,7 @@ class StylePropertyInterpolationTest {
                 Color.BLUE,
                 content = { target ->
                     TextField(
-                        value = "text",
-                        onValueChange = {},
+                        state = rememberDocumentState("text"),
                         style = { animate(tween(RAMP_MILLIS, easing = LinearEasing)) { case.declare(this, target) } },
                     )
                 },

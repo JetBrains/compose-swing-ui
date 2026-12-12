@@ -15,6 +15,7 @@ import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.SwingNodeUpdater
 import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import javax.swing.BoundedRangeModel
@@ -158,7 +159,8 @@ private inline fun ProgressBarNode(
 }
 
 /** [ProgressBarStyleScope] for ProgressBar styles. No component state is supplied. */
-private val ProgressBarKind =
+@SwingComponentLibraryApi
+public val ProgressBarKind: SwingStyleKind<ProgressBarStyleScope, Unit> =
     nestingStyleKind<ProgressBarStyleScope, Unit>(
         { base, _ -> object : ProgressBarStyleScope, ComponentStyleScope by base {} },
     ) {

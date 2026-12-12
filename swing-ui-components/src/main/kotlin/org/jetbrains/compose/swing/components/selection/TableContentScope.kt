@@ -1,8 +1,12 @@
 // Copyright 2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
+@file:JvmMultifileClass
+@file:JvmName("SelectionComponentsKt")
+
 package org.jetbrains.compose.swing.components.selection
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.movableContentOf
+import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.components.style.TableHeaders
 import org.jetbrains.compose.swing.layout.ChildPlacement
 import org.jetbrains.compose.swing.layout.LayoutScopeMarker
@@ -15,6 +19,7 @@ import org.jetbrains.compose.swing.node.ExistingSwingNode
 import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import java.awt.Container
@@ -99,7 +104,8 @@ internal class TableContentScopeImpl : TableContentScope {
 }
 
 /** [SwingComponentStyleScope] for TableHeader styles. No component state is supplied. */
-private val TableHeaderKind =
+@SwingComponentLibraryApi
+public val TableHeaderKind: SwingStyleKind<SwingComponentStyleScope, Unit> =
     nestingStyleKind<SwingComponentStyleScope, Unit>(
         { base, _ -> object : SwingComponentStyleScope, ComponentStyleScope by base {} },
     ) {

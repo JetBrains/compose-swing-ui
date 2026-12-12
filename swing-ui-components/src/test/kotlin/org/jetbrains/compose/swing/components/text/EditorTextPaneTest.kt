@@ -21,6 +21,8 @@ import org.jetbrains.compose.swing.test.interaction.performTextReplacement
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.api.TestFactory
+import java.awt.Color
+import java.io.Reader
 import java.net.URI
 import java.net.URL
 import javax.swing.JEditorPane
@@ -28,13 +30,17 @@ import javax.swing.JTextPane
 import javax.swing.event.DocumentListener
 import javax.swing.event.HyperlinkEvent
 import javax.swing.event.HyperlinkListener
+import javax.swing.text.DefaultEditorKit
 import javax.swing.text.Document
 import javax.swing.text.StyledEditorKit
+import javax.swing.text.html.HTML
 import javax.swing.text.html.HTMLDocument
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -284,6 +290,75 @@ class EditorTextPaneTest {
             "http://never-resolved.invalid/other/",
             "the new base is written into the document",
         ) { assertIs<HTMLDocument>(this.document, "expected an HTML document").base.toString() }
+    }
+
+    @Test
+    fun renderedEditorPaneWithKitAppliesChangingMarkupWithoutEffect() = runComposeSwingTest {
+        var kit by mutableStateOf(HeadingKit("#112233"))
+        var markup by mutableStateOf("<h1>First</h1><a href='https://example.test/1'>One</a>")
+        val activated = mutableListOf<String>()
+        setContent {
+            EditorPane(
+                markup = markup,
+                onLinkActivate = { activated += it },
+                kit = kit,
+            )
+        }
+
+        val pane = onNodeOfType<JEditorPane>().fetch()
+        val initialDoc = assertIs<HTMLDocument>(pane.document)
+        assertSame(kit, pane.editorKit, "the caller's kit must be installed on the pane")
+        assertTrue(initialDoc.textContains("First"))
+        assertFalse(initialDoc.textContains("<h1>"))
+
+        markup = "<h1>Second</h1><a href='https://example.test/2'>Two</a>"
+        awaitIdle()
+
+        assertSame(pane, onNodeOfType<JEditorPane>().fetch(), "pane identity must be preserved")
+        assertSame(initialDoc, pane.document, "document identity must be preserved across markup changes")
+        assertTrue(initialDoc.textContains("Second"))
+        assertFalse(initialDoc.textContains("First"))
+        val styles = initialDoc.styleSheet
+        assertEquals(Color(0x112233), styles.getForeground(styles.getRule("h1")))
+        val link = initialDoc.getIterator(HTML.Tag.A)
+        val href = link.attributes.getAttribute(HTML.Attribute.HREF).toString()
+        assertEquals("https://example.test/2", href)
+        pane.fireHyperlinkUpdate(hyperlinkEvent(pane, HyperlinkEvent.EventType.ACTIVATED, href))
+        assertEquals(listOf("https://example.test/2"), activated)
+
+        kit = HeadingKit("#ff0000")
+        awaitIdle()
+        assertSame(pane, onNodeOfType<JEditorPane>().fetch())
+        assertSame(kit, pane.editorKit)
+        val replacement = assertIs<HTMLDocument>(pane.document)
+        assertNotSame(initialDoc, replacement)
+        assertTrue(replacement.textContains("Second"))
+        assertEquals(Color.RED, replacement.styleSheet.getForeground(replacement.styleSheet.getRule("h1")))
+    }
+
+    @Test
+    fun aCallerKitFailureIsReportedAndTheNextMarkupStillRenders() = runComposeSwingTest {
+        val failure = IllegalStateException("Kit failed")
+        val kit =
+            object : DefaultEditorKit() {
+                override fun read(
+                    input: Reader,
+                    doc: Document,
+                    pos: Int,
+                ) {
+                    super.read(input, doc, pos)
+                    if (doc.textContains("bad")) throw failure
+                }
+            }
+        var markup by mutableStateOf("first")
+        setContent { EditorPane(markup, {}, kit) }
+
+        markup = "bad"
+        assertSame(failure, assertFailsWith<IllegalStateException> { awaitIdle() })
+
+        markup = "recovered"
+        awaitIdle()
+        onNodeOfType<JEditorPane>().assertTextEquals("recovered")
     }
 
     @Test

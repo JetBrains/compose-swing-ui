@@ -9,6 +9,7 @@ import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.interaction.onFocus
 import org.jetbrains.compose.swing.node.SwingNode
@@ -184,7 +185,7 @@ class NodeFocusInteractionTest {
         assumeFalse(GraphicsEnvironment.isHeadless(), "requires a display")
         setContent {
             Window(onCloseRequest = {}, title = "focus-owner", visible = true) {
-                TextField(value = "owner", onValueChange = { })
+                TextField(state = rememberDocumentState("owner"))
             }
         }
         val frame = onWindow().fetch<JFrame>()

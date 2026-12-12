@@ -20,7 +20,7 @@ import java.awt.Component
  * ```
  * val search = rememberFocusRequester()
  * Button("Search", onClick = { search.requestFocus() })
- * TextField(query, onValueChange = { query = it }, modifier = SwingModifier.focusRequester(search))
+ * TextField(state = query, modifier = SwingModifier.focusRequester(search))
  * ```
  *
  * A requester drives at most one component: binding it to a second one moves it there and leaves the

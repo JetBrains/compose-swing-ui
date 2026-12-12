@@ -355,6 +355,8 @@ class ValueComponentsTest {
         assertEquals(SIGNED_MINIMUM, wrapped.value, "value sits at the minimum")
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun textAreaRendersValueAndReportsEdits() = runComposeSwingTest {
         var text by mutableStateOf("hello")
@@ -376,6 +378,8 @@ class ValueComponentsTest {
         onNodeOfType<JTextArea>().assertTextEquals("world")
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun anUndeclaredTextAreaIsTheWidgetsOwn() = runComposeSwingTest {
         setContent { TextArea(value = "", onValueChange = {}) }

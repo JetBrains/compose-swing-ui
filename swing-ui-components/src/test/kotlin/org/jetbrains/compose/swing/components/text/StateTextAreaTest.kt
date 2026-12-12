@@ -8,9 +8,10 @@ import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.interaction.performTextReplacement
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import javax.swing.JTextArea
 import javax.swing.text.PlainDocument
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
 
@@ -21,11 +22,12 @@ import kotlin.test.assertSame
  * the rendered [JTextArea], never a private field.
  */
 class StateTextAreaTest {
-    @Test
-    fun callerSuppliedDocumentIsInstalledIntoTheArea() = runComposeSwingTest {
+    @ParameterizedTest
+    @EnumSource(TextOverload::class)
+    fun callerSuppliedDocumentIsInstalledIntoTheArea(overload: TextOverload) = runComposeSwingTest {
         val document = PlainDocument().apply { insertString(0, "preset", null) }
         setContent {
-            TextArea(state = rememberDocumentState(document = document))
+            overload.Area(state = rememberDocumentState(document = document))
         }
 
         val area = onNodeOfType<JTextArea>()
@@ -33,12 +35,13 @@ class StateTextAreaTest {
         area.assertTextEquals("preset")
     }
 
-    @Test
-    fun editAppendUpdatesRealizedArea() = runComposeSwingTest {
+    @ParameterizedTest
+    @EnumSource(TextOverload::class)
+    fun editAppendUpdatesRealizedArea(overload: TextOverload) = runComposeSwingTest {
         lateinit var state: DocumentState
         setContent {
             state = rememberDocumentState("ab")
-            TextArea(state = state)
+            overload.Area(state = state)
         }
 
         onNodeOfType<JTextArea>().assertTextEquals("ab")
@@ -53,12 +56,13 @@ class StateTextAreaTest {
      * the document the area is showing: it lands as it is made, with no composition pass in between. The
      * test holds the frames back to say so - the area holds the new text before any frame is sent.
      */
-    @Test
-    fun assigningTextUpdatesTheArea() = runComposeSwingTest {
+    @ParameterizedTest
+    @EnumSource(TextOverload::class)
+    fun assigningTextUpdatesTheArea(overload: TextOverload) = runComposeSwingTest {
         lateinit var state: DocumentState
         setContent {
             state = rememberDocumentState("hello")
-            TextArea(state = state)
+            overload.Area(state = state)
         }
         awaitIdle()
         mainClock.autoAdvance = false
@@ -73,12 +77,13 @@ class StateTextAreaTest {
         assertEquals("help", state.text.toString())
     }
 
-    @Test
-    fun typingIntoAreaUpdatesStateText() = runComposeSwingTest {
+    @ParameterizedTest
+    @EnumSource(TextOverload::class)
+    fun typingIntoAreaUpdatesStateText(overload: TextOverload) = runComposeSwingTest {
         lateinit var state: DocumentState
         setContent {
             state = rememberDocumentState()
-            TextArea(state = state)
+            overload.Area(state = state)
         }
 
         onNodeOfType<JTextArea>().performTextReplacement("typed")
@@ -86,13 +91,14 @@ class StateTextAreaTest {
         assertEquals("typed", state.text.toString())
     }
 
-    @Test
-    fun typingRecomposesASiblingReadingStateText() = runComposeSwingTest {
+    @ParameterizedTest
+    @EnumSource(TextOverload::class)
+    fun typingRecomposesASiblingReadingStateText(overload: TextOverload) = runComposeSwingTest {
         lateinit var state: DocumentState
         setContent {
             state = rememberDocumentState("hi")
             Panel(PanelLayout.Box()) {
-                TextArea(state = state)
+                overload.Area(state = state)
                 Label(text = "Echo: ${state.text}")
             }
         }
@@ -105,12 +111,13 @@ class StateTextAreaTest {
         onNodeWithText("Echo: hi").assertDoesNotExist()
     }
 
-    @Test
-    fun rowsAndColumnsApplyToTheArea() = runComposeSwingTest {
+    @ParameterizedTest
+    @EnumSource(TextOverload::class)
+    fun rowsAndColumnsApplyToTheArea(overload: TextOverload) = runComposeSwingTest {
         lateinit var state: DocumentState
         setContent {
             state = rememberDocumentState()
-            TextArea(state = state, rows = 5, columns = 12)
+            overload.Area(state = state, rows = 5, columns = 12)
         }
 
         val area = onNodeOfType<JTextArea>()

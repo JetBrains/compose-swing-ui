@@ -20,6 +20,8 @@ import kotlin.test.Test
  * The field starts with a distinct, non-empty value so it can be located unambiguously by text.
  */
 class TextInputDrivesStateTest {
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun textReplacementUpdatesBoundLabel() = runComposeSwingTest {
         var value by mutableStateOf("seed")
@@ -43,6 +45,8 @@ class TextInputDrivesStateTest {
         onNodeWithText("Echo: hello").assertDoesNotExist()
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun incrementalTextInputAccumulatesIntoState() = runComposeSwingTest {
         var value by mutableStateOf("ab")

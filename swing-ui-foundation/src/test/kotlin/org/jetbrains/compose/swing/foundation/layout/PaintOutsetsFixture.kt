@@ -4,6 +4,7 @@ package org.jetbrains.compose.swing.foundation.layout
 import androidx.compose.runtime.Composable
 import org.jetbrains.compose.swing.components.style.TextFieldStyleScope
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.graphics.Decoratable
 import org.jetbrains.compose.swing.foundation.graphics.Decoration
 import org.jetbrains.compose.swing.foundation.graphics.Decorator
@@ -37,8 +38,7 @@ internal fun LinedField(
     style: SwingStyle<TextFieldStyleScope> = SwingStyle,
 ) {
     TextField(
-        tag,
-        {},
+        state = rememberDocumentState(tag),
         modifier = SwingModifier.testTag(tag).then(modifier),
         columns = 8,
         style = {

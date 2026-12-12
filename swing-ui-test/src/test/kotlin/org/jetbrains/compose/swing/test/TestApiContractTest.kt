@@ -10,6 +10,7 @@ import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.layout.Panel
 import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.name
 import org.jetbrains.compose.swing.modifier.listener.mouseListener
@@ -143,7 +144,10 @@ class TestApiContractTest {
 
     @Test
     fun textComponentTextEqualsReadsFieldText() = runComposeSwingTest {
-        setContent { TextField(value = "field text", onValueChange = { }) }
+        setContent {
+            val state = rememberDocumentState("field text")
+            TextField(state = state)
+        }
         onNodeWithText("field text").assertTextEquals("field text")
     }
 
@@ -166,8 +170,9 @@ class TestApiContractTest {
     @Test
     fun reifiedTypeFindersAreConvenienceForMatcherFinders() = runComposeSwingTest {
         setContent {
+            val state = rememberDocumentState("field")
             Panel(PanelLayout.Box()) {
-                TextField(value = "field", onValueChange = { })
+                TextField(state = state)
                 Button(text = "btn", onClick = {})
             }
         }
@@ -178,7 +183,7 @@ class TestApiContractTest {
 
     @Test
     fun fetchReturnsTheTypedComponentForDirectDriving() = runComposeSwingTest {
-        setContent { TextField(value = "typed", onValueChange = { }) }
+        setContent { TextField(state = rememberDocumentState("typed")) }
 
         // fetch returns the match typed, so the component's own API is reachable without a cast.
         val field: JTextField = onNodeOfType<JTextField>().fetch()
@@ -219,6 +224,8 @@ class TestApiContractTest {
         )
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun performTextReplacementEditsFromTheKeyEventsTheToolkitIsHandedFirst() = runComposeSwingTest {
         val order = mutableListOf<String>()

@@ -37,6 +37,8 @@ import kotlin.test.assertTrue
  * observing the document it rendered.
  */
 class TextMirrorAttachmentTest {
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun aTextFieldHoldsTheCallersInstanceAndTakesItsMirrorAway() = runComposeSwingTest {
         var shown by mutableStateOf(true)
@@ -59,6 +61,8 @@ class TextMirrorAttachmentTest {
         assertOnlyTheCallerAndTheMirrorLeft(mounted, document.registeredListeners(), listener)
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun aTextAreaHoldsTheCallersInstanceAndTakesItsMirrorAway() = runComposeSwingTest {
         var shown by mutableStateOf(true)
@@ -102,6 +106,8 @@ class TextMirrorAttachmentTest {
         assertOnlyTheCallerAndTheMirrorLeft(mounted, document.registeredListeners(), listener)
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun aPasswordFieldHoldsTheCallersInstanceAndTakesItsMirrorAway() = runComposeSwingTest {
         var shown by mutableStateOf(true)
@@ -124,6 +130,8 @@ class TextMirrorAttachmentTest {
         assertOnlyTheCallerAndTheMirrorLeft(mounted, document.registeredListeners(), listener)
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun aReactivatedFieldSettlesAnEditItsCallerDoesNotAdopt() = runComposeSwingTest {
         var active by mutableStateOf(true)

@@ -4,6 +4,7 @@ package org.jetbrains.compose.swing.fixtures.components.modifier.listener
 import androidx.compose.runtime.Composable
 import org.jetbrains.compose.swing.components.modifier.listener.documentListener
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.fixtures.ComposableFixture
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import javax.swing.JTextField
@@ -48,8 +49,7 @@ public object DocumentListenerFixture : ComposableFixture<DocumentListenerParame
         onChange: (DocumentEvent) -> Unit,
     ) {
         TextField(
-            value = "",
-            onValueChange = {},
+            state = rememberDocumentState(""),
             modifier =
                 SwingModifier.documentListener(
                     onInsert = onInsert,

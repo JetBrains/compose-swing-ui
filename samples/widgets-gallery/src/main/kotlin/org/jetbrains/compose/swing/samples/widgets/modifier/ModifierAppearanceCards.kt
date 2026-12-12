@@ -29,6 +29,7 @@ import org.jetbrains.compose.swing.components.style.rolloverSelectedIcon
 import org.jetbrains.compose.swing.components.style.selectedIcon
 import org.jetbrains.compose.swing.components.style.verticalTextPosition
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.Canvas
 import org.jetbrains.compose.swing.foundation.layout.ColumnScope
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -259,10 +260,11 @@ internal fun ColumnScope.ClientPropertyCard() {
 @Composable
 internal fun ColumnScope.NameCard() {
     ExampleCard("name") {
-        var componentName by remember { mutableStateOf("search-field") }
+        val nameState = rememberDocumentState("search-field")
+        val componentName = nameState.text.toString()
         Panel {
             Label("Component name:")
-            TextField(value = componentName, onValueChange = { componentName = it }, columns = 16)
+            TextField(state = nameState, columns = 16)
         }
         Label(
             "Looked up by tests/automation as \"$componentName\"",

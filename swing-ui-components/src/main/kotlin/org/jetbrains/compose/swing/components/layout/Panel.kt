@@ -12,6 +12,7 @@ import org.jetbrains.compose.swing.annotations.BoxAxis
 import org.jetbrains.compose.swing.annotations.FlowAlignment
 import org.jetbrains.compose.swing.annotations.GridBagAnchor
 import org.jetbrains.compose.swing.annotations.GridBagFill
+import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.annotations.SwingComposable
 import org.jetbrains.compose.swing.components.style.Panels
 import org.jetbrains.compose.swing.layout.LayoutScopeMarker
@@ -23,6 +24,7 @@ import org.jetbrains.compose.swing.node.SwingNodeUpdater
 import org.jetbrains.compose.swing.style.ContainerStyleScope
 import org.jetbrains.compose.swing.style.NestedStyleProviderScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import java.awt.BorderLayout
@@ -769,7 +771,8 @@ private class ItemConstraints : GridBagConstraints() {
 private val DefaultInsets: Insets = Insets(0, 0, 0, 0)
 
 /** [ContainerStyleScope] for Panel styles. No component state is supplied. */
-private val PanelKind =
+@SwingComponentLibraryApi
+public val PanelKind: SwingStyleKind<ContainerStyleScope, Unit> =
     nestingStyleKind<ContainerStyleScope, Unit>(
         { base, _ -> object : ContainerStyleScope, NestedStyleProviderScope by base {} },
     ) {

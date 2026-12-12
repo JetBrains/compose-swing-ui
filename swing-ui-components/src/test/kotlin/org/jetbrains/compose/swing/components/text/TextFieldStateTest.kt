@@ -37,6 +37,8 @@ import kotlin.test.assertTrue
  * shared document is the single source of truth, so an edit on either side is observable on the other.
  */
 class TextFieldStateTest {
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun anUndeclaredTextFieldIsTheWidgetsOwn() = runComposeSwingTest {
         setContent { TextField(value = "", onValueChange = {}) }

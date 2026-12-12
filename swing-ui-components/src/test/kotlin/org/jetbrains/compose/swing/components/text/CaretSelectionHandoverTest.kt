@@ -10,24 +10,26 @@ import org.jetbrains.compose.swing.test.runComposeSwingTest
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.DynamicTest.dynamicTest
 import org.junit.jupiter.api.TestFactory
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import javax.swing.JTextField
 import javax.swing.text.DefaultCaret
 import javax.swing.text.NavigationFilter
 import javax.swing.text.Position
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
 
 class CaretSelectionHandoverTest {
-    @Test
-    fun replacingADeclaredCaretAdoptsTheReplacementCaretsSelection() = runComposeSwingTest {
+    @ParameterizedTest
+    @EnumSource(TextOverload::class)
+    fun replacingADeclaredCaretAdoptsTheReplacementCaretsSelection(overload: TextOverload) = runComposeSwingTest {
         val first = DefaultCaret()
         val second = DefaultCaret()
         var replaced by mutableStateOf(false)
         lateinit var state: DocumentState
         setContent {
             state = rememberDocumentState("abcdef")
-            TextField(state = state, style = { caret(if (replaced) second else first) })
+            overload.Field(state = state, style = { caret(if (replaced) second else first) })
         }
         val field = onNodeOfType<JTextField>().fetch()
         state.selection = TextRange(2, 4)
@@ -52,14 +54,14 @@ class CaretSelectionHandoverTest {
     }
 
     @TestFactory
-    fun aReplacementCaretReportsItsNativeSelection(): List<DynamicTest> =
+    fun aReplacementCaretReportsItsNativeSelection(): List<DynamicTest> = TextOverload.entries.flatMap { overload ->
         listOf("setCaret", "updateUI").map { replacement ->
-            dynamicTest("replacement=$replacement") {
+            dynamicTest("overload=$overload, replacement=$replacement") {
                 runComposeSwingTest {
                     lateinit var state: DocumentState
                     setContent {
                         state = rememberDocumentState("abcdef")
-                        TextField(state = state)
+                        overload.Field(state = state)
                     }
                     val field = onNodeOfType<JTextField>().fetch()
                     state.selection = TextRange(5, 2)
@@ -86,13 +88,15 @@ class CaretSelectionHandoverTest {
                 }
             }
         }
+    }
 
-    @Test
-    fun aNavigationFilterSettlesAnAssignedSelection() = runComposeSwingTest {
+    @ParameterizedTest
+    @EnumSource(TextOverload::class)
+    fun aNavigationFilterSettlesAnAssignedSelection(overload: TextOverload) = runComposeSwingTest {
         lateinit var state: DocumentState
         setContent {
             state = rememberDocumentState("abcdef")
-            TextField(state = state)
+            overload.Field(state = state)
         }
         val field = onNodeOfType<JTextField>().fetch()
         field.navigationFilter =
@@ -126,12 +130,13 @@ class CaretSelectionHandoverTest {
         )
     }
 
-    @Test
-    fun aComponentWithNoCaretReportsAnEmptySelection() = runComposeSwingTest {
+    @ParameterizedTest
+    @EnumSource(TextOverload::class)
+    fun aComponentWithNoCaretReportsAnEmptySelection(overload: TextOverload) = runComposeSwingTest {
         lateinit var state: DocumentState
         setContent {
             state = rememberDocumentState("abcdef")
-            TextField(state = state)
+            overload.Field(state = state)
         }
         val field = onNodeOfType<JTextField>().fetch()
         val originalCaret = field.caret
@@ -146,13 +151,14 @@ class CaretSelectionHandoverTest {
         }
     }
 
-    @Test
-    fun anUnboundComponentCannotUpdateTheStatesSelection() = runComposeSwingTest {
+    @ParameterizedTest
+    @EnumSource(TextOverload::class)
+    fun anUnboundComponentCannotUpdateTheStatesSelection(overload: TextOverload) = runComposeSwingTest {
         lateinit var state: DocumentState
         var mounted by mutableStateOf(true)
         setContent {
             state = rememberDocumentState("abcdef")
-            if (mounted) TextField(state = state)
+            if (mounted) overload.Field(state = state)
         }
         val field = onNodeOfType<JTextField>().fetch()
         state.selection = TextRange(5, 2)

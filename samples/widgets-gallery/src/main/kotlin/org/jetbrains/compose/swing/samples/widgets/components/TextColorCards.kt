@@ -15,6 +15,7 @@ import org.jetbrains.compose.swing.components.style.disabledTextColor
 import org.jetbrains.compose.swing.components.style.selectedTextColor
 import org.jetbrains.compose.swing.components.style.selectionColor
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.layout.ColumnScope
 import org.jetbrains.compose.swing.samples.widgets.ExampleCard
 import org.jetbrains.compose.swing.style.enabled
@@ -24,7 +25,7 @@ import javax.swing.BoxLayout
 @Composable
 internal fun ColumnScope.TextColorsCard() {
     ExampleCard("caretColor / selectionColor / selectedTextColor / disabledTextColor") {
-        var text by remember { mutableStateOf("Select part of this text to see the selection colors.") }
+        val text = rememberDocumentState("Select part of this text to see the selection colors.")
         var caret by remember { mutableStateOf(TEXT_COLOR_SWATCHES[0]) }
         var selection by remember { mutableStateOf(TEXT_COLOR_SWATCHES[3]) }
         var selectedText by remember { mutableStateOf(TEXT_COLOR_SWATCHES[1]) }
@@ -53,8 +54,7 @@ internal fun ColumnScope.TextColorsCard() {
             onCheckedChange = { enabled = !it },
         )
         TextField(
-            value = text,
-            onValueChange = { text = it },
+            state = text,
             style = {
                 enabled(enabled)
                 caretColor(caret.color)

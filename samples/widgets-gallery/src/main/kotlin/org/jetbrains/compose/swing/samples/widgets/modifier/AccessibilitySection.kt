@@ -4,7 +4,6 @@ package org.jetbrains.compose.swing.samples.widgets.modifier
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.Label
@@ -16,6 +15,7 @@ import org.jetbrains.compose.swing.components.modifier.accessibility.rememberLab
 import org.jetbrains.compose.swing.components.modifier.interaction.defaultButton
 import org.jetbrains.compose.swing.components.style.mnemonic
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.layout.Column
 import org.jetbrains.compose.swing.foundation.layout.ColumnScope
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -48,11 +48,10 @@ internal fun AccessibilitySection() {
 @Composable
 private fun ColumnScope.AccessibleMetadataCard() {
     ExampleCard("accessibleName & accessibleDescription") {
-        var value by remember { mutableStateOf("") }
+        val search = rememberDocumentState()
         WrappedCaption("Screen readers announce the name + description below for this field.")
         TextField(
-            value = value,
-            onValueChange = { value = it },
+            state = search,
             style = {
                 accessibleName("Search query")
                 accessibleDescription("Type a term to filter the results list.")
@@ -65,7 +64,7 @@ private fun ColumnScope.AccessibleMetadataCard() {
 @Composable
 private fun ColumnScope.LabelForCard() {
     ExampleCard("labelFor (label captions a field)") {
-        var name by remember { mutableStateOf("") }
+        val username = rememberDocumentState()
         val usernameField = rememberLabelTarget()
         Panel {
             Label(
@@ -74,8 +73,7 @@ private fun ColumnScope.LabelForCard() {
                 style = { mnemonic('U') },
             )
             TextField(
-                value = name,
-                onValueChange = { name = it },
+                state = username,
                 modifier = SwingModifier.labelTarget(usernameField),
                 columns = 20,
             )
@@ -116,26 +114,23 @@ private fun ColumnScope.DefaultButtonCard() {
 @Composable
 private fun ColumnScope.FocusTraversalCard() {
     ExampleCard("focusTraversalIndex + orderedFocusTraversal (Tab order)") {
-        var first by remember { mutableStateOf("") }
-        var second by remember { mutableStateOf("") }
-        var third by remember { mutableStateOf("") }
+        val first = rememberDocumentState()
+        val second = rememberDocumentState()
+        val third = rememberDocumentState()
         WrappedCaption("Tab visits these fields bottom-to-top, following each field's index.")
         Column(modifier = SwingModifier.orderedFocusTraversal()) {
             TextField(
-                value = third,
-                onValueChange = { third = it },
+                state = third,
                 modifier = SwingModifier.focusTraversalIndex(3),
                 columns = 20,
             )
             TextField(
-                value = second,
-                onValueChange = { second = it },
+                state = second,
                 modifier = SwingModifier.focusTraversalIndex(2),
                 columns = 20,
             )
             TextField(
-                value = first,
-                onValueChange = { first = it },
+                state = first,
                 modifier = SwingModifier.focusTraversalIndex(1),
                 columns = 20,
             )

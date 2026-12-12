@@ -6,6 +6,7 @@ package org.jetbrains.compose.swing.components.menu
 
 import androidx.compose.runtime.Composable
 import org.jetbrains.annotations.Nls
+import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.components.modifier.listener.actionListener
 import org.jetbrains.compose.swing.components.style.ButtonStyleScope
 import org.jetbrains.compose.swing.components.style.MenuItems
@@ -13,6 +14,7 @@ import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.MenuNode
 import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import javax.swing.JMenuItem
@@ -47,7 +49,8 @@ public fun MenuItem(
 }
 
 /** [ButtonStyleScope] for MenuItem styles. No component state is supplied. */
-private val MenuItemKind =
+@SwingComponentLibraryApi
+public val MenuItemKind: SwingStyleKind<ButtonStyleScope, Unit> =
     nestingStyleKind<ButtonStyleScope, Unit>({ base, _ -> object : ButtonStyleScope, ComponentStyleScope by base {} }) {
         applyNestedStyle(MenuItems)
     }

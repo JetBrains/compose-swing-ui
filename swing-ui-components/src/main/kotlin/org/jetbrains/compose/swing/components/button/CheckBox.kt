@@ -6,6 +6,7 @@ package org.jetbrains.compose.swing.components.button
 
 import androidx.compose.runtime.Composable
 import org.jetbrains.annotations.Nls
+import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.components.modifier.listener.actionListener
 import org.jetbrains.compose.swing.components.style.CheckBoxes
 import org.jetbrains.compose.swing.components.style.CheckableStyleScope
@@ -17,6 +18,7 @@ import org.jetbrains.compose.swing.node.rememberMirrorState
 import org.jetbrains.compose.swing.node.report
 import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import javax.swing.JCheckBox
@@ -58,7 +60,8 @@ public fun CheckBox(
 }
 
 /** [CheckableStyleScope] for CheckBox styles. The declared checked state supplies `isChecked`. */
-private val CheckBoxKind =
+@SwingComponentLibraryApi
+public val CheckBoxKind: SwingStyleKind<CheckableStyleScope, Boolean> =
     nestingStyleKind<CheckableStyleScope, Boolean>({ base, checked ->
         object : CheckableStyleScope, ComponentStyleScope by base {
             override val isChecked: Boolean get() = checked

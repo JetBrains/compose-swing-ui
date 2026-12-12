@@ -36,7 +36,6 @@ import org.jetbrains.compose.swing.fixtures.components.modifier.interaction.Butt
 import org.jetbrains.compose.swing.fixtures.components.modifier.interaction.DefaultButtonFixture
 import org.jetbrains.compose.swing.fixtures.components.modifier.interaction.DocumentFilterFixture
 import org.jetbrains.compose.swing.fixtures.components.modifier.interaction.NavigationFilterFixture
-import org.jetbrains.compose.swing.fixtures.components.modifier.interaction.OnAcceptFixture
 import org.jetbrains.compose.swing.fixtures.components.modifier.listener.ActionListenerFixture
 import org.jetbrains.compose.swing.fixtures.components.modifier.listener.ActionListenerListenerFixture
 import org.jetbrains.compose.swing.fixtures.components.modifier.listener.CaretListenerFixture
@@ -147,7 +146,6 @@ public val swingUiComponentsFixtures: List<ComposableFixture<*, *>> =
         DefaultButtonFixture,
         DocumentFilterFixture,
         NavigationFilterFixture,
-        OnAcceptFixture,
         ActionListenerFixture,
         ActionListenerListenerFixture,
         CaretListenerFixture,

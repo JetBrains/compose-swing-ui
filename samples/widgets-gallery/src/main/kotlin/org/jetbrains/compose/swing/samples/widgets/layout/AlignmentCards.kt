@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.button.CheckBox
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.graphics.RectangleShape
 import org.jetbrains.compose.swing.foundation.graphics.background
 import org.jetbrains.compose.swing.foundation.layout.AbsoluteAlignment
@@ -183,7 +184,7 @@ internal fun ColumnScope.AlignByBaselineCard() {
             min = 12,
             max = 72,
         )
-        var text by remember { mutableStateOf("Text field") }
+        val documentState = rememberDocumentState("Text field")
         val guides = remember { GuidedChildren() }
         val marks = setOf(GuideMark.LayoutBox)
         val lines = setOf(if (baseline) GuideLine.FirstBaseline else GuideLine.Bottom)
@@ -208,8 +209,7 @@ internal fun ColumnScope.AlignByBaselineCard() {
                 style = { font(Font(Font.SANS_SERIF, Font.PLAIN, 18)) },
             )
             TextField(
-                value = text,
-                onValueChange = { text = it },
+                state = documentState,
                 modifier =
                     SwingModifier
                         .alignmentGuide(guides)

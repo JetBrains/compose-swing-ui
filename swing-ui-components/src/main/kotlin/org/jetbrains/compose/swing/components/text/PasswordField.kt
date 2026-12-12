@@ -5,11 +5,14 @@
 package org.jetbrains.compose.swing.components.text
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.NonRestartableComposable
 import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.components.style.PasswordFields
 import org.jetbrains.compose.swing.components.style.TextFieldStyleScope
+import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.listener.listener
+import org.jetbrains.compose.swing.modifier.property
 import org.jetbrains.compose.swing.node.MirrorState
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.node.SwingNodeUpdater
@@ -17,6 +20,7 @@ import org.jetbrains.compose.swing.node.declare
 import org.jetbrains.compose.swing.node.rememberMirrorState
 import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import java.nio.CharBuffer
@@ -26,15 +30,113 @@ import javax.swing.text.Segment
 
 /**
  * A single line of editable text the `JPasswordField` shows as masking characters rather than as what
+ * was typed, with its characters held by [state].
+ *
+ * The password lives in the [DocumentState]'s `Document`. [DocumentState.text] is a [CharSequence], and
+ * reading it can build a `String`. Nothing here zeroes the password: neither the state's document nor
+ * any copy a reader makes is cleared.
+ *
+ * The undo history can retain removed characters as strings. A caller that keeps [state] can
+ * restore them with [DocumentState.undo] even after the field leaves composition.
+ *
+ * @param state the hoistable text state the field edits and reflects; see [DocumentState]
+ * @param modifier the [SwingModifier] applied to the underlying component
+ * @param style the [SwingStyle] applied to the underlying component
+ * @param echoChar the masking character; `null`, the default, leaves the mask the component carries,
+ *   which is the look-and-feel's installed echo character, and the NUL character (U+0000) shows the
+ *   text in clear text. A character is written over the mask, and withdrawing it gives the mask back
+ * @param columns the preferred width in columns; `0` by default, taking the width from the characters
+ *   the field holds
+ * @param editable whether the user can type into the field; `true` by default
+ * @see javax.swing.JPasswordField
+ */
+@NonRestartableComposable
+@Composable
+public fun PasswordField(
+    state: DocumentState,
+    modifier: SwingModifier = SwingModifier,
+    style: SwingStyle<TextFieldStyleScope> = SwingStyle,
+    echoChar: Char? = null,
+    columns: Int = 0,
+    editable: Boolean = true,
+) {
+    PasswordField(
+        factory = { JPasswordField() },
+        state = state,
+        modifier = modifier,
+        style = style,
+        echoChar = echoChar,
+        columns = columns,
+        editable = editable,
+    )
+}
+
+/**
+ * A [PasswordField] whose characters are held by [state], showing the `JPasswordField` [factory] builds
+ * instead of a stock one.
+ *
+ * [factory] runs once for each node and returns a new component on every call. A changed capture is not
+ * applied, as with [SwingNode]: to build another component, wrap the call in `key(...)`. What the other
+ * parameters declare is written over what the factory set, and the state's document replaces the
+ * document the factory built; listeners or an undo manager the component attached to its construction
+ * document stay on that document.
+ *
+ * The password lives in the [DocumentState]'s `Document`. [DocumentState.text] is a [CharSequence], and
+ * reading it can build a `String`. Nothing here zeroes the password: neither the state's document nor
+ * any copy a reader makes is cleared.
+ *
+ * The undo history can retain removed characters as strings. A caller that keeps [state] can
+ * restore them with [DocumentState.undo] even after the field leaves composition.
+ *
+ * @param factory builds the component this composable drives.
+ * @param state the hoistable text state the field edits and reflects; see [DocumentState]
+ * @param modifier the [SwingModifier] applied to the underlying component
+ * @param style the [SwingStyle] applied to the underlying component
+ * @param echoChar the masking character; `null`, the default, leaves the mask the component carries,
+ *   which is whatever the factory set, and the NUL character (U+0000) shows the text in clear text. A
+ *   character is written over the mask, and withdrawing it gives the mask back
+ * @param columns the preferred width in columns; `0` by default, taking the width from the characters
+ *   the field holds
+ * @param editable whether the user can type into the field; `true` by default
+ * @see javax.swing.JPasswordField
+ */
+@SwingComponentLibraryApi
+@Composable
+public fun PasswordField(
+    factory: () -> JPasswordField,
+    state: DocumentState,
+    modifier: SwingModifier = SwingModifier,
+    style: SwingStyle<TextFieldStyleScope> = SwingStyle,
+    echoChar: Char? = null,
+    columns: Int = 0,
+    editable: Boolean = true,
+) {
+    SwingNode(
+        factory = factory,
+        modifier = modifier.documentStateBinding(state).declaredEchoChar(echoChar).styleable(PasswordFieldKind, style),
+        update = {
+            set(columns) {
+                this.columns = it
+                revalidate()
+            }
+            set(editable) { isEditable = it }
+        },
+    )
+}
+
+/**
+ * A single line of editable text the `JPasswordField` shows as masking characters rather than as what
  * was typed. It holds the characters [value] declares and reports every edit as the field's whole
  * contents.
  *
  * The value is a [CharArray] of raw characters rather than a `String`, so [value], [onValueChange] and
  * the comparison this wrapper makes against the field's characters need no extra, unzeroable `String`
- * copy of the password. Committing an edit still makes one: `JPasswordField.setText` takes a `String`,
- * so the password is materialized as one on its way into the field. That copy, the characters this
- * wrapper goes on mirroring to settle a change away from [value], and any copy Swing itself retains are
- * all outside what a caller can zero.
+ * copy of the password. Committing an edit still makes one for the span it changes: only the changed
+ * span of the characters is turned into a `String` on its way into the field's document. That copy,
+ * the characters this wrapper goes on mirroring to settle a change away from [value], and any copy
+ * Swing itself retains are all outside what a caller can zero.
+ *
+ * Replaced by the [DocumentState] overload, which takes a [DocumentState] from `rememberDocumentState()`.
  *
  * This field is strictly controlled: characters the field settles on that [onValueChange] does not
  * answer with a matching [value] are settled back onto the declared value on the very next pass, so the
@@ -56,6 +158,9 @@ import javax.swing.text.Segment
  * @param editable whether the user can type into the field; `true` by default
  * @see javax.swing.JPasswordField
  */
+@Deprecated(
+    "Use the PasswordField(state: DocumentState, ...) overload with a DocumentState from rememberDocumentState().",
+)
 @Composable
 public fun PasswordField(
     value: CharArray,
@@ -70,8 +175,8 @@ public fun PasswordField(
     PasswordFieldNode(
         value = value,
         mirror = mirror,
-        // Delivers the raw characters, read out of the document into a char array through a Segment,
-        // so the password never reaches a String the caller cannot zero. See PASSWORD_EDITS.
+        // Delivers the characters read out of the document into a char array through a Segment, not a
+        // String. See PASSWORD_EDITS.
         modifier = modifier.listener(PasswordEdit(mirror, onValueChange), PASSWORD_EDITS),
         style = style,
         echoChar = echoChar,
@@ -155,30 +260,29 @@ private fun <C : JPasswordField> SwingNodeUpdater<C>.declarePassword(
 }
 
 /**
- * Constructs the [PasswordField] field with [columns], keeps [echoChar] and [editable] applied, and
+ * Constructs the [PasswordField] field, keeps [echoChar], [columns] and [editable] applied, and
  * threads the caller's binding through [update].
  *
  * Inlined into its caller, so it shares the caller's restart scope.
  */
-@Composable
 @SwingComponentLibraryApi
+@Composable
 private inline fun PasswordFieldImpl(
     echoChar: Char?,
     columns: Int,
     editable: Boolean,
     modifier: SwingModifier,
     style: SwingStyle<TextFieldStyleScope>,
-    crossinline update: SwingNodeUpdater<DefaultMaskPasswordField>.() -> Unit = {},
+    crossinline update: SwingNodeUpdater<JPasswordField>.() -> Unit = {},
 ) {
     SwingNode(
-        factory = { DefaultMaskPasswordField(columns) },
-        modifier = modifier.styleable(PasswordFieldKind, style),
+        factory = { JPasswordField() },
+        modifier = modifier.declaredEchoChar(echoChar).styleable(PasswordFieldKind, style),
         update = {
-            update(columns) {
+            set(columns) {
                 this.columns = it
                 revalidate()
             }
-            set(echoChar) { this.echoChar = it ?: defaultEchoChar }
             set(editable) { this.isEditable = it }
             update()
         },
@@ -186,16 +290,18 @@ private inline fun PasswordFieldImpl(
 }
 
 /**
- * A `JPasswordField` that keeps the echo character its look and feel installed on it, so a null
- * `echoChar` declaration restores that mask instead of leaving a custom one applied. The character
- * lives on the field, which is the one thing every composition driving the field addresses.
+ * The masking character, read off the field and written back from there. Declared only when a caller
+ * supplies one, so withdrawing it gives back the mask the field carried.
  */
-private class DefaultMaskPasswordField(
-    columns: Int,
-) : JPasswordField(columns) {
-    /** The masking character the look and feel installed when the field was constructed. */
-    val defaultEchoChar: Char = echoChar
-}
+private val EchoCharProperty =
+    ComponentPropertyDescriptor<JPasswordField, Char>(
+        name = "echoChar",
+        read = { it.echoChar },
+        write = { field, char -> field.echoChar = char },
+    )
+
+private fun SwingModifier.declaredEchoChar(echoChar: Char?): SwingModifier =
+    if (echoChar == null) this else property(EchoCharProperty, echoChar)
 
 /**
  * Reads the full text of the receiver [Document] into a fresh [CharArray] via a [Segment], keeping
@@ -228,7 +334,8 @@ private val PASSWORD_EDITS =
     )
 
 /** [TextFieldStyleScope] for PasswordField styles. No component state is supplied. */
-private val PasswordFieldKind =
+@SwingComponentLibraryApi
+public val PasswordFieldKind: SwingStyleKind<TextFieldStyleScope, Unit> =
     nestingStyleKind<TextFieldStyleScope, Unit>(
         { base, _ -> object : TextFieldStyleScope, ComponentStyleScope by base {} },
     ) {

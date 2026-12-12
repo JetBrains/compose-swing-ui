@@ -7,12 +7,14 @@ package org.jetbrains.compose.swing.components.layout
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.NonRestartableComposable
 import org.jetbrains.compose.swing.annotations.Orientation
+import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.components.style.Fillers
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import java.awt.Dimension
@@ -186,7 +188,8 @@ private fun Int.isHorizontal(composable: String): Boolean {
 private const val UNBOUNDED: Int = Short.MAX_VALUE.toInt()
 
 /** [SwingComponentStyleScope] for Filler styles. No component state is supplied. */
-private val FillerKind =
+@SwingComponentLibraryApi
+public val FillerKind: SwingStyleKind<SwingComponentStyleScope, Unit> =
     nestingStyleKind<SwingComponentStyleScope, Unit>(
         { base, _ -> object : SwingComponentStyleScope, ComponentStyleScope by base {} },
     ) {

@@ -26,7 +26,10 @@ class TextAreaWrapTest {
     @Test
     fun lineWrapChangeKeepsTheSameArea() = runComposeSwingTest {
         var lineWrap by mutableStateOf(true)
-        setContent { TextArea(value = "a long line of prose", onValueChange = {}, lineWrap = lineWrap) }
+        setContent {
+            val state = rememberDocumentState("a long line of prose")
+            TextArea(state = state, lineWrap = lineWrap)
+        }
 
         val areaBefore = onNodeOfType<JTextArea>().fetch()
 
@@ -41,7 +44,10 @@ class TextAreaWrapTest {
     @Test
     fun wrapStyleWordChangeKeepsTheSameAreaAndLeavesLineWrapOff() = runComposeSwingTest {
         var wrapStyleWord by mutableStateOf(true)
-        setContent { TextArea(value = "a long line of prose", onValueChange = {}, wrapStyleWord = wrapStyleWord) }
+        setContent {
+            val state = rememberDocumentState("a long line of prose")
+            TextArea(state = state, wrapStyleWord = wrapStyleWord)
+        }
 
         val area = onNodeOfType<JTextArea>()
         area.assertProperty(false, "wrapStyleWord must not switch wrapping on") { lineWrap }
@@ -55,7 +61,10 @@ class TextAreaWrapTest {
     @Test
     fun lineWrapDrivesScrollableWidthTracking() = runComposeSwingTest {
         var lineWrap by mutableStateOf(true)
-        setContent { TextArea(value = "a long line of prose", onValueChange = {}, lineWrap = lineWrap) }
+        setContent {
+            val state = rememberDocumentState("a long line of prose")
+            TextArea(state = state, lineWrap = lineWrap)
+        }
 
         val area = onNodeOfType<JTextArea>()
         area.assertProperty(

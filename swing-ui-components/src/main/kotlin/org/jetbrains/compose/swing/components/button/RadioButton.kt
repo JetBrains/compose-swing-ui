@@ -6,6 +6,7 @@ package org.jetbrains.compose.swing.components.button
 
 import androidx.compose.runtime.Composable
 import org.jetbrains.annotations.Nls
+import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.components.modifier.listener.actionListener
 import org.jetbrains.compose.swing.components.selection.applyGroupSelection
 import org.jetbrains.compose.swing.components.style.RadioButtons
@@ -18,6 +19,7 @@ import org.jetbrains.compose.swing.node.rememberMirrorState
 import org.jetbrains.compose.swing.node.report
 import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import javax.swing.ButtonGroup
@@ -62,7 +64,8 @@ public fun RadioButton(
 }
 
 /** [SelectableStyleScope] for RadioButton styles. The declared selected state supplies `isSelected`. */
-internal val RadioButtonKind =
+@SwingComponentLibraryApi
+public val RadioButtonKind: SwingStyleKind<SelectableStyleScope, Boolean> =
     nestingStyleKind<SelectableStyleScope, Boolean>({ base, selected ->
         object : SelectableStyleScope, ComponentStyleScope by base {
             override val isSelected: Boolean get() = selected

@@ -6,12 +6,14 @@ package org.jetbrains.compose.swing.components
 
 import androidx.compose.runtime.Composable
 import org.jetbrains.compose.swing.annotations.Orientation
+import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.components.style.Separators
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.node.SwingNode
 import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import javax.swing.JSeparator
@@ -44,7 +46,8 @@ public fun Separator(
 }
 
 /** [SwingComponentStyleScope] for Separator styles. No component state is supplied. */
-private val SeparatorKind =
+@SwingComponentLibraryApi
+public val SeparatorKind: SwingStyleKind<SwingComponentStyleScope, Unit> =
     nestingStyleKind<SwingComponentStyleScope, Unit>(
         { base, _ -> object : SwingComponentStyleScope, ComponentStyleScope by base {} },
     ) {

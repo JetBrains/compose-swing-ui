@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.fixtures.modifier.datatransfer.OnExportDoneFixture
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -34,8 +35,7 @@ class DataTransferExportDoneTest {
         var exports = 0
         setContent {
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier =
                     SwingModifier.clipboard(
                         transferable = {
@@ -77,8 +77,7 @@ class DataTransferExportDoneTest {
         // removing the moved data is the exporter's onExportDone responsibility.
         setContent {
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier =
                     SwingModifier.clipboard(
                         transferable = { StringSelection("cut-me") },
@@ -115,8 +114,7 @@ class DataTransferExportDoneTest {
         val reportedActions = mutableListOf<Int>()
         setContent {
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier =
                     SwingModifier
                         .clipboard(
@@ -161,8 +159,7 @@ class DataTransferExportDoneTest {
         var reportedAction: Int? = null
         setContent {
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier =
                     SwingModifier
                         .clipboard(
@@ -201,8 +198,7 @@ class DataTransferExportDoneTest {
         var reportedData: Transferable? = StringSelection("sentinel")
         setContent {
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier =
                     SwingModifier
                         .clipboard(
@@ -223,6 +219,8 @@ class DataTransferExportDoneTest {
         assertNull(reportedData, "an export that transferred nothing carries no data")
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun textFieldCutRemovesTheSelectionWhenOnExportDoneDeletesItOnMove() = runComposeSwingTest {
         // A field-level cut in miniature: the exporter offers the selected range and onExportDone
@@ -265,8 +263,7 @@ class DataTransferExportDoneTest {
         // component's own copy must still work, exactly as if no data-transfer modifier were declared.
         setContent {
             TextField(
-                value = "copy me",
-                onValueChange = {},
+                state = rememberDocumentState("copy me"),
                 modifier = SwingModifier.onExportDone { _, _ -> },
             )
         }
@@ -291,8 +288,7 @@ class DataTransferExportDoneTest {
         var reportedAction: Int? = null
         setContent {
             TextField(
-                value = "",
-                onValueChange = {},
+                state = rememberDocumentState(""),
                 modifier =
                     SwingModifier
                         .draggable(TransferHandler.COPY_OR_MOVE) { StringSelection("shared") }

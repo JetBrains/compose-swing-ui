@@ -9,6 +9,7 @@ import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import org.jetbrains.compose.swing.annotations.Orientation
+import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.components.style.ToolBarStyleScope
 import org.jetbrains.compose.swing.components.style.ToolBars
 import org.jetbrains.compose.swing.modifier.ComponentPropertyDescriptor
@@ -22,6 +23,7 @@ import org.jetbrains.compose.swing.node.reconcileWithChildren
 import org.jetbrains.compose.swing.node.rememberMirrorState
 import org.jetbrains.compose.swing.style.NestedStyleProviderScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import java.awt.BorderLayout
@@ -314,7 +316,8 @@ private fun JToolBar.applyFloating(floating: Boolean) {
 }
 
 /** [ToolBarStyleScope] for ToolBar styles. No component state is supplied. */
-private val ToolBarKind =
+@SwingComponentLibraryApi
+public val ToolBarKind: SwingStyleKind<ToolBarStyleScope, Unit> =
     nestingStyleKind<ToolBarStyleScope, Unit>(
         { base, _ -> object : ToolBarStyleScope, NestedStyleProviderScope by base {} },
     ) {

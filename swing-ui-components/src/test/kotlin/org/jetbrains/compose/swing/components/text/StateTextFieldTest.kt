@@ -11,6 +11,8 @@ import org.jetbrains.compose.swing.components.layout.PanelLayout
 import org.jetbrains.compose.swing.test.interaction.performTextReplacement
 import org.jetbrains.compose.swing.test.onNodeOfType
 import org.jetbrains.compose.swing.test.runComposeSwingTest
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import javax.swing.JTextField
 import javax.swing.text.PlainDocument
 import kotlin.test.Test
@@ -22,12 +24,13 @@ import kotlin.test.assertSame
  * typing recomposes a sibling reading `state.text`, and an unmount tears the binding down cleanly.
  */
 class StateTextFieldTest {
-    @Test
-    fun fieldSharesTheStateDocument() = runComposeSwingTest {
+    @ParameterizedTest
+    @EnumSource(TextOverload::class)
+    fun fieldSharesTheStateDocument(overload: TextOverload) = runComposeSwingTest {
         lateinit var state: DocumentState
         setContent {
             state = rememberDocumentState("seed")
-            TextField(state = state)
+            overload.Field(state = state)
         }
 
         // Sharing one document means an edit made through either side is what the other renders: a write
@@ -40,11 +43,12 @@ class StateTextFieldTest {
         assertEquals("typed", state.text.toString())
     }
 
-    @Test
-    fun callerSuppliedDocumentIsInstalledIntoTheField() = runComposeSwingTest {
+    @ParameterizedTest
+    @EnumSource(TextOverload::class)
+    fun callerSuppliedDocumentIsInstalledIntoTheField(overload: TextOverload) = runComposeSwingTest {
         val document = PlainDocument().apply { insertString(0, "preset", null) }
         setContent {
-            TextField(state = rememberDocumentState(document = document))
+            overload.Field(state = rememberDocumentState(document = document))
         }
 
         val field = onNodeOfType<JTextField>()
@@ -52,13 +56,14 @@ class StateTextFieldTest {
         field.assertTextEquals("preset")
     }
 
-    @Test
-    fun typingRecomposesASiblingReadingStateText() = runComposeSwingTest {
+    @ParameterizedTest
+    @EnumSource(TextOverload::class)
+    fun typingRecomposesASiblingReadingStateText(overload: TextOverload) = runComposeSwingTest {
         lateinit var state: DocumentState
         setContent {
             state = rememberDocumentState("hi")
             Panel(PanelLayout.Box()) {
-                TextField(state = state)
+                overload.Field(state = state)
                 Label(text = "Echo: ${state.text}")
             }
         }
@@ -71,8 +76,9 @@ class StateTextFieldTest {
         onNodeWithText("Echo: hi").assertDoesNotExist()
     }
 
-    @Test
-    fun externalDocumentMutationRecomposesASiblingReadingStateText() = runComposeSwingTest {
+    @ParameterizedTest
+    @EnumSource(TextOverload::class)
+    fun externalDocumentMutationRecomposesASiblingReadingStateText(overload: TextOverload) = runComposeSwingTest {
         // A caller may mutate a document it supplied directly rather than through the state. Reading
         // state.text registers a snapshot subscription to the document generation, so a direct document
         // edit must invalidate that reader even though it never went through the state's API.
@@ -81,7 +87,7 @@ class StateTextFieldTest {
         setContent {
             state = rememberDocumentState(document = document)
             Panel(PanelLayout.Box()) {
-                TextField(state = state)
+                overload.Field(state = state)
                 Label(text = "Echo: ${state.text}")
             }
         }
@@ -95,15 +101,16 @@ class StateTextFieldTest {
         onNodeWithText("Echo: hi").assertDoesNotExist()
     }
 
-    @Test
-    fun movingCaretRecomposesASiblingReadingStateSelection() = runComposeSwingTest {
+    @ParameterizedTest
+    @EnumSource(TextOverload::class)
+    fun movingCaretRecomposesASiblingReadingStateSelection(overload: TextOverload) = runComposeSwingTest {
         // Reading state.selection inside a composable subscribes to caret changes, so moving the caret in
         // the bound field must recompose the sibling that renders the selection.
         lateinit var state: DocumentState
         setContent {
             state = rememberDocumentState("hello world")
             Panel(PanelLayout.Box()) {
-                TextField(state = state)
+                overload.Field(state = state)
                 Label(text = "Range: ${state.selection.start}-${state.selection.end}")
             }
         }
@@ -118,15 +125,16 @@ class StateTextFieldTest {
         onNodeWithText("Range: 11-11").assertDoesNotExist()
     }
 
-    @Test
-    fun undoAndRedoRecomposeASiblingReadingAvailability() = runComposeSwingTest {
+    @ParameterizedTest
+    @EnumSource(TextOverload::class)
+    fun undoAndRedoRecomposeASiblingReadingAvailability(overload: TextOverload) = runComposeSwingTest {
         // Reading state.canUndo / state.canRedo subscribes to the document generation, so an edit, an
         // undo, and a redo each recompose a sibling that renders undo/redo availability.
         lateinit var state: DocumentState
         setContent {
             state = rememberDocumentState("base")
             Panel(PanelLayout.Box()) {
-                TextField(state = state)
+                overload.Field(state = state)
                 Label(text = "undo=${state.canUndo} redo=${state.canRedo}")
             }
         }
@@ -146,6 +154,8 @@ class StateTextFieldTest {
         onNodeWithText("undo=true redo=false").assertExists()
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun stateAndValueBasedOverloadsCoexist() = runComposeSwingTest {
         var controlled by mutableStateOf("controlled")
@@ -185,8 +195,9 @@ class StateTextFieldTest {
         assertEquals(0, document.undoableEditListeners.size, "forgetting the state removes its undo listener")
     }
 
-    @Test
-    fun swappingTheStateParamDetachesTheFormerStatesCaretListener() = runComposeSwingTest {
+    @ParameterizedTest
+    @EnumSource(TextOverload::class)
+    fun swappingTheStateParamDetachesTheFormerStatesCaretListener(overload: TextOverload) = runComposeSwingTest {
         // A field is owned by at most one state. Swapping `state` installs the new state's document,
         // which resets the caret, so the former state must already be unbound - otherwise that reset
         // would drive the former state's caret listener too.
@@ -196,7 +207,7 @@ class StateTextFieldTest {
         setContent {
             stateA = rememberDocumentState("first")
             stateB = rememberDocumentState("second")
-            TextField(state = if (useA) stateA else stateB)
+            overload.Field(state = if (useA) stateA else stateB)
         }
 
         val field = onNodeOfType<JTextField>().fetch()
@@ -228,14 +239,15 @@ class StateTextFieldTest {
         )
     }
 
-    @Test
-    fun unmountingTheFieldStopsCaretWriteBack() = runComposeSwingTest {
+    @ParameterizedTest
+    @EnumSource(TextOverload::class)
+    fun unmountingTheFieldStopsCaretWriteBack(overload: TextOverload) = runComposeSwingTest {
         lateinit var state: DocumentState
         var mounted by mutableStateOf(true)
         setContent {
             state = rememberDocumentState("hello world")
             Panel(PanelLayout.Box()) {
-                if (mounted) TextField(state = state)
+                if (mounted) overload.Field(state = state)
             }
         }
 
@@ -253,8 +265,9 @@ class StateTextFieldTest {
         assertEquals(TextRange(0, 5), state.selection, "an unmounted field must not drive the state")
     }
 
-    @Test
-    fun aParkedFieldDoesNotDriveASurvivingStateUntilReactivated() = runComposeSwingTest {
+    @ParameterizedTest
+    @EnumSource(TextOverload::class)
+    fun aParkedFieldDoesNotDriveASurvivingStateUntilReactivated(overload: TextOverload) = runComposeSwingTest {
         // The state is constructed outside the composition, so it is never forgotten when the field
         // parks - standing in for a state hoisted above a collapsible or reused region. Parking
         // (ReusableContentHost deactivated) must detach the binding through the node's modifiers, so the
@@ -264,7 +277,7 @@ class StateTextFieldTest {
         var active by mutableStateOf(true)
         setContent {
             ReusableContentHost(active = active) {
-                TextField(state = state)
+                overload.Field(state = state)
             }
         }
 

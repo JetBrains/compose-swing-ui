@@ -6,6 +6,7 @@ package org.jetbrains.compose.swing.components.text
 
 import androidx.compose.runtime.Composable
 import org.jetbrains.compose.swing.annotations.FocusLostBehavior
+import org.jetbrains.compose.swing.annotations.SwingComponentLibraryApi
 import org.jetbrains.compose.swing.components.style.FormattedTextFields
 import org.jetbrains.compose.swing.components.style.TextFieldStyleScope
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -16,6 +17,7 @@ import org.jetbrains.compose.swing.node.declare
 import org.jetbrains.compose.swing.node.rememberMirrorState
 import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import javax.swing.JFormattedTextField
@@ -280,7 +282,8 @@ private fun SwingModifier.onEditValidity(onChange: (Boolean) -> Unit): SwingModi
     propertyChangeListener<JFormattedTextField>("editValid") { onChange(isEditValid) }
 
 /** [TextFieldStyleScope] for FormattedTextField styles. No component state is supplied. */
-private val FormattedTextFieldKind =
+@SwingComponentLibraryApi
+public val FormattedTextFieldKind: SwingStyleKind<TextFieldStyleScope, Unit> =
     nestingStyleKind<TextFieldStyleScope, Unit>(
         { base, _ -> object : TextFieldStyleScope, ComponentStyleScope by base {} },
     ) {

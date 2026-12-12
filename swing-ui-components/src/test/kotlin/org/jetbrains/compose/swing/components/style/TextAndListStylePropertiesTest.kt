@@ -5,9 +5,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.jetbrains.compose.swing.components.text.DocumentState
 import org.jetbrains.compose.swing.components.text.TextArea
 import org.jetbrains.compose.swing.components.text.TextRange
 import org.jetbrains.compose.swing.components.text.rememberDocumentState
+import org.jetbrains.compose.swing.modifier.SwingModifier
+import org.jetbrains.compose.swing.modifier.appearance.name
 import org.jetbrains.compose.swing.style.SetterCase
 import org.jetbrains.compose.swing.test.interaction.assertProperty
 import org.jetbrains.compose.swing.test.onNodeOfType
@@ -25,7 +28,7 @@ class TextAndListStylePropertiesTest {
     @Test
     fun declaredRangesArePainted() = runComposeSwingTest {
         setContent {
-            TextArea("hello world", {}, style = {
+            TextArea(state = rememberDocumentState("hello world"), style = {
                 highlights(listOf(TextRange(0, 5), TextRange(6, 11)), HighlightPainter)
             })
         }
@@ -39,23 +42,31 @@ class TextAndListStylePropertiesTest {
         val ranges = mutableStateListOf(TextRange(0, 2))
         var declared by mutableStateOf(false)
         var painter by mutableStateOf<Highlighter.HighlightPainter>(HighlightPainter)
+
+        fun assertOwned(vararg expected: Pair<Int, Int>) =
+            onNodeOfType<JTextArea>().assertProperty(expected.map { TextRange(it.first, it.second) }) {
+                marksOf(HighlightPainter)
+            }
         setContent {
-            TextArea("hello world", {}, style = { if (declared) highlights(ranges, painter) })
+            TextArea(
+                state = rememberDocumentState("hello world"),
+                style = { if (declared) highlights(ranges, painter) },
+            )
         }
-        onNodeOfType<JTextArea>().assertProperty(emptyList()) { marksOf(HighlightPainter) }
+        assertOwned()
         declared = true
         awaitIdle()
-        onNodeOfType<JTextArea>().assertProperty(listOf(TextRange(0, 2))) { marksOf(HighlightPainter) }
+        assertOwned(0 to 2)
         ranges[0] = TextRange(1, 3)
         awaitIdle()
-        onNodeOfType<JTextArea>().assertProperty(listOf(TextRange(1, 3))) { marksOf(HighlightPainter) }
+        assertOwned(1 to 3)
         declared = false
         awaitIdle()
-        onNodeOfType<JTextArea>().assertProperty(emptyList()) { marksOf(HighlightPainter) }
+        assertOwned()
         ranges[0] = TextRange(0, 5)
         declared = true
         awaitIdle()
-        onNodeOfType<JTextArea>().assertProperty(listOf(TextRange(0, 5))) { marksOf(HighlightPainter) }
+        assertOwned(0 to 5)
         val foreignPainter = DefaultHighlighter.DefaultHighlightPainter(Color.PINK)
         onNodeOfType<JTextArea>().fetch().highlighter.apply {
             addHighlight(2, 4, foreignPainter)
@@ -64,9 +75,7 @@ class TextAndListStylePropertiesTest {
 
         ranges.add(TextRange(6, 11))
         awaitIdle()
-        onNodeOfType<JTextArea>().assertProperty(listOf(TextRange(0, 5), TextRange(6, 11))) {
-            marksOf(HighlightPainter)
-        }
+        assertOwned(0 to 5, 6 to 11)
 
         ranges.removeAt(0)
         awaitIdle()
@@ -77,12 +86,10 @@ class TextAndListStylePropertiesTest {
 
         ranges.clear()
         awaitIdle()
-        onNodeOfType<JTextArea>().assertProperty(emptyList()) { marksOf(HighlightPainter) }
+        assertOwned()
         ranges.addAll(listOf(TextRange(0, 5), TextRange(6, 11)))
         awaitIdle()
-        onNodeOfType<JTextArea>().assertProperty(listOf(TextRange(0, 5), TextRange(6, 11))) {
-            marksOf(HighlightPainter)
-        }
+        assertOwned(0 to 5, 6 to 11)
 
         painter = foreignPainter
         awaitIdle()
@@ -111,8 +118,7 @@ class TextAndListStylePropertiesTest {
     ) = runComposeSwingTest {
         setContent {
             TextArea(
-                "hello world",
-                {},
+                state = rememberDocumentState("hello world"),
                 style = { highlights(listOf(TextRange(start, end)), HighlightPainter) },
             )
         }
@@ -144,25 +150,39 @@ class TextAndListStylePropertiesTest {
 
     @Test
     fun aDeclarationSurvivesAWriteOfTheDeclaredText() = runComposeSwingTest {
-        var text by mutableStateOf("hello world")
+        lateinit var document: DocumentState
+        var writes by mutableStateOf(0)
         setContent {
+            document = rememberDocumentState("hello world")
             // The painter is hoisted, so a pass that only changes the text declares an equal style.
-            TextArea(text, {}, style = { highlights(listOf(TextRange(6, 11)), HighlightPainter) })
+            TextArea(
+                state = document,
+                modifier = SwingModifier.name("write $writes"),
+                style = { highlights(listOf(TextRange(6, 11)), HighlightPainter) },
+            )
         }
         onNodeOfType<JTextArea>().assertProperty(listOf(TextRange(6, 11))) { marksOf(HighlightPainter) }
-        text = "hello there"
+        document.text = "hello there"
+        writes++
         awaitIdle()
         onNodeOfType<JTextArea>().assertProperty(listOf(TextRange(6, 11))) { marksOf(HighlightPainter) }
     }
 
     @Test
     fun aDeclarationStaysWhereItSaysWhenTheTextBeforeItGrows() = runComposeSwingTest {
-        var text by mutableStateOf("hello world")
+        lateinit var document: DocumentState
+        var writes by mutableStateOf(0)
         setContent {
-            TextArea(text, {}, style = { highlights(listOf(TextRange(6, 11)), HighlightPainter) })
+            document = rememberDocumentState("hello world")
+            TextArea(
+                state = document,
+                modifier = SwingModifier.name("write $writes"),
+                style = { highlights(listOf(TextRange(6, 11)), HighlightPainter) },
+            )
         }
         onNodeOfType<JTextArea>().assertProperty(listOf(TextRange(6, 11))) { marksOf(HighlightPainter) }
-        text = "xhello world"
+        document.text = "xhello world"
+        writes++
         awaitIdle()
         onNodeOfType<JTextArea>().assertProperty(listOf(TextRange(6, 11))) { marksOf(HighlightPainter) }
     }
@@ -170,7 +190,10 @@ class TextAndListStylePropertiesTest {
     @Test
     fun aDeclarationSurvivesAUiReplacement() = runComposeSwingTest {
         setContent {
-            TextArea("hello world", {}, style = { highlights(listOf(TextRange(0, 5)), HighlightPainter) })
+            TextArea(
+                state = rememberDocumentState("hello world"),
+                style = { highlights(listOf(TextRange(0, 5)), HighlightPainter) },
+            )
         }
         val area = onNodeOfType<JTextArea>()
         area.assertProperty(listOf(TextRange(0, 5))) { marksOf(HighlightPainter) }
@@ -187,7 +210,7 @@ internal inline fun <reified V : Any> textCase(
     noinline read: (JTextArea) -> Any?,
     noinline set: TextStyleScope.(V) -> Unit,
 ): SetterCase = SetterCase(name, first, second, { onNodeOfType<JTextArea>() }, { read(it as JTextArea) }) { value ->
-    TextArea("hello world", {}, style = { (value() as V?)?.let { set(it) } })
+    TextArea(state = rememberDocumentState("hello world"), style = { (value() as V?)?.let { set(it) } })
 }
 
 private fun JTextArea.marksOf(painter: Highlighter.HighlightPainter): List<TextRange> =

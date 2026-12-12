@@ -120,7 +120,7 @@ A test tag is a stable handle that survives label and layout changes — prefer 
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.modifier.appearance.testTag
 
-TextField(value = name, onValueChange = { name = it }, modifier = SwingModifier.testTag("name-field"))
+TextField(state = name, modifier = SwingModifier.testTag("name-field"))
 ```
 
 <!--- CLEAR -->

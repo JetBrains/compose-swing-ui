@@ -105,6 +105,8 @@ class DebugInspectorInfoTest {
         assertDeclaredBy(onNodeWithTag(LABEL_TAG).fetch(), "Label.kt")
     }
 
+    // Covers the deprecated value form while it is supported.
+    @Suppress("DEPRECATION")
     @Test
     fun theReInsertionKeepsHoistedStateAndDiscardsWhatTheContentRemembered() = runComposeSwingTest {
         // Hoisted above the mounted content, so the re-insertion cannot discard it. Each is moved off

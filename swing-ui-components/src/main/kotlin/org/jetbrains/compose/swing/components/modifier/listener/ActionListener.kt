@@ -70,9 +70,7 @@ public fun <T : Component> SwingModifier.actionListener(
  * action events (`AbstractButton` - so `JButton`, `JCheckBox`, ... -, `JTextField`, `JComboBox`,
  * `JFileChooser`, and the AWT `Button`, `TextField`, and `List`).
  *
- * A text field fires its action event when the user presses Enter in it, which is what the
- * interaction family's `onAccept` reports. That has a registration of its own, narrowed to
- * `JTextField`, so declaring both attaches two listeners rather than moving one.
+ * A text field fires its action event when the user presses Enter in it.
  *
  * @param listener attached by identity, so a remembered instance stays put while a fresh one on every
  *   pass is detached and re-added.

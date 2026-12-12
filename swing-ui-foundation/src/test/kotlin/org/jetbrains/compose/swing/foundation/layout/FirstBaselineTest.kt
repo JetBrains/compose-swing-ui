@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.assertPixelColor
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.foundation.graphics.Brush
 import org.jetbrains.compose.swing.foundation.graphics.background
 import org.jetbrains.compose.swing.modifier.SwingModifier
@@ -153,7 +154,8 @@ class FirstBaselineTest {
                 Row(modifier = SwingModifier.containerTag().styleable(containerStyle(400, 200))) {
                     Label("label", modifier = SwingModifier.alignByBaseline())
                     Box(modifier = SwingModifier.alignByBaseline()) {
-                        TextField("field", onValueChange = {}, modifier = SwingModifier.padding(top = 10))
+                        val state = rememberDocumentState("field")
+                        TextField(state, modifier = SwingModifier.padding(top = 10))
                     }
                 }
             }

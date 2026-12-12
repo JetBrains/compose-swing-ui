@@ -21,6 +21,7 @@ import org.jetbrains.compose.swing.node.declare
 import org.jetbrains.compose.swing.node.rememberMirrorState
 import org.jetbrains.compose.swing.style.ComponentStyleScope
 import org.jetbrains.compose.swing.style.SwingStyle
+import org.jetbrains.compose.swing.style.SwingStyleKind
 import org.jetbrains.compose.swing.style.nestingStyleKind
 import org.jetbrains.compose.swing.style.styleable
 import java.util.Vector
@@ -339,7 +340,8 @@ public fun <T> ListBox(
 }
 
 /** [ListBoxStyleScope] for ListBox styles. No component state is supplied. */
-private val ListBoxKind =
+@SwingComponentLibraryApi
+public val ListBoxKind: SwingStyleKind<ListBoxStyleScope, Unit> =
     nestingStyleKind<ListBoxStyleScope, Unit>(
         { base, _ -> object : ListBoxStyleScope, ComponentStyleScope by base {} },
     ) {

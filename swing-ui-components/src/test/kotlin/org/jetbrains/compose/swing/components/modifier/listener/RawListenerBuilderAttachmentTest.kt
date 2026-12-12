@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.fixtures.components.modifier.listener.DocumentListenerCallbackFixture
 import org.jetbrains.compose.swing.fixtures.components.modifier.listener.DocumentListenerFixture
@@ -40,7 +41,7 @@ class RawListenerBuilderAttachmentTest {
                 override fun changedUpdate(e: DocumentEvent?) = Unit
             }
         setContent {
-            TextField("hello", onValueChange = {}, modifier = SwingModifier.documentListener(listener))
+            TextField(state = rememberDocumentState("hello"), modifier = SwingModifier.documentListener(listener))
         }
         val field = onNodeOfType<JTextComponent>().fetch()
         // AbstractDocument exposes its registered DocumentListeners; the exact instance must be there.
@@ -56,15 +57,13 @@ class RawListenerBuilderAttachmentTest {
 
     @Test
     fun twoDocumentListenersInOneChainBothReceiveTheEdit() = runComposeSwingTest {
-        var value by mutableStateOf("hello")
         var first = 0
         var second = 0
         val firstListener = insertListener { first++ }
         val secondListener = insertListener { second++ }
         setContent {
             TextField(
-                value = value,
-                onValueChange = { value = it },
+                state = rememberDocumentState("hello"),
                 modifier = SwingModifier.documentListener(firstListener).documentListener(secondListener),
             )
         }
@@ -82,7 +81,6 @@ class RawListenerBuilderAttachmentTest {
 
     @Test
     fun droppingOneDeclarationDetachesOnlyThatListener() = runComposeSwingTest {
-        var value by mutableStateOf("hello")
         var firstDeclared by mutableStateOf(true)
         var first = 0
         var second = 0
@@ -90,8 +88,7 @@ class RawListenerBuilderAttachmentTest {
         val secondListener = insertListener { second++ }
         setContent {
             TextField(
-                value = value,
-                onValueChange = { value = it },
+                state = rememberDocumentState("hello"),
                 modifier =
                     SwingModifier
                         .let { if (firstDeclared) it.documentListener(firstListener) else it }
@@ -118,14 +115,12 @@ class RawListenerBuilderAttachmentTest {
 
     @Test
     fun oneInstanceDeclaredTwiceIsAttachedOncePerDeclaration() = runComposeSwingTest {
-        var value by mutableStateOf("hello")
         var declaredTwice by mutableStateOf(true)
         var edits = 0
         val listener = insertListener { edits++ }
         setContent {
             TextField(
-                value = value,
-                onValueChange = { value = it },
+                state = rememberDocumentState("hello"),
                 modifier =
                     SwingModifier
                         .documentListener(listener)

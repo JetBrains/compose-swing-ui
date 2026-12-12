@@ -53,7 +53,7 @@ The properties of the component - colors, fonts, borders, sizes, tooltips, acces
 
 Which shape a component uses tells you where its state lives. The declared value and the hoistable holder are described in [Shapes for state the user can change](ARCHITECTURE.md#shapes-for-state-the-user-can-change).
 
-**A value and a callback.** `TextField(value, onValueChange = ...)`, `CheckBox(text, checked, onCheckedChange = ...)`, `TabbedPane(selectedIndex, onSelectedIndexChange = ...)`.
+**A value and a callback.** `FormattedTextField(value, onValueChange = ...)`, `CheckBox(text, checked, onCheckedChange = ...)`, `TabbedPane(selectedIndex, onSelectedIndexChange = ...)`.
 
 **A hoisted state holder.** `DocumentState`, `FormattedValueState`, `WindowState`, `DialogState`, `InternalFrameState`, `ScrollState`, `ListState`, `TableState`, `TreeState`. See [Hoisted state](#hoisted-state).
 
@@ -81,17 +81,17 @@ A given state is written with the user's changes once per settled change: draggi
 |----------------------|-----------------------------------------------------------------------------------------------------------------|
 | `Label`              | A text label over `JLabel`. Alignment, icon and text position come from its style.                              |
 | `TextField`          | One line of editable text over `JTextField`.                                                                    |
-| `PasswordField`      | A field over `JPasswordField` whose value is a `CharArray` rather than a `String`.                              |
+| `PasswordField`      | A field over `JPasswordField` whose password lives in a `DocumentState`.                                        |
 | `FormattedTextField` | A field over `JFormattedTextField` that parses and formats a typed value through an `AbstractFormatterFactory`. |
 | `TextArea`           | Multi-line plain text over `JTextArea`.                                                                         |
 | `TextPane`           | Styled multi-line text over `JTextPane`.                                                                        |
 | `EditorPane`         | Markup over `JEditorPane`, rendered through the editor kit its `contentType` names.                             |
 
-`TextField` and `TextArea` each come in two forms: a `value` plus `onValueChange`, and a [`DocumentState`](#documentstate) that owns the document outright. `PasswordField` takes a `CharArray` `value` plus `onValueChange` only, and `TextPane` takes a `DocumentState` only.
+`TextField`, `TextArea`, `PasswordField` and `TextPane` take a [`DocumentState`](#documentstate) that owns the document outright. `TextField`, `TextArea` and `PasswordField` also have a `value` plus `onValueChange` form, which is deprecated in favor of the state form, as in androidx; `PasswordField`'s `value` is a `CharArray`.
 
-The `value` forms are strictly controlled, settled like every other [declared value](ARCHITECTURE.md#shapes-for-state-the-user-can-change). `FormattedTextField` holds its committed value the same way. For `TextField` and `TextArea`, a callback that filters a keystroke rather than adopting it leaves the caret where that keystroke would have gone.
+The deprecated `value` forms are strictly controlled, settled like every other [declared value](ARCHITECTURE.md#shapes-for-state-the-user-can-change). `FormattedTextField` holds its committed value the same way. For `TextField` and `TextArea`, a callback that filters a keystroke rather than adopting it leaves the caret where that keystroke would have gone.
 
-Reach for the hoisted `DocumentState` form where you do not need the text on every keystroke: the state owns the document, so there is no un-adopted edit to settle at all, and it is also what gives you incremental edits over a large document, undo/redo, and the text as observable state. `TextField(value, onValueChange)` is for the caller who genuinely drives the value.
+Reach for the hoisted `DocumentState` form: the state owns the document, so there is no un-adopted edit to settle at all, and it is also what gives you incremental edits over a large document, undo/redo, and the text as observable state. `DocumentState.text` is a `CharSequence`, and reading it from a `PasswordField` can build a `String`; the state promises no zeroing. Undo history can retain removed characters as strings. A caller that keeps the state can restore them with `undo()` even after the field leaves composition.
 
 `EditorPane` comes in two: a `markup` string it renders and reports nothing back from, and a [`DocumentState`](#documentstate) for text the user authors. Its `contentType` names the editor kit that parses the markup and defaults to `"text/plain"`. A rendered pane is read-only, holds only what you declare, and reports an activated link to `onLinkActivate` as the raw `href` without opening anything; pass a `baseUrl` for relative `href`s and `<img src>`s to resolve against. To hear hover events or reach the resolved `URL`, attach `SwingModifier.hyperlinkListener` with a `HyperlinkListener`.
 
@@ -100,14 +100,14 @@ Reach for the hoisted `DocumentState` form where you do not need the text on eve
 `FormattedTextField` also takes an `onEditValidChange` callback, reporting whether the in-progress edit currently parses. Its hoisted form, a [`FormattedValueState`](#formattedvaluestate) from `rememberFormattedValueState`, carries that as observable `isEditValid` beside the committed `value` the field drives, and its `commit()` lets a caller outside the field - a dialog's OK button - take the pending edit where it stands. A state-driven field reports through the state alone, which is the single source of truth.
 
 ```kotlin
-var query by remember { mutableStateOf("") }
-var notes by remember { mutableStateOf("") }
+val query = rememberDocumentState("")
+val notes = rememberDocumentState("")
 var amount: Any? by remember { mutableStateOf<Any?>(0.0) }
-var secret by remember { mutableStateOf(charArrayOf()) }
+val secret = rememberDocumentState("")
 
-TextField(value = query, onValueChange = { query = it }, columns = 24)
-TextArea(value = notes, onValueChange = { notes = it }, rows = 6, columns = 40, lineWrap = true)
-PasswordField(value = secret, onValueChange = { secret = it }, echoChar = '*', columns = 16)
+TextField(state = query, columns = 24)
+TextArea(state = notes, rows = 6, columns = 40, lineWrap = true)
+PasswordField(state = secret, echoChar = '*', columns = 16)
 FormattedTextField(
     value = amount,
     onValueChange = { amount = it },
@@ -424,7 +424,7 @@ Panel(PanelLayout.Border()) {
 `PanelLayout.GridBag`'s `item` takes one parameter per `GridBagConstraints` field, under the field's own name and with its own default, so a grid-bag layout written against Swing carries over field for field.
 
 ```kotlin
-var name by remember { mutableStateOf("") }
+val name = rememberDocumentState("")
 Panel(PanelLayout.GridBag) {
     Label(
         "Name:",
@@ -437,8 +437,7 @@ Panel(PanelLayout.GridBag) {
             ),
     )
     TextField(
-        name,
-        onValueChange = { name = it },
+        state = name,
         modifier =
             SwingModifier.item(gridx = 1, gridy = 0, weightx = 1.0, fill = GridBagConstraints.HORIZONTAL),
     )
@@ -835,9 +834,18 @@ Owns the `Document` a text component renders. Because the state and the componen
 - `edit { }` - a batch of `insert`/`replace`/`delete`/`append`/`setText` calls committed as one change, with `placeCaretAtEnd()` and `selectAll()` to place the caret afterwards.
 - `undo()`, `redo()`, `canUndo`, `canRedo` - one `edit { }` block, or one assignment to `text`, is one undoable step.
 
-Create it with `rememberDocumentState(initialText)`, or `rememberDocumentState(document)` to adopt a document you already have. Pass it to `TextField`, `TextArea`, `TextPane` or `EditorPane` as `state`.
+Create it with `rememberDocumentState(initialText)`, or `rememberDocumentState(document)` to adopt a document you already have. Pass it to `TextField`, `TextArea`, `PasswordField`, `TextPane` or `EditorPane` as `state`. `TextField`, `TextArea` and `PasswordField` also take a `factory` beside it, for a `JTextField`, `JTextArea` or `JPasswordField` subclass; each parameter you declare is written onto the component the factory returns.
 
 A `contentType` names the language the document is written in, and the editor kit registered for it both builds the document and reads `initialText` as source: `"text/html"` gives an `HTMLDocument` holding parsed markup, `"text/rtf"` the styled model a `TextPane` requires, and the default `"text/plain"` a plain document holding the text as characters. An `EditorPane` renders the state through that same kit. Pass `kit` instead when the kit is configured - a style sheet of your own, a custom parser - or alongside `document` to name the language of a document you are adopting.
+
+For read-only content, pass the source and a remembered editor kit to
+`EditorPane(markup, onLinkActivate, kit)`. Changing the markup reparses it in the same document.
+Changing the kit installs a new document.
+
+For editable content, `state.replaceSource(markup)` parses the source through the state’s kit,
+keeps the document and moves the caret to the start. A failed read leaves the document empty.
+Use `state.text` for literal characters. To change attributes or perform other document operations,
+use `state.editDocument { document, kit -> … }`. Each call groups its changes into one undo step.
 
 ```kotlin
 val report = rememberDocumentState("<h1>Report</h1><p>Q3 was <b>strong</b>.</p>", contentType = "text/html")

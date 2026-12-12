@@ -19,6 +19,7 @@ class UndeclaredCallbackTest {
         assertRefused("componentListener") { SwingModifier.componentListener() }
         assertRefused("containerListener") { SwingModifier.containerListener() }
         assertRefused("focusListener") { SwingModifier.focusListener() }
+        assertRefused("inputMethodListener") { SwingModifier.inputMethodListener() }
         assertRefused("keyListener") { SwingModifier.keyListener() }
         assertRefused("mouseListener") { SwingModifier.mouseListener() }
         assertRefused("mouseMotionListener") { SwingModifier.mouseMotionListener() }
@@ -32,6 +33,7 @@ class UndeclaredCallbackTest {
         assertDeclares("componentListener") { SwingModifier.componentListener(onComponentMoved = {}) }
         assertDeclares("containerListener") { SwingModifier.containerListener(onComponentRemoved = {}) }
         assertDeclares("focusListener") { SwingModifier.focusListener(onFocusLost = {}) }
+        assertDeclares("inputMethodListener") { SwingModifier.inputMethodListener(onCaretPositionChanged = {}) }
         assertDeclares("keyListener") { SwingModifier.keyListener(onKeyReleased = {}) }
         assertDeclares("mouseListener") { SwingModifier.mouseListener(onMouseExited = {}) }
         assertDeclares("mouseMotionListener") { SwingModifier.mouseMotionListener(onMouseMoved = {}) }

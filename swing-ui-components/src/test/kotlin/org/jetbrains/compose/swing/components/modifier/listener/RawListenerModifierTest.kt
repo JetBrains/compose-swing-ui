@@ -9,6 +9,7 @@ import org.jetbrains.compose.swing.components.ComboBox
 import org.jetbrains.compose.swing.components.Label
 import org.jetbrains.compose.swing.components.button.Button
 import org.jetbrains.compose.swing.components.text.TextField
+import org.jetbrains.compose.swing.components.text.rememberDocumentState
 import org.jetbrains.compose.swing.countTests
 import org.jetbrains.compose.swing.fixtures.components.modifier.listener.ActionListenerFixture
 import org.jetbrains.compose.swing.fixtures.components.modifier.listener.ActionListenerListenerFixture
@@ -104,7 +105,7 @@ class RawListenerModifierTest {
         var actions = 0
         val listener = ActionListener { actions++ }
         setContent {
-            TextField("query", onValueChange = {}, modifier = SwingModifier.actionListener(listener))
+            TextField(rememberDocumentState("query"), modifier = SwingModifier.actionListener(listener))
         }
         val field = onNodeOfType<JTextField>().fetch()
         assertTrue(field.actionListeners.any { it === listener }, "the instance should be registered on the field")

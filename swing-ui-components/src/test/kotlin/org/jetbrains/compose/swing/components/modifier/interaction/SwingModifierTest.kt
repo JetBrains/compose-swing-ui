@@ -18,7 +18,6 @@ class SwingModifierTest {
         assertDeclaredChainCarriedOnce { defaultButton() }
         assertDeclaredChainCarriedOnce { documentFilter(null) }
         assertDeclaredChainCarriedOnce { navigationFilter(null) }
-        assertDeclaredChainCarriedOnce { onAccept { } }
     }
 
     @Test
