@@ -22,7 +22,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -237,6 +239,32 @@ class CallerBuiltRendererTest {
             "the caller's own renderer must be the one the component renders its items through",
         )
     }
+
+    @Test
+    fun aComboBoxReadingItsRendererThroughAWrapperGetsItsOwnRendererBackOnceTheCellsLeave() = runComposeSwingTest {
+        var showCells by mutableStateOf(false)
+        setContent {
+            val cells = rememberListItemRenderer<String> { item -> Panel { Label(item) } }
+            SwingNode(
+                factory = { WrappingRendererComboBox() },
+                modifier = if (showCells) SwingModifier.listItemRenderer(cells) else SwingModifier,
+            )
+        }
+        val combo = onNodeOfType<JComboBox<*>>().fetch<JComboBox<String>>()
+        val ownCell = combo.renderDisplayArea(value = "alpha")
+
+        showCells = true
+        awaitIdle()
+        assertNotSame(ownCell, combo.renderDisplayArea(value = "alpha"), "the composable cells must render the item")
+
+        showCells = false
+        awaitIdle()
+        assertSame(
+            ownCell,
+            combo.renderDisplayArea(value = "alpha"),
+            "withdrawing the cells must give the combo box the renderer it held before them",
+        )
+    }
 }
 
 /**
@@ -245,6 +273,15 @@ class CallerBuiltRendererTest {
  */
 private class WideList<T> : JList<T>() {
     override fun getMinimumSize(): Dimension = preferredSize
+}
+
+/** A combo box of the caller's own that answers its renderer through a wrapper, as some decorating widgets do. */
+private class WrappingRendererComboBox : JComboBox<String>() {
+    override fun getRenderer(): ListCellRenderer<in String>? = super.getRenderer()?.let { wrapped ->
+        ListCellRenderer { list, value, index, isSelected, cellHasFocus ->
+            wrapped.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus)
+        }
+    }
 }
 
 /**

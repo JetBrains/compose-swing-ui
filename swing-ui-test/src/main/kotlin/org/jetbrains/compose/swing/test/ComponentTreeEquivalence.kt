@@ -38,16 +38,19 @@ import javax.swing.JTextArea
 import javax.swing.JTextField
 import javax.swing.JToolBar
 import javax.swing.JTree
+import javax.swing.ListCellRenderer
 import javax.swing.ListModel
 import javax.swing.SpinnerDateModel
 import javax.swing.SpinnerNumberModel
 import javax.swing.plaf.basic.BasicToolBarUI
+import javax.swing.table.TableCellRenderer
 import javax.swing.table.TableColumn
 import javax.swing.text.AbstractDocument
 import javax.swing.text.DefaultCaret
 import javax.swing.text.Highlighter
 import javax.swing.text.JTextComponent
 import javax.swing.text.html.HTMLDocument
+import javax.swing.tree.TreeCellRenderer
 
 /**
  * Asserts that two component trees describe the same user interface, laid out as they stand.
@@ -114,6 +117,18 @@ private inline fun <reified T : Component> widgetState(
  * carry no equality between them, so they are held to this comparison rather than to identity.
  */
 private fun iconShape(icon: Icon?): String? = icon?.let { "${it.javaClass.name} ${it.iconWidth}x${it.iconHeight}" }
+
+/**
+ * Whether [left] and [right] match as a comparison holds them: a cell renderer by its class, as [COMMON_STATE]
+ * compares one, and any other value by equality.
+ */
+internal fun <V> comparedEqual(
+    left: V,
+    right: V,
+): Boolean = left == right || (left.isCellRenderer() && left?.javaClass == right?.javaClass)
+
+private fun <V> V.isCellRenderer(): Boolean =
+    this is ListCellRenderer<*> || this is TreeCellRenderer || this is TableCellRenderer
 
 /**
  * What every component and container holds, beyond the properties compared at each node.

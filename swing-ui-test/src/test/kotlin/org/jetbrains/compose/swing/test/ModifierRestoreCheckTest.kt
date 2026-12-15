@@ -8,8 +8,18 @@ import org.jetbrains.compose.swing.modifier.ModifierInfo
 import org.jetbrains.compose.swing.modifier.RestorePolicy
 import org.jetbrains.compose.swing.modifier.SwingModifier
 import org.jetbrains.compose.swing.runSwingTest
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.MethodSource
+import java.awt.Color
 import java.awt.Component
+import javax.swing.JComboBox
 import javax.swing.JLabel
+import javax.swing.JList
+import javax.swing.JTree
+import javax.swing.ListCellRenderer
+import javax.swing.border.Border
+import javax.swing.border.LineBorder
+import javax.swing.tree.TreeCellRenderer
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -236,7 +246,150 @@ class ModifierRestoreCheckTest {
         assertEquals("restored", label.name)
         assertEquals(emptyList(), reported)
     }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("wrappedRenderers")
+    fun aRendererReadThroughAWrapperMatchesWhatTheSlotFound(renderer: WrappedRenderer<*, *>) = runSwingTest {
+        renderer.declareAndRestore(check)
+
+        assertEquals(emptyList(), reported, "a wrapper never answers the original instance itself")
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("wrappedRenderers")
+    fun aRendererRestoredWithNoWriteSeenIsComparedTheSameWay(renderer: WrappedRenderer<*, *>) = runSwingTest {
+        renderer.restoreUnseen(check)
+
+        assertEquals(emptyList(), reported, "a wrapper never answers the original instance itself")
+    }
+
+    @Test
+    fun aRendererLeftOfAnotherClassIsReported() = runSwingTest {
+        val combo = JComboBox<Any?>()
+        val original = rendererUnlessDisabled(combo)
+        val info = restoreCheckInfo(combo)
+        check.declaringProperty(info, disabledComboRendererProperty) { combo.isEnabled = false }
+        check.restoringProperty(info, disabledComboRendererProperty, original, { rendererUnlessDisabled(combo) }) { }
+        check.afterModifierUpdate(combo)
+
+        assertContains(reported.single().message.orEmpty(), "  listItemRenderer: found <")
+    }
+
+    @Test
+    fun aBorderLeftOfTheOriginalsClassIsReported() = runSwingTest {
+        val label = JLabel("target")
+        val original = LineBorder(Color.RED)
+        label.border = original
+        val info = restoreCheckInfo(label)
+        check.declaringProperty(info, labelBorderProperty) { label.border = LineBorder(Color.BLUE) }
+        check.restoringProperty(info, labelBorderProperty, original, label::getBorder) { }
+        check.afterModifierUpdate(label)
+
+        assertContains(reported.single().message.orEmpty(), "  labelBorder: found <")
+    }
+
+    private companion object {
+        @JvmStatic
+        fun wrappedRenderers(): List<WrappedRenderer<*, *>> = listOf(
+            WrappedRenderer(
+                "JComboBox renderer",
+                { JComboBox<Any?>() },
+                ComponentPropertyDescriptor<JComboBox<Any?>, ListCellRenderer<in Any?>?>(
+                    "renderer",
+                    read = ::comboRendererThroughAWrapper,
+                    write = { combo, renderer -> combo.renderer = renderer },
+                ),
+                ::comboRendererThroughAWrapper,
+            ),
+            WrappedRenderer(
+                "JList cellRenderer",
+                { JList<Any?>() },
+                ComponentPropertyDescriptor<JList<Any?>, ListCellRenderer<in Any?>?>(
+                    "cellRenderer",
+                    read = ::listRendererThroughAWrapper,
+                    write = { list, renderer -> list.cellRenderer = renderer },
+                ),
+                ::listRendererThroughAWrapper,
+            ),
+            WrappedRenderer(
+                "JTree cellRenderer",
+                ::JTree,
+                ComponentPropertyDescriptor<JTree, TreeCellRenderer?>(
+                    "cellRenderer",
+                    read = ::treeRendererThroughAWrapper,
+                    write = { tree, renderer -> tree.cellRenderer = renderer },
+                ),
+                ::treeRendererThroughAWrapper,
+            ),
+        )
+    }
 }
+
+/**
+ * A component whose renderer reads back as a fresh wrapper around the one it holds, as a decorating widget's does:
+ * it never answers the instance it was given, so a restore cannot be told from its result by identity.
+ */
+class WrappedRenderer<C : Component, V>(
+    private val name: String,
+    private val create: () -> C,
+    private val descriptor: ComponentPropertyDescriptor<C, V>,
+    private val read: (C) -> V,
+) {
+    /** Declares the renderer and restores it; the component's renderer never changes, only its wrapper does. */
+    internal fun declareAndRestore(check: ModifierRestoreCheck) {
+        val component = create()
+        val original = read(component)
+        val info = restoreCheckInfo(component)
+        check.declaringProperty(info, descriptor) { }
+        check.restoringProperty(info, descriptor, original, { read(component) }) { }
+        check.afterModifierUpdate(component)
+    }
+
+    /** Restores the renderer on a component whose declaring write the check never saw. */
+    internal fun restoreUnseen(check: ModifierRestoreCheck) {
+        val component = create()
+        check.restoringProperty(restoreCheckInfo(component), descriptor, read(component), { read(component) }) { }
+        check.afterModifierUpdate(component)
+    }
+
+    override fun toString(): String = name
+}
+
+private fun comboRendererThroughAWrapper(combo: JComboBox<Any?>): ListCellRenderer<in Any?>? =
+    combo.renderer?.let(::delegatingListRenderer)
+
+private fun listRendererThroughAWrapper(list: JList<Any?>): ListCellRenderer<in Any?>? =
+    list.cellRenderer?.let(::delegatingListRenderer)
+
+private fun treeRendererThroughAWrapper(owner: JTree): TreeCellRenderer? = owner.cellRenderer?.let { wrapped ->
+    TreeCellRenderer { tree, value, selected, expanded, leaf, row, hasFocus ->
+        wrapped.getTreeCellRendererComponent(tree, value, selected, expanded, leaf, row, hasFocus)
+    }
+}
+
+/** A wrapper around [renderer]; every wrapper is of one class. */
+private fun delegatingListRenderer(renderer: ListCellRenderer<in Any?>): ListCellRenderer<in Any?> =
+    ListCellRenderer { list, value, index, isSelected, cellHasFocus ->
+        renderer.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus)
+    }
+
+private val labelBorderProperty =
+    ComponentPropertyDescriptor<JLabel, Border?>(
+        "labelBorder",
+        read = { it.border },
+        write = { label, border -> label.border = border },
+    )
+
+/** A combo box's renderer, read through a wrapper of another class once the combo box is disabled. */
+private fun rendererUnlessDisabled(combo: JComboBox<Any?>): ListCellRenderer<in Any?>? =
+    if (combo.isEnabled) combo.renderer else combo.renderer?.let(::delegatingListRenderer)
+
+private val disabledComboRendererProperty =
+    ComponentPropertyDescriptor<JComboBox<Any?>, ListCellRenderer<in Any?>?>(
+        "listItemRenderer",
+        read = ::rendererUnlessDisabled,
+        write = { combo, renderer -> combo.renderer = renderer },
+    )
 
 private val nameProperty =
     ComponentPropertyDescriptor<JLabel, String?>(

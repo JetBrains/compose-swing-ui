@@ -18,8 +18,9 @@ import java.util.IdentityHashMap
  * write reaches more than the property its declaration names - a coarse geometry covers each axis, a look
  * and feel answering a setter re-derives a font - and a check naming what it expects would be blind to
  * exactly the property a new builder forgets to name. Only the property a slot names for
- * itself - its descriptor's name - is taken on its word, and compared through the descriptor. The properties read
- * are the ones [comparedPropertiesOf] names.
+ * itself - its descriptor's name - is taken on its word, and compared through the descriptor as [comparedEqual]
+ * matches it: a setter that wraps the renderer it is given never answers the original instance again. The properties
+ * read are the ones [comparedPropertiesOf] names.
  *
  * Each departing declaration, slot or node, is held to what its [NodeElement.restores] undertakes.
  * [RestorePolicy.EverythingWritten] holds it to every compared property its writes changed, and
@@ -116,7 +117,7 @@ internal class ModifierRestoreCheck(
                 report(AssertionError("Modifier restore check: reading ${descriptor.name} threw.", failure))
                 return
             }
-        if (left != original) {
+        if (!comparedEqual(left, original)) {
             report(
                 AssertionError(
                     "Modifier restore check: $name left ${component.javaClass.name} with " +
@@ -334,7 +335,11 @@ private class WatchedComponent(
         if (own.name in movedElsewhere || slots.values.any { own.name in it }) return null
         return runCatching { own.read() }.fold(
             onSuccess = { left ->
-                if (left == own.original) null else "  ${own.name}: found <${own.original}>, left <$left>"
+                if (comparedEqual(left, own.original)) {
+                    null
+                } else {
+                    "  ${own.name}: found <${own.original}>, left <$left>"
+                }
             },
             onFailure = { "  ${own.name}: reading it threw $it" },
         )
